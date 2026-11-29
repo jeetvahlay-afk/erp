@@ -259,6 +259,13 @@ const EditEmployee = () => {
   };
 
   const removeImage = async () => {
+    const accepted = await feedback.confirm('Do you want to remove this profile photo?', {
+      title: 'Confirm Action',
+      confirmLabel: 'Yes',
+      cancelLabel: 'No',
+      tone: 'danger',
+    });
+    if (!accepted) return;
     setUploadingAvatar(true);
     try {
       await api.delete(`/api/users/${id}/avatar`);

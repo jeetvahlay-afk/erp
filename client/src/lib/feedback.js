@@ -13,7 +13,8 @@ export const feedback = {
       type: 'confirm',
       message,
       title: options.title || 'Confirm action',
-      confirmLabel: options.confirmLabel || 'Confirm',
+      confirmLabel: options.confirmLabel || 'Yes',
+      cancelLabel: options.cancelLabel || 'No',
       tone: options.tone || 'danger',
       resolve,
     });

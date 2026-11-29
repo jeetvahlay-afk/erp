@@ -21,12 +21,14 @@ import {
   FileText,
   FolderOpen,
   GraduationCap,
+  KeyRound,
   LayoutDashboard,
   LayoutGrid,
   Loader2,
   LockKeyhole,
   LogIn,
   LogOut,
+  Mail,
   Megaphone,
   Menu,
   Moon,
@@ -76,6 +78,9 @@ const formatTimeAgo = (dateStr) => {
 };
 
 const calculateBreakDuration = (item) => {
+  if (item.duration !== undefined && item.duration !== null && Number(item.duration) > 0) {
+    return Number(item.duration);
+  }
   if (item.calculatedLimit) return item.calculatedLimit;
   if (item.allottedDuration) return item.allottedDuration;
   if (!item.fromTime || !item.toTime) return Number(item.limit || 15);
@@ -132,8 +137,46 @@ const Layout = () => {
   const [birthdayCelebrant, setBirthdayCelebrant] = useState(null);
   const [selectedBirthdayPerson, setSelectedBirthdayPerson] = useState(null);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [breakPasskeyModalOpen, setBreakPasskeyModalOpen] = useState(false);
+  const [oldBreakPasskey, setOldBreakPasskey] = useState('');
+  const [newBreakPasskey, setNewBreakPasskey] = useState('');
+  const [confirmBreakPasskey, setConfirmBreakPasskey] = useState('');
+  const [savingBreakPasskey, setSavingBreakPasskey] = useState(false);
+
+  const handleSaveBreakPasskey = async (e) => {
+    e?.preventDefault();
+    if (!oldBreakPasskey.trim()) {
+      feedback.error('Please enter your old PIN.');
+      return;
+    }
+    if (!newBreakPasskey.trim() || newBreakPasskey.trim().length < 4) {
+      feedback.error('New PIN must be at least 4 characters.');
+      return;
+    }
+    if (newBreakPasskey.trim() !== confirmBreakPasskey.trim()) {
+      feedback.error('New PIN and Confirm PIN do not match.');
+      return;
+    }
+    setSavingBreakPasskey(true);
+    try {
+      const res = await api.post('/api/auth/break-passkey', {
+        oldPasskey: oldBreakPasskey.trim(),
+        newPasskey: newBreakPasskey.trim(),
+      });
+      feedback.success(res.data?.message || 'Break passkey updated.');
+      setOldBreakPasskey('');
+      setNewBreakPasskey('');
+      setConfirmBreakPasskey('');
+      setBreakPasskeyModalOpen(false);
+    } catch (err) {
+      feedback.error(getApiError(err, 'Unable to update break passkey'));
+    } finally {
+      setSavingBreakPasskey(false);
+    }
+  };
   const [dashboardsOpen, setDashboardsOpen] = useState(true);
   const [recruitmentOpen, setRecruitmentOpen] = useState(true);
+  const [expenseOpen, setExpenseOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -145,11 +188,21 @@ const Layout = () => {
     );
   }, [location.pathname]);
 
+  const isExpenseActive = useMemo(() => {
+    return location.pathname === '/expense-management';
+  }, [location.pathname]);
+
   useEffect(() => {
     if (isRecruitmentActive) {
       setRecruitmentOpen(true);
     }
   }, [isRecruitmentActive]);
+
+  useEffect(() => {
+    if (isExpenseActive) {
+      setExpenseOpen(true);
+    }
+  }, [isExpenseActive]);
 
   const [shiftMenuOpen, setShiftMenuOpen] = useState(false);
   const [dailyBreaks, setDailyBreaks] = useState([]);
@@ -222,7 +275,8 @@ const Layout = () => {
     showRoute('/profile-requests', canEmployees) ||
     showRoute('/work-reports', canEmployees) ||
     showRoute('/payrolls', canPayroll) ||
-    showRoute('/salary-config', canPayroll);
+    showRoute('/salary-config', canPayroll) ||
+    showRoute('/expense-management', canPayroll);
 
   const hasSelfService =
     showRoute('/attendance') ||
@@ -242,7 +296,9 @@ const Layout = () => {
     showRoute('/manage-roles', canRoles) ||
     showRoute('/manage-routes', canSettings) ||
     showRoute('/configurations', canSettings) ||
+    showRoute('/accounts-config', canSettings) ||
     showRoute('/manage-shift', canSettings) ||
+    showRoute('/break-config', canSettings) ||
     showRoute('/audit-logs', canAudit) ||
     (isAdmin && showRoute('/settings/appearance'));
 
@@ -395,10 +451,10 @@ const Layout = () => {
     try {
       const calDate = new Date().toLocaleDateString('en-CA');
       const logicalDate = getLogicalDateString();
-      let res = await api.get(`/api/daily-breaks?date=${calDate}`);
+      let res = await api.get(`/api/daily-breaks?date=${calDate}&forUser=1`);
       if (!res.data?.breaks?.length && calDate !== logicalDate) {
         try {
-          const altRes = await api.get(`/api/daily-breaks?date=${logicalDate}`);
+          const altRes = await api.get(`/api/daily-breaks?date=${logicalDate}&forUser=1`);
           if (altRes.data?.breaks?.length) res = altRes;
         } catch {
           // ignore
@@ -814,6 +870,36 @@ const Layout = () => {
         .erp-sb-dropdown-btn:active span {
           color: #ffffff !important;
         }
+        .erp-sb-dropdown-btn.has-active {
+          color: #ffffff !important;
+          background-color: rgba(255, 255, 255, 0.08) !important;
+        }
+        .erp-sb-dropdown-btn.has-active svg {
+          color: var(--erp-primary, #60a5fa) !important;
+          stroke: var(--erp-primary, #60a5fa) !important;
+        }
+        .erp-sb-submenu {
+          margin-left: 15px !important;
+          padding-left: 10px !important;
+          margin-top: 4px !important;
+          margin-bottom: 4px !important;
+          border-left: 1.5px solid rgba(148, 163, 184, 0.22) !important;
+          display: flex !important;
+          flex-direction: column !important;
+          gap: 3px !important;
+        }
+        .erp-sb-submenu .erp-sb-link {
+          padding: 5.5px 10px !important;
+          font-size: 12.5px !important;
+          border-radius: 8px !important;
+          color: #cbd5e1 !important;
+        }
+        .erp-sb-submenu .erp-sb-link span {
+          color: #cbd5e1 !important;
+        }
+        .erp-sb-submenu .erp-sb-link.active span {
+          color: #ffffff !important;
+        }
         .erp-sb-dropdown-btn:hover svg,
         .erp-sb-dropdown-btn:focus svg,
         .erp-sb-dropdown-btn:focus-visible svg,
@@ -892,7 +978,7 @@ const Layout = () => {
               </div>
               {attendanceStatus.projectedLateCount > 0 && (
                 <div className="pt-2 border-t border-amber-200/50 dark:border-amber-800/30 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
-                  ⚠️ This will be your <strong>#{attendanceStatus.projectedLateCount}</strong> late check-in this month. Every 3 late check-ins results in a half-day deduction (4.5 hrs).
+                  This will be your <strong>#{attendanceStatus.projectedLateCount}</strong> consecutive late check-in. 3 consecutive late check-ins results in a Half Day (4.5 hrs deduction).
                 </div>
               )}
             </div>
@@ -1034,7 +1120,7 @@ const Layout = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Account Password to Confirm
+                  Break Passkey (Default: 000000)
                 </label>
                 <div
                   className={`flex items-center bg-white dark:bg-slate-900 border ${
@@ -1147,7 +1233,7 @@ const Layout = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Account Password to Confirm
+                  Break Passkey (Default: 000000)
                 </label>
                 <div
                   className={`flex items-center bg-white dark:bg-slate-900 border ${
@@ -1362,7 +1448,9 @@ const Layout = () => {
                   <button
                     type="button"
                     onClick={() => setDashboardsOpen((prev) => !prev)}
-                    className="erp-sb-dropdown-btn"
+                    className={`erp-sb-dropdown-btn ${
+                      location.pathname.startsWith('/dashboard') ? 'has-active' : ''
+                    }`}
                   >
                     <div className="flex items-center gap-2.5">
                       <LayoutGrid size={16} />
@@ -1375,7 +1463,7 @@ const Layout = () => {
                   </button>
 
                   {dashboardsOpen && (
-                    <div className="pl-1 space-y-1 pt-0.5">
+                    <div className="erp-sb-submenu">
                       {showRoute('/dashboard/admin', isAdmin) && (
                         <NavLink
                           to="/dashboard/admin"
@@ -1472,7 +1560,7 @@ const Layout = () => {
                         type="button"
                         onClick={() => setRecruitmentOpen((prev) => !prev)}
                         className={`erp-sb-dropdown-btn ${
-                          isRecruitmentActive ? 'text-white font-semibold' : ''
+                          isRecruitmentActive ? 'has-active font-semibold' : ''
                         }`}
                       >
                         <div className="flex items-center gap-2.5">
@@ -1486,82 +1574,109 @@ const Layout = () => {
                       </button>
 
                       {recruitmentOpen && (
-                        <div className="pl-1 space-y-1 pt-0.5">
-                          <NavLink
-                            to="/manage-interviews?section=daily"
-                            className={() =>
-                              `erp-sb-link ${
-                                location.pathname === '/manage-interviews' &&
-                                (!location.search || location.search.includes('section=daily'))
-                                  ? 'active'
-                                  : ''
-                              }`
-                            }
-                          >
-                            <UserPlus size={16} />
-                            <span>Daily Candidates</span>
-                          </NavLink>
+                        <div className="erp-sb-submenu">
+                          {showRoute('/manage-interviews?section=daily', canRecruit) && (
+                            <NavLink
+                              to="/manage-interviews?section=daily"
+                              className={() =>
+                                `erp-sb-link ${
+                                  location.pathname === '/manage-interviews' &&
+                                  (!location.search || location.search.includes('section=daily'))
+                                    ? 'active'
+                                    : ''
+                                }`
+                              }
+                            >
+                              <UserPlus size={16} />
+                              <span>Daily Candidates</span>
+                            </NavLink>
+                          )}
 
-                          <NavLink
-                            to="/manage-interviews?section=interview"
-                            className={() =>
-                              `erp-sb-link ${
-                                location.pathname === '/manage-interviews' &&
-                                location.search.includes('section=interview')
-                                  ? 'active'
-                                  : ''
-                              }`
-                            }
-                          >
-                            <Briefcase size={16} />
-                            <span>Candidate Pipeline</span>
-                          </NavLink>
+                          {showRoute('/manage-interviews?section=assessment', canRecruit) && (
+                            <NavLink
+                              to="/manage-interviews?section=assessment"
+                              className={() =>
+                                `erp-sb-link ${
+                                  location.pathname === '/manage-interviews' &&
+                                  location.search.includes('section=assessment')
+                                    ? 'active'
+                                    : ''
+                                }`
+                              }
+                            >
+                              <FileCheck2 size={16} />
+                              <span>Candidate Assessment</span>
+                            </NavLink>
+                          )}
 
-                          <NavLink
-                            to="/manage-interviews?section=assessment"
-                            className={() =>
-                              `erp-sb-link ${
-                                location.pathname === '/manage-interviews' &&
-                                location.search.includes('section=assessment')
-                                  ? 'active'
-                                  : ''
-                              }`
-                            }
-                          >
-                            <FileCheck2 size={16} />
-                            <span>Candidate Assessment</span>
-                          </NavLink>
+                          {showRoute('/manage-interviews?section=interview', canRecruit) && (
+                            <NavLink
+                              to="/manage-interviews?section=interview"
+                              className={() =>
+                                `erp-sb-link ${
+                                  location.pathname === '/manage-interviews' &&
+                                  location.search.includes('section=interview')
+                                    ? 'active'
+                                    : ''
+                                }`
+                              }
+                            >
+                              <Briefcase size={16} />
+                              <span>Interview Pipeline</span>
+                            </NavLink>
+                          )}
 
-                          <NavLink
-                            to="/manage-interviews?section=training"
-                            className={() =>
-                              `erp-sb-link ${
-                                location.pathname === '/manage-interviews' &&
-                                location.search.includes('section=training')
-                                  ? 'active'
-                                  : ''
-                              }`
-                            }
-                          >
-                            <GraduationCap size={16} />
-                            <span>Training Candidates</span>
-                          </NavLink>
+                          {showRoute('/manage-interviews?section=agreements', canRecruit) && (
+                            <NavLink
+                              to="/manage-interviews?section=agreements"
+                              className={() =>
+                                `erp-sb-link ${
+                                  (location.pathname === '/manage-interviews' &&
+                                    location.search.includes('section=agreements')) ||
+                                  location.pathname.startsWith('/manage-agreements')
+                                    ? 'active'
+                                    : ''
+                                }`
+                              }
+                            >
+                              <FileSignature size={16} />
+                              <span>Agreements & Joining</span>
+                            </NavLink>
+                          )}
 
-                          <NavLink
-                            to="/manage-interviews?section=agreements"
-                            className={() =>
-                              `erp-sb-link ${
-                                (location.pathname === '/manage-interviews' &&
-                                  location.search.includes('section=agreements')) ||
-                                location.pathname.startsWith('/manage-agreements')
-                                  ? 'active'
-                                  : ''
-                              }`
-                            }
-                          >
-                            <FileSignature size={16} />
-                            <span>Agreements & Joining</span>
-                          </NavLink>
+                          {showRoute('/manage-interviews?section=training', canRecruit) && (
+                            <NavLink
+                              to="/manage-interviews?section=training"
+                              className={() =>
+                                `erp-sb-link ${
+                                  location.pathname === '/manage-interviews' &&
+                                  location.search.includes('section=training')
+                                    ? 'active'
+                                    : ''
+                                }`
+                              }
+                            >
+                              <GraduationCap size={16} />
+                              <span>Training Candidates</span>
+                            </NavLink>
+                          )}
+
+                          {showRoute('/manage-interviews?section=joining-schedule', canRecruit) && (
+                            <NavLink
+                              to="/manage-interviews?section=joining-schedule"
+                              className={() =>
+                                `erp-sb-link ${
+                                  location.pathname === '/manage-interviews' &&
+                                  location.search.includes('section=joining-schedule')
+                                    ? 'active'
+                                    : ''
+                                }`
+                              }
+                            >
+                              <CalendarDays size={16} />
+                              <span>Joining Date &amp; Time</span>
+                            </NavLink>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1573,7 +1688,7 @@ const Layout = () => {
                       className={({ isActive }) => `erp-sb-link ${isActive ? 'active' : ''}`}
                     >
                       <UserCog size={16} />
-                      <span> Profile Requests</span>
+                      <span>Profile Requests</span>
                     </NavLink>
                   )}
 
@@ -1605,6 +1720,58 @@ const Layout = () => {
                       <WalletCards size={16} />
                       <span>Salary Structure</span>
                     </NavLink>
+                  )}
+
+                  {showRoute('/expense-management', canPayroll) && (
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => setExpenseOpen((prev) => !prev)}
+                        className={`erp-sb-dropdown-btn ${
+                          isExpenseActive ? 'has-active font-semibold' : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <Receipt size={16} />
+                          <span className="font-medium">Expense Management</span>
+                        </div>
+                        <ChevronDown
+                          size={14}
+                          className={`transition-transform duration-200 ${expenseOpen ? '' : '-rotate-90'}`}
+                        />
+                      </button>
+
+                      {expenseOpen && (
+                        <div className="erp-sb-submenu">
+                          {[
+                            { section: 'vahlay-consulting-expense', label: 'Vahlay Consulting Expense' },
+                            { section: 'pg-expense', label: 'Pg Expense' },
+                            { section: 'pg-rent-deposits', label: 'PG Rent & Deposits' },
+                            { section: 'other-expense', label: 'Other Expense' },
+                            { section: 'category-history', label: 'Category History' },
+                            { section: 'transaction-types', label: 'Transaction Types' },
+                          ]
+                            .filter((item) => showRoute(`/expense-management?section=${item.section}`, canPayroll))
+                            .map((item, idx) => (
+                            <NavLink
+                              key={item.section}
+                              to={`/expense-management?section=${item.section}`}
+                              className={() =>
+                                `erp-sb-link ${
+                                  location.pathname === '/expense-management' &&
+                                  ((idx === 0 && !location.search) ||
+                                    location.search.includes(`section=${item.section}`))
+                                    ? 'active'
+                                    : ''
+                                }`
+                              }
+                            >
+                              <span>{item.label}</span>
+                            </NavLink>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -1761,6 +1928,16 @@ const Layout = () => {
                     </NavLink>
                   )}
 
+                  {showRoute('/accounts-config', canSettings) && (
+                    <NavLink
+                      to="/accounts-config"
+                      className={({ isActive }) => `erp-sb-link ${isActive ? 'active' : ''}`}
+                    >
+                      <Mail size={16} />
+                      <span>Mail Configuration</span>
+                    </NavLink>
+                  )}
+
                   {showRoute('/manage-shift', canSettings) && (
                     <NavLink
                       to="/manage-shift"
@@ -1768,6 +1945,16 @@ const Layout = () => {
                     >
                       <Clock size={16} />
                       <span>Shift Management</span>
+                    </NavLink>
+                  )}
+
+                  {showRoute('/break-config', canSettings) && (
+                    <NavLink
+                      to="/break-config"
+                      className={({ isActive }) => `erp-sb-link ${isActive ? 'active' : ''}`}
+                    >
+                      <Coffee size={16} />
+                      <span>Break Configuration</span>
                     </NavLink>
                   )}
 
@@ -1932,20 +2119,11 @@ const Layout = () => {
                   attendanceStatus.isLatePenalty ? (
                     <div
                       className="px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60 flex items-center gap-1 sm:gap-1.5 select-none shrink-0"
-                      title="3rd late check-in penalty: 4.5 hours cut (Half Day)"
+                      title="3 consecutive late check-ins: Half Day (4.5 hours deducted)"
                     >
                       <Clock size={12} className="text-rose-600 dark:text-rose-400 stroke-[2.5] shrink-0" />
                       <span className="hidden sm:inline">Half Day (3rd Late)</span>
                       <span className="sm:hidden">Half Day</span>
-                    </div>
-                  ) : attendanceStatus.isEarlyCheckout ? (
-                    <div
-                      className="px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 flex items-center gap-1 sm:gap-1.5 select-none shrink-0"
-                      title="Checked out early (< 7 hours - Half Day)"
-                    >
-                      <Clock size={12} className="text-amber-600 dark:text-amber-400 stroke-[2.5] shrink-0" />
-                      <span className="hidden sm:inline">Early Checkout</span>
-                      <span className="sm:hidden">Early</span>
                     </div>
                   ) : (
                     <div
@@ -2019,24 +2197,38 @@ const Layout = () => {
 
                     {/* Unified Dropdown Menu for Breaks and Check Out */}
                     {shiftMenuOpen && (
-                      <div className="absolute right-0 mt-2 w-[calc(100vw-20px)] max-w-xs sm:w-80 bg-white dark:bg-[#111827] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-2.5 z-50 text-left">
+                      <div
+                        style={{
+                          borderRadius: 'var(--erp-radius, 10px)',
+                          fontFamily: 'var(--erp-font-family, inherit)',
+                        }}
+                        className="absolute right-0 mt-2 w-[calc(100vw-20px)] max-w-[320px] sm:w-[320px] bg-white dark:bg-[#111827] shadow-xl border border-slate-200/90 dark:border-slate-800 p-3 z-50 text-left space-y-2.5"
+                      >
                         {/* Status Header */}
-                        <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 rounded-xl mb-2 flex items-center justify-between border border-slate-100 dark:border-slate-800/80">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className={`w-2 h-2 rounded-full shrink-0 ${activeBreak ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500'}`} />
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                        <div
+                          style={{ borderRadius: 'calc(var(--erp-radius, 10px) - 2px)' }}
+                          className="px-3 py-2.5 bg-slate-50/90 dark:bg-slate-800/60 flex items-center justify-between gap-3 border border-slate-200/70 dark:border-slate-800"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-2 h-2 rounded-full shrink-0 ${activeBreak ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500'}`} />
+                              <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                                 {activeBreak ? 'On Break' : 'Shift Active'}
                               </p>
-                              {attendanceStatus.loginTime && (
-                                <p className="text-[10px] text-slate-400 truncate flex items-center gap-1 mt-0.5">
-                                  <span>Checked in at {formatLoginTime(attendanceStatus.loginTime)}</span>
-                                </p>
+                              {(attendanceStatus.isLatePenalty || attendanceStatus.isLateCheckIn) && !activeBreak && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">
+                                  Late
+                                </span>
                               )}
                             </div>
+                            {attendanceStatus.loginTime && (
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 pl-4">
+                                Checked in at {formatLoginTime(attendanceStatus.loginTime)}
+                              </p>
+                            )}
                           </div>
-                          <div className="flex flex-col items-end gap-0.5 shrink-0">
-                            <span className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                          <div className="text-right shrink-0">
+                            <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${
                               activeBreak
                                 ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
                                 : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
@@ -2044,61 +2236,65 @@ const Layout = () => {
                               {activeBreak ? 'Break' : 'Working'}
                             </span>
                             {!activeBreak && attendanceStatus.loginTime && (
-                              <span className="font-mono text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400 tracking-tight leading-none mt-1">
+                              <div className="font-mono text-sm font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight mt-1">
                                 {elapsedShiftTime}
-                              </span>
+                              </div>
                             )}
                           </div>
                         </div>
 
-                        {/* Late Notice */}
-                        {(attendanceStatus.isLatePenalty || attendanceStatus.isLateCheckIn) && (
-                          <div className="px-2.5 py-1 mb-2 bg-amber-50 dark:bg-amber-950/40 rounded-lg border border-amber-200/80 dark:border-amber-800/60 text-[11px] text-amber-700 dark:text-amber-300 font-semibold flex items-center gap-1.5">
-                            <Clock size={12} className="shrink-0 text-amber-500" />
-                            <span>Late check in</span>
-                          </div>
-                        )}
-
                         {/* Breaks Section */}
-                        <div className="mb-2">
+                        <div>
                           {activeBreak ? (
-                            <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50">
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5 truncate pr-2">
-                                  <Coffee size={12} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                            <div
+                              style={{ borderRadius: 'calc(var(--erp-radius, 10px) - 2px)' }}
+                              className="p-3 bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5 truncate pr-2">
+                                  <Coffee size={13} className="text-amber-600 dark:text-amber-400 shrink-0" />
                                   <span className="truncate">{String(activeBreak.breakType || 'Break').split(' [')[0]}</span>
                                 </span>
-                                <span className="text-sm sm:text-base font-mono font-black text-amber-700 dark:text-amber-300 shrink-0">
+                                <span className="text-sm font-mono font-extrabold text-amber-700 dark:text-amber-300 shrink-0">
                                   {formatBreakTimer(timeLeft, elapsedExceeded)}
                                 </span>
                               </div>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  handleOpenBreakOutModal();
-                                }}
+                                onClick={() => handleOpenBreakOutModal()}
                                 disabled={breakActionLoading}
-                                className="w-full py-2 px-3 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                                style={{ borderRadius: 'calc(var(--erp-radius, 10px) - 2px)' }}
+                                className="w-full py-2 px-3 !text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white shadow-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 {breakActionLoading ? <Loader2 size={13} className="animate-spin" /> : <LockKeyhole size={13} />}
-                                <span>Break Out (Enter Password)</span>
+                                <span>End Break</span>
                               </button>
                             </div>
                           ) : (
-                            <div>
-                              <div className="px-2 py-0.5 flex items-center justify-between text-[9px] font-bold text-slate-400 uppercase tracking-wider">
-                                <span className="flex items-center gap-1">
-                                  <Coffee size={10} className="text-amber-500" />
-                                  Break Options
+                            <div className="space-y-1.5">
+                              <div className="px-0.5 flex items-center justify-between">
+                                <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                                  <Coffee size={11} style={{ color: 'var(--erp-primary, #2563eb)' }} />
+                                  Breaks
                                 </span>
-                                <span className="text-[8.5px] lowercase font-normal">1-click start</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShiftMenuOpen(false);
+                                    navigate('/take-break');
+                                  }}
+                                  style={{ color: 'var(--erp-primary, #2563eb)' }}
+                                  className="!text-[11px] font-semibold hover:underline cursor-pointer"
+                                >
+                                  Custom Request →
+                                </button>
                               </div>
 
-                              <div className="max-h-36 overflow-y-auto space-y-0.5 py-0.5">
+                              <div className="max-h-56 overflow-y-auto space-y-1 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-200 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700">
                                 {loadingBreaks ? (
-                                  <div className="p-2 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-                                    <Loader2 size={12} className="animate-spin" />
-                                    Loading breaks...
+                                  <div className="p-3 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                                    <Loader2 size={13} className="animate-spin" />
+                                    Loading breaks…
                                   </div>
                                 ) : availableBreaks.length > 0 ? (
                                   availableBreaks.map((item, idx) => {
@@ -2109,48 +2305,52 @@ const Layout = () => {
                                         type="button"
                                         onClick={() => handleSelectBreak(item)}
                                         disabled={breakActionLoading}
-                                        className="w-full px-2 py-0.5 rounded-md text-left hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors flex items-center justify-between group cursor-pointer"
+                                        style={{ borderRadius: 'calc(var(--erp-radius, 10px) - 2px)' }}
+                                        className="w-full px-2.5 py-1.5 text-left border border-slate-200/75 dark:border-slate-800 hover:border-[var(--erp-primary,#2563eb)]/40 hover:bg-slate-50/90 dark:hover:bg-slate-800/70 transition-all flex items-center justify-between gap-2 group cursor-pointer"
                                       >
-                                        <div className="min-w-0 pr-1.5">
-                                          <p className="text-[10px] font-medium text-slate-700 dark:text-slate-200 truncate group-hover:text-amber-600 dark:group-hover:text-amber-400 leading-tight">
-                                            {item.breakType}
-                                          </p>
-                                          {item.fromTime && item.toTime && (
-                                            <p className="text-[8.5px] text-slate-400 leading-none mt-0.5">
-                                              {item.fromTime} - {item.toTime}
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <div
+                                            style={{
+                                              backgroundColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 10%, transparent)',
+                                              color: 'var(--erp-primary, #2563eb)',
+                                            }}
+                                            className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
+                                          >
+                                            <Coffee size={12} />
+                                          </div>
+                                          <div className="min-w-0">
+                                            <p className="!text-xs font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
+                                              {item.breakType}
                                             </p>
-                                          )}
+                                            {item.fromTime && item.toTime ? (
+                                              <p className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                                                {item.fromTime} – {item.toTime}
+                                              </p>
+                                            ) : item.shiftName && item.shiftName !== 'All Shifts' ? (
+                                              <p className="text-[10px] text-slate-400 leading-tight mt-0.5 truncate">
+                                                {item.shiftName}
+                                              </p>
+                                            ) : null}
+                                          </div>
                                         </div>
-                                        <span className="shrink-0 text-[8.5px] font-bold px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 group-hover:bg-amber-100 dark:group-hover:bg-amber-900/60 group-hover:text-amber-700 dark:group-hover:text-amber-300">
-                                          {duration}m
+                                        <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 group-hover:bg-[var(--erp-primary,#2563eb)] group-hover:text-white transition-colors">
+                                          {duration} min
                                         </span>
                                       </button>
                                     );
                                   })
                                 ) : (
-                                  <div className="py-2 px-2 text-center text-[10px] text-slate-400">
-                                    No breaks defined in Daily Break Administration
+                                  <div className="py-3 px-2 text-center text-xs text-slate-400">
+                                    No breaks configured
                                   </div>
                                 )}
                               </div>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setShiftMenuOpen(false);
-                                  navigate('/take-break');
-                                }}
-                                className="w-full px-2 py-0.5 text-left text-[9.5px] text-blue-600 dark:text-blue-400 hover:underline font-medium flex items-center justify-between cursor-pointer"
-                              >
-                                <span>Custom break request</span>
-                                <span>→</span>
-                              </button>
                             </div>
                           )}
                         </div>
 
                         {/* Divider */}
-                        <div className="border-t border-slate-100 dark:border-slate-800/80 my-1.5" />
+                        <div className="border-t border-slate-100 dark:border-slate-800/80" />
 
                         {/* Check Out Option */}
                         <button
@@ -2164,7 +2364,8 @@ const Layout = () => {
                             handleCheckOut();
                           }}
                           disabled={Boolean(activeBreak) || punchLoading}
-                          className={`w-full py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors ${
+                          style={{ borderRadius: 'calc(var(--erp-radius, 10px) - 2px)' }}
+                          className={`w-full py-2 px-3 !text-xs font-semibold flex items-center justify-between transition-colors ${
                             activeBreak
                               ? 'bg-slate-100 text-slate-400 border border-slate-200/60 dark:bg-slate-800/50 dark:text-slate-500 dark:border-slate-800 cursor-not-allowed opacity-60'
                               : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60 dark:hover:bg-rose-900/50 cursor-pointer group'
@@ -2172,11 +2373,11 @@ const Layout = () => {
                           title={activeBreak ? 'You must break out before checking out' : 'End shift for today'}
                         >
                           <div className="flex items-center gap-2">
-                            {punchLoading ? <Loader2 size={13} className="animate-spin" /> : <LogOut size={13} className={activeBreak ? "text-slate-400" : "text-rose-600 dark:text-rose-400"} />}
+                            {punchLoading ? <Loader2 size={13} className="animate-spin" /> : <LogOut size={13} className={activeBreak ? 'text-slate-400' : 'text-rose-600 dark:text-rose-400'} />}
                             <span>Check Out</span>
                           </div>
-                          <span className={`text-[10px] font-normal ${activeBreak ? 'text-slate-400 dark:text-slate-500' : 'text-rose-400 dark:text-rose-500 group-hover:underline'}`}>
-                            {activeBreak ? 'Break out required first' : 'End shift for today'}
+                          <span className={`text-[10px] font-medium ${activeBreak ? 'text-slate-400 dark:text-slate-500' : 'text-rose-500 dark:text-rose-400'}`}>
+                            {activeBreak ? 'End break first' : 'End shift'}
                           </span>
                         </button>
                       </div>
@@ -2363,6 +2564,20 @@ const Layout = () => {
                       <span>Permissions</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      setOldBreakPasskey('');
+                      setNewBreakPasskey('');
+                      setConfirmBreakPasskey('');
+                      setBreakPasskeyModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer font-medium whitespace-nowrap text-left transition-colors"
+                  >
+                    <KeyRound size={15} className="shrink-0 text-slate-400" />
+                    <span>Reset Break Passkey</span>
+                  </button>
                   <div className="border-t border-slate-100 dark:border-slate-800 my-1" />
                   <button
                     type="button"
@@ -2385,6 +2600,104 @@ const Layout = () => {
         <main className="flex-1 w-full overflow-y-auto bg-[#f8fafc] dark:bg-[#0b0f17]">
           <Outlet />
         </main>
+
+        {breakPasskeyModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+            <div
+              style={{ borderRadius: 'var(--erp-radius, 10px)' }}
+              className="w-full max-w-sm bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 12%, transparent)',
+                      color: 'var(--erp-primary, #2563eb)',
+                    }}
+                    className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+                  >
+                    <KeyRound size={17} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Reset Break Passkey</h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Default passkey is <strong className="font-mono text-slate-700 dark:text-slate-200">000000</strong>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBreakPasskeyModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveBreakPasskey} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Old PIN
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={oldBreakPasskey}
+                    onChange={(e) => setOldBreakPasskey(e.target.value)}
+                    placeholder="Enter old PIN"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[var(--erp-primary,#2563eb)]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    New PIN
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={newBreakPasskey}
+                    onChange={(e) => setNewBreakPasskey(e.target.value)}
+                    placeholder="Enter new PIN (6 digits only)"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[var(--erp-primary,#2563eb)]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Confirm PIN
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmBreakPasskey}
+                    onChange={(e) => setConfirmBreakPasskey(e.target.value)}
+                    placeholder="Re-enter new PIN"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[var(--erp-primary,#2563eb)]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setBreakPasskeyModalOpen(false)}
+                    className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingBreakPasskey}
+                    style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
+                  >
+                    {savingBreakPasskey ? 'Saving…' : 'Save PIN'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

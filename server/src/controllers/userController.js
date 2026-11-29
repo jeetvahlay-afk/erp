@@ -74,20 +74,35 @@ const updateMyPreferences = asyncHandler(async (req, res) => {
 });
 
 
+const buildInitialsAvatarSvg = (name = 'User') => {
+  const initials = String(name || 'User')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('')
+    .replace(/[<>&"']/g, '') || 'U';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" rx="48" fill="#eef2ff"/><text x="50%" y="52%" dominant-baseline="middle" text-anchor="middle" fill="#4f46e5" font-family="Inter,system-ui,sans-serif" font-size="34" font-weight="700">${initials}</text></svg>`;
+};
+
 const getUserAvatar = asyncHandler(async (req, res) => {
   const targetId = req.params.id;
   let user = null;
   if (mongoose.isValidObjectId(targetId)) {
-    user = await User.findOne({ _id: targetId, deletedAt: null }).select('profileImage').lean();
+    user = await User.findOne({ _id: targetId, deletedAt: null }).select('name profileImage').lean();
   }
   if (!user) {
-    user = await User.findOne({ employeeId: targetId, deletedAt: null }).select('profileImage').lean();
+    user = await User.findOne({ employeeId: targetId, deletedAt: null }).select('name profileImage').lean();
   }
-  if (!user?.profileImage) {
-    throw new AppError('Profile image not found', 404, 'AVATAR_NOT_FOUND');
+  const filePath = user?.profileImage
+    ? path.resolve(__dirname, '../../uploads/avatars', path.basename(user.profileImage))
+    : null;
+  if (!filePath || !fs.existsSync(filePath)) {
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.status(200).send(buildInitialsAvatarSvg(user?.name));
   }
-  const filePath = path.resolve(__dirname, '../../uploads/avatars', path.basename(user.profileImage));
-  if (!fs.existsSync(filePath)) throw new AppError('Profile image is unavailable', 404, 'AVATAR_NOT_FOUND');
   res.setHeader('Cache-Control', 'private, max-age=3600');
   res.sendFile(filePath);
 });
@@ -498,12 +513,13 @@ const decideEmployeeProbation = asyncHandler(async (req, res) => {
       });
     }
   } else if (decision === 'terminate') {
-    targetUser.employmentType = 'Contract Ended';
+    targetUser.isActive = false;
+    targetUser.employmentType = 'Probation';
     targetUser.probationStatus = 'Terminated';
     targetUser.separationType = 'Probation Ineligible';
     targetUser.exitDate = now;
     targetUser.exitReason = reason || 'Probation criteria not met';
-    message = `${targetUser.name}'s probation was ended.`;
+    message = `${targetUser.name}'s probation was rejected and marked Ineligible.`;
 
     if (targetUser.probationCandidateId) {
       await RecruitmentManagement.findByIdAndUpdate(targetUser.probationCandidateId, {

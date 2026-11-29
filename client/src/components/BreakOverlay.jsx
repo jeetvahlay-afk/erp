@@ -191,9 +191,9 @@ const BreakOverlay = () => {
         {/* Explanatory Description */}
         <p className="text-xs sm:text-sm text-slate-400 max-w-sm mx-auto mb-6 leading-relaxed">
           {exceeded
-            ? 'Your scheduled break duration has ended. Please return to work or resume your shift.'
-            : 'Take a moment to relax and recharge. You can minimize to browse TeamHub or return to work anytime.'}
-        </p>
+            ? 'Break time is over. Please resume your shift.'
+            : 'Enjoy your break. Resume your shift whenever you are ready.'}
+              </p>
 
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">

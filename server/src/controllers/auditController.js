@@ -8,6 +8,26 @@ const getAuditLogs = asyncHandler(async (req, res) => {
   if (req.query.action) query.action = req.query.action;
   if (req.query.entityType) query.entityType = req.query.entityType;
 
+  const isIso = (val) => /^\d{4}-\d{2}-\d{2}$/.test(String(val || ''));
+  if (isIso(req.query.from) || isIso(req.query.to)) {
+    query.createdAt = {};
+    if (isIso(req.query.from)) {
+      query.createdAt.$gte = new Date(`${req.query.from}T00:00:00.000Z`);
+    }
+    if (isIso(req.query.to)) {
+      query.createdAt.$lte = new Date(`${req.query.to}T23:59:59.999Z`);
+    }
+  }
+
+  if (req.query.search) {
+    const regex = new RegExp(String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    query.$or = [
+      { action: regex },
+      { entityType: regex },
+      { requestId: regex },
+    ];
+  }
+
   const [items, total] = await Promise.all([
     AuditLog.find(query)
       .populate('actor', 'name employeeId email')

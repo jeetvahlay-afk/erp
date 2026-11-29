@@ -1,11 +1,13 @@
 const crypto = require('crypto');
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const mongoose = require('mongoose');
 const AssessmentCandidate = require('../models/AssessmentCandidate');
 const Interview = require('../models/Interview');
 const assessmentData = require('../data/assessmentQuestions.json');
 const AppError = require('../utils/AppError');
 const { sendSystemEmail } = require('../services/mailService');
+const { writeAuditLog } = require('../services/auditService');
 const logger = require('../utils/logger');
 
 const POSITION_TITLES = {
@@ -22,10 +24,8 @@ const POSITION_TITLES = {
   graphic_designer: 'Graphic Designer',
 };
 
-const getOtpEmailHtml = (fullName, candidateCode, otp, driveLocation, position, email = '') => {
+const getOtpEmailHtml = (fullName, candidateCode, otp, driveLocation, position) => {
   const formattedRole = POSITION_TITLES[position] || (position ? position.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Technical Role');
-  const portalUrl = (process.env.ASSESSMENT_PORTAL_URL || 'http://localhost:5174').replace(/\/$/, '');
-  const verifyLink = `${portalUrl}/verify?otp=${encodeURIComponent(otp)}&email=${encodeURIComponent(email || '')}&candidateCode=${encodeURIComponent(candidateCode || '')}`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -77,24 +77,6 @@ const getOtpEmailHtml = (fullName, candidateCode, otp, driveLocation, position, 
                 Thank you for applying for the <strong style="color: #0f172a;">${formattedRole}</strong> position at Vahlay Consulting. Please use the verification code below to verify your email address and continue to your assessment desk.
               </p>
 
-              <!-- Candidate Summary Strip -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 24px;">
-                <tr>
-                  <td style="padding: 12px 16px; border-right: 1px solid #e2e8f0; width: 50%;">
-                    <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 600; letter-spacing: 0.5px;">Candidate ID</div>
-                    <div style="font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">
-                      ${candidateCode}
-                    </div>
-                  </td>
-                  <td style="padding: 12px 16px; width: 50%;">
-                    <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 600; letter-spacing: 0.5px;">Applied Role</div>
-                    <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">
-                      ${formattedRole}
-                    </div>
-                  </td>
-                </tr>
-              </table>
-
               <!-- OTP Verification Box -->
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 24px; text-align: center;">
                 <tr>
@@ -109,19 +91,9 @@ const getOtpEmailHtml = (fullName, candidateCode, otp, driveLocation, position, 
                     </div>
 
                     <!-- Expiry Note -->
-                    <div style="font-size: 12px; color: #64748b; margin-bottom: 18px;">
+                    <div style="font-size: 12px; color: #64748b; margin-bottom: 0;">
                       Code valid for 15 minutes &bull; Single-use verification
                     </div>
-
-                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin: 0 auto;">
-                      <tr>
-                        <td style="border-radius: 8px; background-color: #2563eb; text-align: center;">
-                          <a href="${verifyLink}" target="_blank" style="background-color: #2563eb; border: 1px solid #2563eb; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 600; color: #ffffff; text-decoration: none; padding: 10px 24px; border-radius: 8px; display: inline-block;">
-                            Verify Email Automatically &rarr;
-                          </a>
-                        </td>
-                      </tr>
-                    </table>
                   </td>
                 </tr>
               </table>
@@ -576,6 +548,12 @@ const registerCandidate = async (req, res, next) => {
     // Check if candidate already registered with this email in AssessmentCandidate
     let candidate = await AssessmentCandidate.findOne({ email: normalizedEmail });
     if (candidate) {
+      if (candidate.status === 'Completed') {
+        return next(new AppError('You have already completed the assessment. Registration and assessment can only be done once.', 400));
+      }
+      if (candidate.isEmailVerified) {
+        return next(new AppError('This email address is already registered and verified. Please sign in to the Assessment Desk.', 400));
+      }
       if (dailyCandidate && !candidate.interviewId) {
         candidate.interviewId = dailyCandidate._id;
       }
@@ -616,8 +594,9 @@ const registerCandidate = async (req, res, next) => {
       try {
         await sendSystemEmail({
           to: normalizedEmail,
+          routeKey: 'assessment',
           subject: `Your Vahlay Assessment Verification Code: ${newOtp}`,
-          text: `Dear ${candidate.fullName},\n\nYour 6-digit email verification code is: ${newOtp}\n\nCandidate ID: ${candidate.candidateCode}\nThis code is valid for 15 minutes. Enter this code on the assessment portal to confirm your email address.\n\nBest regards,\nVahlay Consulting Recruitment Team`,
+          text: `Dear ${candidate.fullName},\n\nYour 6-digit email verification code is: ${newOtp}\n\nThis code is valid for 15 minutes. Enter this code on the assessment portal to confirm your email address.\n\nBest regards,\nVahlay Consulting Recruitment Team`,
           html: getOtpEmailHtml(candidate.fullName, candidate.candidateCode, newOtp, candidate.driveLocation, candidate.positionAppliedFor, normalizedEmail),
         });
         emailSent = true;
@@ -734,8 +713,9 @@ const registerCandidate = async (req, res, next) => {
     try {
       await sendSystemEmail({
         to: normalizedEmail,
+        routeKey: 'assessment',
         subject: `Your Vahlay Assessment Verification Code: ${verificationOtp}`,
-        text: `Dear ${fullName},\n\nThank you for registering for the Vahlay Consulting recruitment drive (${driveLocation}).\n\nYour Candidate ID is: ${candidateCode}\nYour 6-digit email verification code is: ${verificationOtp}\n\nThis verification code is valid for 15 minutes. Enter this code on the assessment portal to confirm your email address.\n\nBest regards,\nVahlay Consulting Recruitment Team`,
+        text: `Dear ${fullName},\n\nThank you for registering for the Vahlay Consulting recruitment drive (${driveLocation}).\n\nYour 6-digit email verification code is: ${verificationOtp}\n\nThis verification code is valid for 15 minutes. Enter this code on the assessment portal to confirm your email address.\n\nBest regards,\nVahlay Consulting Recruitment Team`,
         html: getOtpEmailHtml(fullName, candidateCode, verificationOtp, driveLocation, positionAppliedFor, normalizedEmail),
       });
       emailSent = true;
@@ -870,8 +850,9 @@ const resendVerificationOtp = async (req, res, next) => {
     try {
       await sendSystemEmail({
         to: candidate.email,
+        routeKey: 'assessment',
         subject: `Your Vahlay Assessment Verification Code: ${verificationOtp}`,
-        text: `Dear ${candidate.fullName},\n\nYour new 6-digit email verification code is: ${verificationOtp}\n\nCandidate ID: ${candidate.candidateCode}\nThis verification code is valid for 15 minutes. Enter this code on the assessment portal to confirm your email address.\n\nBest regards,\nVahlay Consulting Recruitment Team`,
+        text: `Dear ${candidate.fullName},\n\nYour new 6-digit email verification code is: ${verificationOtp}\n\nThis verification code is valid for 15 minutes. Enter this code on the assessment portal to confirm your email address.\n\nBest regards,\nVahlay Consulting Recruitment Team`,
         html: getOtpEmailHtml(candidate.fullName, candidate.candidateCode, verificationOtp, candidate.driveLocation, candidate.positionAppliedFor, candidate.email),
       });
       emailSent = true;
@@ -910,7 +891,7 @@ const loginCandidate = async (req, res, next) => {
       query.push({ mobileNumber: new RegExp(cleanDigits + '$') });
     }
 
-    const candidate = await AssessmentCandidate.findOne({ $or: query });
+    const candidate = await AssessmentCandidate.findOne({ $or: query }).sort({ updatedAt: -1 });
     if (!candidate) {
       return next(new AppError('No candidate registration found with this email, ID, or phone number.', 404));
     }
@@ -1009,10 +990,22 @@ const startOrGetExam = async (req, res, next) => {
       return next(new AppError('Assessment questionnaire not configured.', 404));
     }
 
-    const allowRetake = req.query.retake === 'true' || req.query.reset === 'true';
+    if (candidate.status === 'Completed') {
+      return res.status(200).json({
+        success: true,
+        message: 'Assessment has already been completed.',
+        data: {
+          candidateCode: candidate.candidateCode,
+          status: 'Completed',
+          score: candidate.score,
+          colorCategory: candidate.colorCategory,
+          percentage: candidate.percentage,
+        },
+      });
+    }
 
-    // If candidate status is Pending, or retake requested, or fresh session needed
-    if (candidate.status === 'Pending' || allowRetake || !candidate.startedAt) {
+    // If candidate status is Pending or fresh session needed
+    if (candidate.status === 'Pending' || !candidate.startedAt) {
       candidate.status = 'Running';
       candidate.startedAt = new Date();
       candidate.completedAt = null;
@@ -1153,8 +1146,17 @@ const recordTabSwitch = async (req, res, next) => {
     await candidate.save();
     await syncCandidateToRecruitment(candidate);
 
-    // Auto submit assessment immediately if user attempts to switch tab/window
-    return await performSubmission(candidate, res, next);
+    // Auto submit assessment only on 3rd tab switch
+    if (candidate.tabSwitchCount >= 3) {
+      return await performSubmission(candidate, res, next);
+    }
+
+    return res.status(200).json({
+      success: true,
+      tabSwitchCount: candidate.tabSwitchCount,
+      autoSubmitted: false,
+      message: `Tab switch recorded (${candidate.tabSwitchCount} of 3)`,
+    });
   } catch (err) {
     return next(err);
   }
@@ -1289,6 +1291,7 @@ const getAssessmentResult = async (req, res, next) => {
       data: {
         candidateCode: candidate.candidateCode,
         fullName: candidate.fullName,
+        email: candidate.email,
         positionAppliedFor: candidate.positionAppliedFor,
         driveLocation: candidate.driveLocation,
         score: candidate.score,
@@ -1304,12 +1307,120 @@ const getAssessmentResult = async (req, res, next) => {
   }
 };
 
+const adminResetCandidatePassword = async (req, res, next) => {
+  try {
+    const { candidateId, email, candidateCode, newPassword, sendEmail = true } = req.body || {};
+    const plainPassword = String(newPassword || '').trim();
+    if (!plainPassword || plainPassword.length < 6) {
+      return next(new AppError('New password must be at least 6 characters long.', 400));
+    }
+
+    const orQueries = [];
+    if (candidateId && mongoose.isValidObjectId(candidateId)) {
+      orQueries.push({ interviewId: candidateId }, { _id: candidateId });
+    }
+    if (email) {
+      orQueries.push({ email: String(email).trim().toLowerCase() });
+    }
+    if (candidateCode) {
+      orQueries.push({ candidateCode: String(candidateCode).trim().toUpperCase() });
+    }
+
+    if (!orQueries.length) {
+      return next(new AppError('Candidate ID, email, or candidate code is required.', 400));
+    }
+
+    let candidate = await AssessmentCandidate.findOne({ $or: orQueries }).sort({ updatedAt: -1 });
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(plainPassword, salt);
+
+    if (!candidate) {
+      let rec = null;
+      if (candidateId && mongoose.isValidObjectId(candidateId)) {
+        rec = await Interview.findById(candidateId).lean();
+      }
+      if (!rec && email) {
+        rec = await Interview.findOne({ email: String(email).trim().toLowerCase() }).lean();
+      }
+      if (!rec || !rec.email) {
+        return next(new AppError('Candidate account not found or missing email address.', 404));
+      }
+
+      const generatedCode =
+        rec.candidateCode && String(rec.candidateCode).startsWith('WK-')
+          ? rec.candidateCode
+          : `WK-${crypto.randomBytes(6).toString('hex').toUpperCase()}-2026`;
+
+      candidate = await AssessmentCandidate.create({
+        candidateCode: generatedCode,
+        fullName: rec.candidateName || 'Candidate',
+        email: String(rec.email).trim().toLowerCase(),
+        password: hashedPassword,
+        mobileNumber: rec.phoneNumber || '0000000000',
+        department: rec.department || 'Operations',
+        driveLocation: rec.branch || 'Ahmedabad',
+        positionAppliedFor: rec.candidatePost || rec.positionAppliedFor || 'Associate',
+        assessmentKey: 'tele_caller',
+        interviewId: rec._id,
+        isEmailVerified: true,
+        status: 'Pending',
+      });
+    } else {
+      await AssessmentCandidate.updateMany(
+        { $or: orQueries },
+        {
+          $set: {
+            password: hashedPassword,
+            isEmailVerified: true,
+            verificationOtp: null,
+            otpExpiresAt: null,
+          },
+        }
+      );
+      candidate.password = hashedPassword;
+      candidate.isEmailVerified = true;
+    }
+
+    await writeAuditLog(req, 'assessment.password_reset', 'AssessmentCandidate', candidate._id, {
+      candidateCode: candidate.candidateCode,
+      email: candidate.email,
+    });
+
+    let emailSent = false;
+    if (sendEmail && candidate.email) {
+      try {
+        await sendSystemEmail({
+          to: candidate.email,
+          routeKey: 'assessment',
+          subject: 'Vahlay Consulting — Assessment & Pre-Joining Password Reset',
+          text: `Dear ${candidate.fullName || 'Candidate'},\n\nYour password for the Vahlay Consulting Assessment & Pre-Joining Portal has been reset by HR.\n\nCandidate ID: ${candidate.candidateCode}\nRegistered Email: ${candidate.email}\nNew Password: ${plainPassword}\n\nPlease use these credentials to sign in.\n\nBest regards,\nVahlay Consulting HR`,
+        });
+        emailSent = true;
+      } catch (mailErr) {
+        logger.warn('Failed to send candidate password reset email: ' + mailErr.message);
+      }
+    }
+
+    return res.json({
+      message: emailSent
+        ? `Password reset successfully and emailed to ${candidate.email}.`
+        : 'Password reset successfully.',
+      candidateCode: candidate.candidateCode,
+      email: candidate.email,
+      emailSent,
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
 module.exports = {
   getMetadata,
   registerCandidate,
   verifyEmail,
   resendVerificationOtp,
   loginCandidate,
+  adminResetCandidatePassword,
   getAssessmentIntro,
   startOrGetExam,
   saveAnswer,

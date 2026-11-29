@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import api, { asArray, clearSession, getApiError, storeSession } from '../lib/api';
+import api, { asArray, clearSession, getApiError, getStoredSession, storeSession } from '../lib/api';
 import { getLogicalDateString } from '../utils/date';
 
 const AuthContext = createContext(null);
@@ -152,6 +152,13 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     let mounted = true;
     const restoreSession = async () => {
+      if (!getStoredSession()) {
+        if (mounted) {
+          setUser(null);
+          setLoading(false);
+        }
+        return;
+      }
       try {
         const session = await refreshUser();
         if (session && mounted) {
@@ -237,11 +244,6 @@ export const AuthProvider = ({ children }) => {
       const session = { ...data, token: 'cookie-session' };
       storeSession(session, remember);
       setUser(session);
-      try {
-        await api.post('/api/attendance/punch', { action: 'in' });
-      } catch {
-        // If shift already completed for today, allow session to continue without re-punching
-      }
       await Promise.allSettled([
         hydrateActiveBreak(),
         fetchAttendanceStatus(),

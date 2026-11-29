@@ -36,6 +36,7 @@ const userSchema = new mongoose.Schema({
   bloodGroup: { type: String, trim: true, maxlength: 10 },
   department: { type: String, trim: true, maxlength: 120, index: true },
   designation: { type: String, trim: true, maxlength: 120, index: true },
+  pan: { type: String, trim: true, uppercase: true, maxlength: 20 },
   joiningDate: { type: Date, index: true },
   employmentType: { type: String, enum: ['Full Time', 'Part Time', 'Contract', 'Probation', 'Intern'], default: 'Full Time', index: true },
   probationStartDate: { type: Date, index: true },
@@ -75,6 +76,7 @@ const userSchema = new mongoose.Schema({
   lockUntil: { type: Date, select: false },
   passwordResetTokenHash: { type: String, select: false },
   passwordResetExpiresAt: { type: Date, select: false },
+  breakPasskey: { type: String, select: false },
   preferences: {
     type: mongoose.Schema.Types.Mixed,
     default: {},
@@ -85,6 +87,7 @@ const userSchema = new mongoose.Schema({
   toJSON: {
     transform: (_doc, result) => {
       delete result.password;
+      delete result.breakPasskey;
       delete result.tokenVersion;
       delete result.failedLoginAttempts;
       delete result.lockUntil;
@@ -107,14 +110,26 @@ userSchema.pre('validate', async function assignEmployeeId() {
 });
 
 userSchema.pre('save', async function hashPassword() {
-  if (!this.isModified('password')) return;
-  this.password = await bcrypt.hash(this.password, env.bcryptRounds);
-  this.passwordChangedAt = new Date();
-  if (!this.isNew) this.tokenVersion += 1;
+  if (this.isModified('password')) {
+    this.password = await bcrypt.hash(this.password, env.bcryptRounds);
+    this.passwordChangedAt = new Date();
+    if (!this.isNew) this.tokenVersion += 1;
+  }
+  if (this.isModified('breakPasskey') && this.breakPasskey) {
+    this.breakPasskey = await bcrypt.hash(this.breakPasskey, env.bcryptRounds);
+  }
 });
 
 userSchema.methods.matchPassword = function matchPassword(enteredPassword) {
   return bcrypt.compare(enteredPassword, this.password);
+};
+
+userSchema.methods.matchBreakPasskey = async function matchBreakPasskey(enteredPasskey) {
+  const candidate = String(enteredPasskey || '');
+  if (!this.breakPasskey) {
+    return candidate === '000000';
+  }
+  return bcrypt.compare(candidate, this.breakPasskey);
 };
 
 userSchema.methods.isLocked = function isLocked() {

@@ -1,14 +1,39 @@
 const { createEmailWorker, getEmailWorker } = require('./emailWorker');
 const { createSchedulerWorker, getSchedulerWorker } = require('./schedulerWorker');
 const { setupRepeatableJobs } = require('../queues/schedulerQueue');
+const {
+  checkTrainingDay8Milestones,
+  checkProbation3MonthMilestones,
+} = require('../services/trainingMilestoneService');
 const env = require('../config/env');
 const logger = require('../utils/logger');
 
 let initialized = false;
+let fallbackInterval = null;
+
+const runMilestonesSafely = async () => {
+  await checkTrainingDay8Milestones();
+  await checkProbation3MonthMilestones();
+};
 
 const initWorkers = async () => {
-  if (initialized || !env.enableRedis) return;
+  if (initialized) return;
   initialized = true;
+
+  if (!env.enableRedis) {
+    // Run training & probation milestone checks even without Redis
+    runMilestonesSafely().catch((err) => {
+      logger.warn(`Milestone check warning: ${err.message}`);
+    });
+    fallbackInterval = setInterval(() => {
+      runMilestonesSafely().catch((err) => {
+        logger.warn(`Scheduled milestone check warning: ${err.message}`);
+      });
+    }, 5 * 60 * 1000);
+    fallbackInterval.unref();
+    logger.info('In-process milestone scheduler started (5m interval)');
+    return;
+  }
 
   try {
     createEmailWorker();
@@ -21,6 +46,10 @@ const initWorkers = async () => {
 };
 
 const closeWorkers = async () => {
+  if (fallbackInterval) {
+    clearInterval(fallbackInterval);
+    fallbackInterval = null;
+  }
   const emailWorker = getEmailWorker();
   const schedulerWorker = getSchedulerWorker();
 

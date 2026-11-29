@@ -39,6 +39,7 @@ const taskRoutes = require('./routes/taskRoutes');
 const workReportRoutes = require('./routes/workReportRoutes');
 const assessmentRoutes = require('./routes/assessmentRoutes');
 const agreementRoutes = require('./routes/agreementRoutes');
+const expenseRoutes = require('./routes/expenseRoutes');
 
 const app = express();
 if (env.trustProxy) app.set('trust proxy', 1);
@@ -79,7 +80,18 @@ app.use(csrfProtection);
 app.use(apiResponseMiddleware);
 
 if (env.nodeEnv !== 'test') {
-  app.use(morgan(env.isProduction ? 'combined' : 'dev', { skip: (req) => req.path === '/api/health' }));
+  if (env.isProduction) {
+    app.use(morgan('combined', { skip: (req) => req.path === '/api/health' }));
+  } else {
+    app.use(morgan((tokens, req, res) => {
+      const status = Number(tokens.status(req, res) || 0);
+      const statusColor = status >= 500 ? '\x1b[31m' : status >= 400 ? '\x1b[33m' : status >= 300 ? '\x1b[36m' : '\x1b[32m';
+      const time = new Date().toLocaleTimeString('en-GB', { hour12: false });
+      const userInfo = req.user?.email ? `${req.user.email} (${req.user.role || 'user'})` : 'guest';
+      const reqId = req.id ? String(req.id).slice(0, 8) : '-';
+      return `[${time}] \x1b[35m[API]\x1b[0m ${tokens.method(req, res)} ${tokens.url(req, res)} ${statusColor}${status}\x1b[0m ${tokens['response-time'](req, res)} ms | user:${userInfo} | req:${reqId}`;
+    }, { skip: (req) => req.path === '/api/health' }));
+  }
 }
 
 const apiLimiter = rateLimit({
@@ -121,6 +133,10 @@ app.use('/uploads/documents', protect, express.static(path.resolve(__dirname, '.
   dotfiles: 'ignore',
   setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
 }));
+app.use('/uploads/expenses', protect, express.static(path.resolve(__dirname, '../uploads/expenses'), {
+  dotfiles: 'ignore',
+  setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
+}));
 app.get('/', (_req, res) => res.json({ name: 'TeamHub ERP API', version: '3.0.0' }));
 app.get('/api/health', (_req, res) => {
   const databaseStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
@@ -157,6 +173,7 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/work-reports', workReportRoutes);
 app.use('/api/assessment', assessmentRoutes);
 app.use('/api/agreements', agreementRoutes);
+app.use('/api/expenses', expenseRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

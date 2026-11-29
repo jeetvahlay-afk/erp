@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 const upload = require('../middleware/documentUploadMiddleware');
 const assessmentController = require('../controllers/assessmentController');
+const { protect, authorizeAccess } = require('../middleware/authMiddleware');
 const env = require('../config/env');
 const AppError = require('../utils/AppError');
 
@@ -30,6 +31,17 @@ const requireAssessmentApiKey = (req, res, next) => {
 
   return next(new AppError('Invalid or missing assessment API key. Access denied.', 401, 'INVALID_API_KEY'));
 };
+
+// Admin/HR candidate password reset for Assessment & Pre-Joining Portal
+router.post(
+  '/admin/reset-password',
+  protect,
+  authorizeAccess({
+    roles: ['admin', 'super admin', 'hr', 'recruiter'],
+    permissions: ['recruitment.write', 'recruitment.create'],
+  }),
+  assessmentController.adminResetCandidatePassword
+);
 
 router.use(requireAssessmentApiKey);
 

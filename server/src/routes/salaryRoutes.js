@@ -1,9 +1,18 @@
 const express = require('express');
-const { getSalaryStructure, upsertSalaryStructure } = require('../controllers/salaryController');
+const {
+  getSalaryStructure,
+  upsertSalaryStructure,
+  getSalaryAccessStatus,
+  verifySalaryAccess,
+  updateSalaryAccessCredentials,
+} = require('../controllers/salaryController');
 const { protect, authorizeAccess } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 router.use(protect);
+router.get('/access/status', authorizeAccess({ roles: ['admin', 'super admin'], permissions: ['payroll.read'] }), getSalaryAccessStatus);
+router.post('/access/verify', authorizeAccess({ roles: ['admin', 'super admin'], permissions: ['payroll.read'] }), verifySalaryAccess);
+router.put('/access/credentials', authorizeAccess({ roles: ['admin', 'super admin'], permissions: ['payroll.write'] }), updateSalaryAccessCredentials);
 router.get('/:userId', authorizeAccess({ roles: ['admin', 'super admin'], permissions: ['payroll.read'] }), getSalaryStructure);
 router.post('/', authorizeAccess({ roles: ['admin', 'super admin'], permissions: ['payroll.write'] }), upsertSalaryStructure);
 

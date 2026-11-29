@@ -50,7 +50,7 @@ const LiveWorkforceStatus = ({ onEditAttendance }) => {
 
   const attendanceTone = (attendanceStatus) => {
     if (attendanceStatus === 'Present') return 'success';
-    if (attendanceStatus === 'Late' || attendanceStatus === 'Half Day') return 'warning';
+    if (attendanceStatus === 'Late') return 'warning';
     if (attendanceStatus === 'Absent') return 'danger';
     return 'info';
   };

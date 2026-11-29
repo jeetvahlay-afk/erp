@@ -6,7 +6,7 @@ const rootDir = path.resolve(__dirname, '..');
 const isWin = process.platform === 'win32';
 const npmCmd = isWin ? 'npm.cmd' : 'npm';
 
-function checkPort(port, host = '127.0.0.1', timeout = 400) {
+function probeHostPort(port, host, timeout = 400) {
   return new Promise((resolve) => {
     const socket = new net.Socket();
     socket.setTimeout(timeout);
@@ -26,6 +26,14 @@ function checkPort(port, host = '127.0.0.1', timeout = 400) {
   });
 }
 
+async function checkPort(port, timeout = 400) {
+  const [v4, v6] = await Promise.all([
+    probeHostPort(port, '127.0.0.1', timeout),
+    probeHostPort(port, '::1', timeout),
+  ]);
+  return v4 || v6;
+}
+
 function killTree(pid) {
   if (!pid) return;
   try {
@@ -41,10 +49,11 @@ function killTree(pid) {
 
 const processes = [];
 
-function startService({ name, dir, color, port }) {
+function startService({ name, dir, color, port, extraEnv = {} }) {
   const fullDir = path.resolve(rootDir, dir);
   const child = spawn(npmCmd, ['run', 'dev'], {
     cwd: fullDir,
+    env: { ...process.env, ...extraEnv },
     stdio: ['inherit', 'pipe', 'pipe'],
     shell: isWin,
     detached: !isWin,
@@ -52,10 +61,11 @@ function startService({ name, dir, color, port }) {
 
   processes.push({ name, child, dir });
 
+  const paddedName = name.padEnd(8, ' ');
   const formatLog = (data, isError = false) => {
     const lines = data.toString().split(/\r?\n/).filter(Boolean);
     for (const line of lines) {
-      const prefix = `${color}[${name}]\x1b[0m`;
+      const prefix = `${color}[${paddedName}]\x1b[0m`;
       if (isError) {
         process.stderr.write(`${prefix} ${line}\n`);
       } else {
@@ -103,7 +113,13 @@ async function main() {
 
   if (!port5173) {
     console.log('  \x1b[32m✔ Starting ERP Web Client (client)...\x1b[0m');
-    startService({ name: 'ERP-Client', dir: 'client', color: '\x1b[32m', port: 5173 });
+    startService({
+      name: 'Frontend',
+      dir: 'client',
+      color: '\x1b[32m',
+      port: 5173,
+      extraEnv: { DISABLE_AUTO_ASSESSMENT: '1' },
+    });
   }
 
   if (!port5174) {

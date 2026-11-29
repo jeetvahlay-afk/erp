@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import useLiveData from '../hooks/useLiveData';
+import useThrottledCallback from '../hooks/useThrottle';
 import DashboardDateSelector from '../components/DashboardDateSelector';
 import api, { getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
@@ -62,18 +63,14 @@ const EmployeeDashboard = () => {
   const leaves = data?.leaves || {};
   const isPunchedIn = Boolean(attendance?.today?.loginTime && !attendance?.today?.logoutTime);
   const isShiftCompleted = Boolean(attendance?.today?.loginTime && attendance?.today?.logoutTime);
-  const todayHours = typeof attendance?.today?.totalHours === 'number'
-    ? attendance.today.totalHours
-    : (attendance?.today?.loginTime && attendance?.today?.logoutTime
-        ? Math.max(0, (new Date(attendance.today.logoutTime).getTime() - new Date(attendance.today.loginTime).getTime()) / 3600000)
-        : 0);
-  const isEarlyCheckout = Boolean(isShiftCompleted && (todayHours < 7 || attendance?.today?.status === 'Half Day'));
+  const [isPunching, setIsPunching] = useState(false);
 
-  const punch = async () => {
+  const punchRaw = async () => {
     if (isShiftCompleted) {
       feedback.info('Shift has already ended for today. You cannot punch in again.');
       return;
     }
+    if (isPunching) return;
     if (isPunchedIn) {
       const accepted = await feedback.confirm(
         'Are you sure you want to punch out and complete your shift for today? Re-entry is locked until your next shift.',
@@ -86,14 +83,19 @@ const EmployeeDashboard = () => {
       if (!accepted) return;
     }
     try {
+      setIsPunching(true);
       const action = isPunchedIn ? 'out' : 'in';
       await api.post('/api/attendance/punch', { action });
       feedback.success(isPunchedIn ? 'Punched out successfully' : 'Punched in successfully');
       refresh();
     } catch (requestError) {
       feedback.error(getApiError(requestError, 'Attendance punch failed'));
+    } finally {
+      setIsPunching(false);
     }
   };
+
+  const punch = useThrottledCallback(punchRaw, 2000, { leading: true, trailing: false });
 
   const elapsedToday = useMemo(() => {
     if (!attendance?.today?.loginTime) return '00:00:00';
@@ -245,13 +247,13 @@ const EmployeeDashboard = () => {
                 <span
                   className={`w-2 h-2 rounded-full ${
                     isShiftCompleted
-                      ? isEarlyCheckout ? 'bg-amber-500' : 'bg-blue-500'
+                      ? 'bg-blue-500'
                       : isPunchedIn
                       ? 'bg-emerald-500 animate-pulse'
                       : 'bg-slate-400'
                   }`}
                 />
-                <span>{isShiftCompleted ? (isEarlyCheckout ? 'Early Checkout (Half Day)' : 'Shift Completed') : isPunchedIn ? 'On Shift' : 'Off Shift'}</span>
+                <span>{isShiftCompleted ? 'Shift Completed' : isPunchedIn ? 'On Shift' : 'Off Shift'}</span>
               </span>
             </div>
 
@@ -269,17 +271,17 @@ const EmployeeDashboard = () => {
                 </div>
                 {isShiftCompleted && (
                   <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
-                    {isEarlyCheckout ? 'Checked out under 7 hours (recorded as Half Day).' : 'Shift ended for today. Re-entry is locked until next scheduled shift.'}
+                    Shift ended for today. Re-entry is locked until next scheduled shift.
                   </p>
                 )}
               </div>
 
               <button
                 type="button"
-                disabled={isShiftCompleted}
+                disabled={isShiftCompleted || isPunching}
                 onClick={punch}
                 className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-xs ${
-                  isShiftCompleted
+                  isShiftCompleted || isPunching
                     ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-200 dark:border-slate-700'
                     : isPunchedIn
                     ? 'bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white cursor-pointer'
@@ -287,7 +289,7 @@ const EmployeeDashboard = () => {
                 }`}
               >
                 <LogOut size={15} className={isPunchedIn ? 'rotate-180' : ''} />
-                <span>{isShiftCompleted ? 'Shift Completed' : isPunchedIn ? 'Punch Out' : 'Punch In'}</span>
+                <span>{isShiftCompleted ? 'Shift Completed' : isPunching ? 'Processing…' : isPunchedIn ? 'Punch Out' : 'Punch In'}</span>
               </button>
             </div>
 

@@ -4,6 +4,7 @@ import api, { asArray, getApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { feedback } from '../lib/feedback';
 import { getLogicalDateString } from '../utils/date';
+import { useThrottledCallback } from '../hooks/useThrottle';
 import {
   EmptyState,
   ErrorState,
@@ -20,6 +21,9 @@ const secondsLabel = (seconds) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 const calculateLimit = (item) => {
+  if (item.duration !== undefined && item.duration !== null && Number(item.duration) > 0) {
+    return Number(item.duration);
+  }
   if (!item.fromTime || !item.toTime) return Number(item.limit || 15);
   const [fh, fm] = item.fromTime.split(':').map(Number);
   const [th, tm] = item.toTime.split(':').map(Number);
@@ -44,10 +48,10 @@ const TakeBreak = () => {
       const calDate = new Date().toLocaleDateString('en-CA');
       const logicalDate = getLogicalDateString();
       const [scheduleResponse, historyResponse, requestResponse] = await Promise.all([
-        api.get(`/api/daily-breaks?date=${calDate}`).then(async (res) => {
+        api.get(`/api/daily-breaks?date=${calDate}&forUser=1`).then(async (res) => {
           if (!res.data?.breaks?.length && calDate !== logicalDate) {
             try {
-              const altRes = await api.get(`/api/daily-breaks?date=${logicalDate}`);
+              const altRes = await api.get(`/api/daily-breaks?date=${logicalDate}&forUser=1`);
               if (altRes.data?.breaks?.length) return altRes;
             } catch {
               // keep initial response
@@ -110,7 +114,8 @@ const TakeBreak = () => {
     [data.requests]
   );
 
-  const start = async () => {
+  const startRaw = async () => {
+    if (state.submitting) return;
     if (!attendanceStatus?.isPunchedIn) {
       feedback.warning('You must check in for your shift before taking a break.');
       setPending(null);
@@ -145,12 +150,15 @@ const TakeBreak = () => {
     }
   };
 
+  const start = useThrottledCallback(startRaw, 1500, { leading: true, trailing: false });
+
   const handleOpenEndBreak = () => {
     setPassword('');
     setEndBreakModalOpen(true);
   };
 
-  const confirmEndBreak = async () => {
+  const confirmEndBreakRaw = async () => {
+    if (state.submitting) return;
     if (!password) {
       feedback.error('Enter your password to verify ending your break.');
       return;
@@ -172,7 +180,10 @@ const TakeBreak = () => {
     }
   };
 
+  const confirmEndBreak = useThrottledCallback(confirmEndBreakRaw, 1500, { leading: true, trailing: false });
+
   const submitRequest = async () => {
+    if (state.submitting) return;
     if (!request.reason.trim() || !password) {
       feedback.error('Reason and password are required.');
       return;
@@ -305,7 +316,9 @@ const TakeBreak = () => {
                           {item.breakType}
                         </strong>
                         <span className="text-[11px] text-slate-500 block truncate mt-0.5">
-                          {item.fromTime || 'Flexible'} – {item.toTime || `${item.calculatedLimit}m`}
+                          {item.fromTime && item.toTime
+                            ? `${item.fromTime} – ${item.toTime}`
+                            : `${item.calculatedLimit} mins${item.shiftName && item.shiftName !== 'All Shifts' ? ` · ${item.shiftName}` : ''}`}
                         </span>
                       </div>
                     </div>

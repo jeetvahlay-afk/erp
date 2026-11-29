@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowDownRight,
   ArrowLeft,
@@ -66,6 +66,9 @@ const daysInMonth = (month) => {
 
 const AttendanceDetail = () => {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const requestedDateParam = searchParams.get('date');
+  const requestedDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDateParam || '') ? requestedDateParam : '';
   const navigate = useNavigate();
   const [employee, setEmployee] = useState(null);
   const [attendance, setAttendance] = useState([]);
@@ -94,7 +97,7 @@ const AttendanceDetail = () => {
       ]);
       const attendanceRows = asArray(attendanceResponse.data);
       const breakRows = asArray(breakResponse.data);
-      const anchor = dateKey(attendanceRows[0]?.date || breakRows[0]?.startTime || new Date());
+      const anchor = requestedDate || dateKey(attendanceRows[0]?.date || breakRows[0]?.startTime || new Date());
       setEmployee(employeeResponse.data);
       setAttendance(attendanceRows);
       setBreaks(breakRows);
@@ -105,7 +108,7 @@ const AttendanceDetail = () => {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, requestedDate]);
 
   useEffect(() => {
     loadData();
@@ -474,8 +477,8 @@ const AttendanceDetail = () => {
                     : 'info'
                 }
               >
-                {selectedAttendance?.isLatePenalty
-                  ? 'Half Day (3rd Late Cut)'
+                {selectedAttendance?.isLatePenalty || selectedAttendance?.status === 'Half Day'
+                  ? 'Half Day (3rd Consecutive Late)'
                   : selectedAttendance?.status || 'No attendance'}
               </StatusBadge>
               <button
@@ -514,11 +517,6 @@ const AttendanceDetail = () => {
               </span>
               <p className="text-sm font-bold text-slate-900 mt-1">
                 {Number(selectedAttendance?.totalHours || 0).toFixed(2)} hrs
-                {selectedAttendance?.isLatePenalty && (
-                  <span className="block text-[11px] text-rose-600 font-medium">
-                    (-4.5h 3rd late penalty cut)
-                  </span>
-                )}
               </p>
             </div>
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
@@ -532,6 +530,22 @@ const AttendanceDetail = () => {
               </p>
             </div>
           </div>
+
+          {selectedAttendance?.lateReason && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200/90">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                  Late Check-in Reason
+                </span>
+                {selectedAttendance?.lateMinutes > 0 && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                    {selectedAttendance.lateMinutes}m late
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-800 leading-relaxed">{selectedAttendance.lateReason}</p>
+            </div>
+          )}
 
           {/* Timeline */}
           <div className="space-y-3 pt-2">
@@ -631,7 +645,7 @@ const AttendanceDetail = () => {
                 onChange={(e) => setEdit({ ...edit, status: e.target.value })}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
               >
-                {['Present', 'Late', 'Half Day', 'Absent'].map((item) => (
+                {['Present', 'Late', 'Absent'].map((item) => (
                   <option key={item}>{item}</option>
                 ))}
               </select>

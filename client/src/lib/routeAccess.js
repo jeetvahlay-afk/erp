@@ -6,7 +6,13 @@ export const availableRoutes = Object.freeze([
   { path: '/manage-departments', name: 'Department Management', description: 'Department structure and headcount.' },
   { path: '/manage-attendance', name: 'Attendance Management', description: 'Attendance registers and corrections.' },
   { path: '/manage-leaves', name: 'Leave Management', description: 'Leave approvals and balances.' },
-  { path: '/manage-interviews', name: 'Recruitment Management', description: 'Candidate and interview workflows.' },
+  { path: '/manage-interviews', name: 'Recruitment Management', description: 'Full recruitment module (all sub-menus).' },
+  { path: '/manage-interviews?section=daily', name: 'Recruitment: Daily Candidates', description: 'Daily candidate entries and intake.' },
+  { path: '/manage-interviews?section=assessment', name: 'Recruitment: Candidate Assessment', description: 'Assessment portal and test scores.' },
+  { path: '/manage-interviews?section=interview', name: 'Recruitment: Interview Pipeline', description: 'Interview rounds and evaluations.' },
+  { path: '/manage-interviews?section=agreements', name: 'Recruitment: Agreements & Joining', description: 'Employment agreements and pre-joining.' },
+  { path: '/manage-interviews?section=training', name: 'Recruitment: Training Candidates', description: 'Training candidate tracking.' },
+  { path: '/manage-interviews?section=joining-schedule', name: 'Recruitment: Joining Date & Time', description: 'Assign official joining date and time.' },
   { path: '/profile-requests', name: 'Employee Profile Requests', description: 'Review employee profile change requests.' },
   { path: '/work-reports', name: 'Work Report Management', description: 'Review daily work reports from every employee.' },
   { path: '/attendance', name: 'My Attendance', description: 'Personal attendance history.' },
@@ -21,6 +27,13 @@ export const availableRoutes = Object.freeze([
   { path: '/events', name: 'Events', description: 'Company events and important dates.' },
   { path: '/payrolls', name: 'Payroll Management', description: 'Payroll processing and payment status.' },
   { path: '/salary-config', name: 'Salary Structure', description: 'Employee salary structure configuration.' },
+  { path: '/expense-management', name: 'Expense Management', description: 'Full expense management module (all sub-menus).' },
+  { path: '/expense-management?section=vahlay-consulting-expense', name: 'Expense: Vahlay Consulting Expense', description: 'Vahlay Consulting expense tracking.' },
+  { path: '/expense-management?section=pg-expense', name: 'Expense: Pg Expense', description: 'PG expense records.' },
+  { path: '/expense-management?section=pg-rent-deposits', name: 'Expense: PG Rent & Deposits', description: 'PG rent and security deposits.' },
+  { path: '/expense-management?section=other-expense', name: 'Expense: Other Expense', description: 'Miscellaneous expense entries.' },
+  { path: '/expense-management?section=category-history', name: 'Expense: Category History', description: 'Expense category history log.' },
+  { path: '/expense-management?section=transaction-types', name: 'Expense: Transaction Types', description: 'Expense transaction type definitions.' },
   { path: '/manage-roles', name: 'Roles & Permissions', description: 'Role architecture administration.' },
   { path: '/manage-routes', name: 'Route Configuration', description: 'Choose sidebar pages for each employee.' },
   { path: '/manage-shift', name: 'Shift Management', description: 'Work shift definitions and schedules.' },
@@ -28,7 +41,7 @@ export const availableRoutes = Object.freeze([
   { path: '/manage-breaks', name: 'Daily Break Schedule', description: 'Daily break allowances and schedules.' },
   { path: '/audit-logs', name: 'Audit Logs', description: 'Security and administration history.' },
   { path: '/configurations', name: 'Configuration List', description: 'System-wide operational settings.' },
-  { path: '/accounts-config', name: 'Accounts Configuration', description: 'Financial account settings.' },
+  { path: '/accounts-config', name: 'Mail Configuration', description: 'SMTP mail accounts, templates, route assignments, and integrations.' },
 ]);
 
 export const availableRoutePaths = new Set(availableRoutes.map((route) => route.path));
@@ -51,7 +64,7 @@ const configuredRouteForPath = (pathname) => {
   if (/^\/employee\/[^/]+$/.test(path) || /^\/edit-employee\/[^/]+$/.test(path) || path === '/add-employee') return '/manage-employee';
   if (/^\/admin\/attendance\/[^/]+$/.test(path)) return '/manage-attendance';
   if (path === '/attendance-register') return '/manage-attendance';
-  if (/^\/interview\/[^/]+$/.test(path)) return '/manage-interviews';
+  if (/^\/interview\/[^/]+$/.test(path) || path === '/manage-agreements' || /^\/manage-agreements\/[^/]+$/.test(path)) return '/manage-interviews';
   if (/^\/work-reports\/[^/]+$/.test(path)) return '/work-reports';
   if (path.startsWith('/tasks/')) return '/tasks';
   if (path.startsWith('/mail/')) return '/mail/inbox';
@@ -65,12 +78,19 @@ export const canAccessRoute = (user, pathname) => {
   if (!user) return false;
   if (isAdministrator(user)) return true;
 
+  const rawWithQuery = String(pathname || '/').split('#')[0];
   const requiredRoute = configuredRouteForPath(pathname);
   if (requiredRoute === '/') return true;
   if (ALWAYS_AVAILABLE_ROUTES.has(requiredRoute)) return true;
 
   const assigned = new Set(Array.isArray(user.allowedRoutes) ? user.allowedRoutes : []);
-  return assigned.has(requiredRoute);
+  if (assigned.has(rawWithQuery) || assigned.has(requiredRoute)) return true;
+  if (!rawWithQuery.includes('?')) {
+    for (const route of assigned) {
+      if (route.startsWith(`${requiredRoute}?`)) return true;
+    }
+  }
+  return false;
 };
 
 export const firstAssignedRoute = (user) => {

@@ -24,9 +24,11 @@ const startBreak = asyncHandler(async (req, res) => {
   }
 
   if (req.body.password) {
-    const user = await User.findById(req.user._id).select('+password');
-    if (!user || !(await user.matchPassword(req.body.password))) {
-      throw new AppError('Invalid password', 401, 'INVALID_CREDENTIALS');
+    const user = await User.findById(req.user._id).select('+password +breakPasskey');
+    const validPasskey = user ? await user.matchBreakPasskey(req.body.password) : false;
+    const validPassword = user ? await user.matchPassword(req.body.password) : false;
+    if (!user || (!validPasskey && !validPassword)) {
+      throw new AppError('Invalid break passkey or password', 401, 'INVALID_CREDENTIALS');
     }
   }
 
@@ -81,9 +83,11 @@ const endBreak = asyncHandler(async (req, res) => {
   if (breakLog.status === 'Completed') return res.json(breakLog);
 
   if (req.body.password) {
-    const user = await User.findById(req.user._id).select('+password');
-    if (!user || !(await user.matchPassword(req.body.password))) {
-      throw new AppError('Invalid password', 401, 'INVALID_CREDENTIALS');
+    const user = await User.findById(req.user._id).select('+password +breakPasskey');
+    const validPasskey = user ? await user.matchBreakPasskey(req.body.password) : false;
+    const validPassword = user ? await user.matchPassword(req.body.password) : false;
+    if (!user || (!validPasskey && !validPassword)) {
+      throw new AppError('Invalid break passkey or password', 401, 'INVALID_CREDENTIALS');
     }
   }
 

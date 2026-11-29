@@ -1,6 +1,7 @@
 const RecruitmentManagement = require('../models/RecruitmentManagement');
 const User = require('../models/User');
 const Role = require('../models/Role');
+const Task = require('../models/Task');
 const { notifyActiveRoles, dispatchNotifications } = require('./notificationService');
 const { sanitizeRoutes, permissionsForRoutes } = require('../utils/routePermissions');
 const logger = require('../utils/logger');
@@ -86,6 +87,46 @@ const convertCandidateToProbationEmployee = async (candidate, performedByUser) =
   return user;
 };
 
+const findMilestoneRecipients = async (department, reportingManagerId = null) => {
+  const users = await User.find({
+    deletedAt: null,
+    isActive: true,
+    $or: [
+      { role: 'hr', department: /^human\s*resources?$/i },
+      { designation: /general\s*manager/i },
+      { role: /general\s*manager/i },
+      ...(department ? [{ role: 'manager', department }] : []),
+    ],
+  }).select('_id role').lean();
+
+  const ids = [...new Set([
+    ...users.map((u) => String(u._id)),
+    ...(reportingManagerId ? [String(reportingManagerId)] : []),
+  ])];
+  return ids;
+};
+
+const createMilestoneTasks = async ({ assigneeIds, assignedById, title, description, dueDate }) => {
+  const uniqueIds = [...new Set((assigneeIds || []).filter(Boolean).map(String))];
+  if (!uniqueIds.length || !assignedById) return;
+  await Promise.all(
+    uniqueIds.map((assignee) =>
+      Task.create({
+        title: title.slice(0, 180),
+        description: description.slice(0, 3000),
+        assignee,
+        assignedBy: assignedById,
+        isManagementTask: true,
+        status: 'pending',
+        priority: 'high',
+        dueDate: dueDate || new Date(),
+      }).catch((err) => {
+        logger.warn('Failed to create milestone task', { assignee, error: err.message });
+      })
+    )
+  );
+};
+
 /**
  * Checks all active candidates in the training period.
  * If 8 days have elapsed from the start of training (or on the 8th day),
@@ -140,7 +181,7 @@ const checkTrainingDay8Milestones = async () => {
         const notificationTitle = `Training Milestone: ${candidateName} (8 Days Completed)`;
         const notificationMessage = `this ${candidateName} candidate completed the 8 days of the training period do you want to move him/her into probation period or not`;
 
-        await notifyActiveRoles(['admin', 'super admin', 'hr'], {
+        await notifyActiveRoles(['admin', 'super admin'], {
           title: notificationTitle,
           message: notificationMessage,
           type: 'action',
@@ -153,6 +194,33 @@ const checkTrainingDay8Milestones = async () => {
             trainingStartDate: startDate,
             actionRequired: true,
           },
+        });
+
+        const taskAssignees = await findMilestoneRecipients(candidate.department);
+        if (taskAssignees.length) {
+          await dispatchNotifications({
+            recipients: taskAssignees,
+            title: notificationTitle,
+            message: notificationMessage,
+            type: 'action',
+            link: `/interview/${candidate._id}?action=probation-decision`,
+            metadata: {
+              category: 'training_probation_check',
+              candidateId: candidate._id,
+              candidateName,
+              daysInTraining: diffDays,
+              trainingStartDate: startDate,
+              actionRequired: true,
+            },
+          });
+        }
+
+        await createMilestoneTasks({
+          assigneeIds: taskAssignees,
+          assignedById: taskAssignees[0],
+          title: `Review 8-Day Training: ${candidateName}`,
+          description: `${notificationMessage} Review at: /interview/${candidate._id}?action=probation-decision`,
+          dueDate: now,
         });
 
         candidate.trainingStartDate = startDate;
@@ -198,8 +266,8 @@ const checkProbation3MonthMilestones = async () => {
         const notificationTitle = `Probation Milestone: ${empName} (3 Months Completed)`;
         const notificationMessage = `this ${empName} candidate completed 3 months of the probation period do you want to convert him/her into the official employee or not`;
 
-        // 1. Notify Admins, Super Admins, and HR
-        await notifyActiveRoles(['admin', 'super admin', 'hr'], {
+        // 1. Notify Admins & Super Admins
+        await notifyActiveRoles(['admin', 'super admin'], {
           title: notificationTitle,
           message: notificationMessage,
           type: 'action',
@@ -214,27 +282,34 @@ const checkProbation3MonthMilestones = async () => {
           },
         });
 
-        // 2. Also notify direct Reporting Manager if assigned and not in admin/hr
-        if (emp.reportingManager?._id) {
-          const mgrRole = String(emp.reportingManager.role || '').toLowerCase();
-          if (!['admin', 'super admin', 'hr'].includes(mgrRole)) {
-            await dispatchNotifications({
-              recipients: emp.reportingManager._id,
-              title: notificationTitle,
-              message: notificationMessage,
-              type: 'action',
-              link: `/employee/${emp._id}?action=official-conversion`,
-              metadata: {
-                category: 'probation_official_check',
-                userId: emp._id,
-                employeeName: empName,
-                daysInProbation: diffDays,
-                probationStartDate: startDate,
-                actionRequired: true,
-              },
-            });
-          }
+        // 2. Notify HR (Human Resources dept), General Manager, Dept Manager & Reporting Manager
+        const taskAssignees = await findMilestoneRecipients(emp.department, emp.reportingManager?._id);
+        if (taskAssignees.length) {
+          await dispatchNotifications({
+            recipients: taskAssignees,
+            title: notificationTitle,
+            message: notificationMessage,
+            type: 'action',
+            link: `/employee/${emp._id}?action=official-conversion`,
+            metadata: {
+              category: 'probation_official_check',
+              userId: emp._id,
+              employeeName: empName,
+              daysInProbation: diffDays,
+              probationStartDate: startDate,
+              actionRequired: true,
+            },
+          });
         }
+
+        // 3. Create management tasks for HR (Human Resources dept), General Manager & Managers
+        await createMilestoneTasks({
+          assigneeIds: taskAssignees,
+          assignedById: emp._id,
+          title: `Review 90-Day Probation: ${empName}`,
+          description: `${notificationMessage} Review at: /employee/${emp._id}?action=official-conversion`,
+          dueDate: now,
+        });
 
         emp.probation3MonthNotified = true;
         emp.probation3MonthNotifiedAt = now;

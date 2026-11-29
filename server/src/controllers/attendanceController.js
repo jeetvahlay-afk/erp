@@ -17,18 +17,24 @@ const resolveShiftDetails = async (user, date = new Date()) => {
   const shiftSettings = await Settings.findOne({ type: 'shifts' }).lean();
   const shifts = shiftSettings?.config || [];
   if (user?.shift) {
-    shift = shifts.find((s) => s.id === user.shift || s._id === user.shift);
+    shift = shifts.find(
+      (s) =>
+        String(s.id) === String(user.shift) ||
+        String(s._id) === String(user.shift) ||
+        String(s.shiftName || s.name || '').toLowerCase() === String(user.shift).trim().toLowerCase()
+    );
   }
-  if (!shift && shifts.length > 0) {
-    shift = shifts[0];
-  }
-  if (!shift) {
+
+  // Employees without an assigned shift are treated as Flexible Shift (no fixed start time / no late penalty)
+  const isFlexible = !shift;
+  if (isFlexible) {
     shift = {
-      id: 'default-day',
-      shiftName: 'Day Shift',
-      startTime: '09:30',
-      endTime: '18:30',
-      gracePeriod: 15,
+      id: 'flexible',
+      shiftName: 'Flexible Shift',
+      startTime: null,
+      endTime: null,
+      gracePeriod: 0,
+      isFlexible: true,
     };
   }
 
@@ -74,11 +80,33 @@ const resolveShiftDetails = async (user, date = new Date()) => {
 
   return {
     shift,
+    isFlexible,
     isNight,
     logicalDate,
     shiftStart,
     shiftEnd,
   };
+};
+
+const getConsecutiveLateStreak = async (userId, beforeDate) => {
+  const recentRecords = await Attendance.find({
+    user: userId,
+    date: { $lt: beforeDate },
+  })
+    .sort({ date: -1 })
+    .limit(15)
+    .select('status isLateCheckIn isLatePenalty')
+    .lean();
+
+  let streak = 0;
+  for (const row of recentRecords) {
+    if (row.isLateCheckIn || row.status === 'Late' || row.isLatePenalty) {
+      streak += 1;
+    } else {
+      break;
+    }
+  }
+  return streak;
 };
 
 const autoResolveMissingPunches = async (req = { ip: '127.0.0.1', userAgent: 'scheduler-worker' }) => {
@@ -217,7 +245,7 @@ const getAllAttendance = asyncHandler(async (req, res) => {
     query.user = req.query.userId;
   }
   const records = await Attendance.find(query)
-    .populate('user', 'name email employeeId role department')
+    .populate('user', 'name email employeeId role department shift profileImage')
     .sort({ date: -1, loginTime: -1 })
     .lean();
   const populatedRecords = await populateActiveHours(records);
@@ -281,8 +309,8 @@ const punchInOut = asyncHandler(async (req, res) => {
     const now = new Date();
     let status = 'Present';
 
-    if (shiftDetails.shiftStart) {
-      // Late if login is after shift start + configured grace period (defaults to 15 mins)
+    if (shiftDetails.shiftStart && !shiftDetails.isFlexible) {
+      // Late if login is after assigned shift start + configured grace period (defaults to 15 mins)
       const graceMinutes = Number(shiftDetails.shift?.gracePeriod ?? 15);
       const lateThreshold = new Date(shiftDetails.shiftStart.getTime() + graceMinutes * 60 * 1000);
       if (now > lateThreshold) {
@@ -297,24 +325,11 @@ const punchInOut = asyncHandler(async (req, res) => {
         throw new AppError('A valid explanation is required for late check-in. Please submit your reason.', 400, 'LATE_REASON_REQUIRED');
       }
 
-      const istLogical = getISTComponents(logicalDate);
-      const startOfMonth = createFromIST(istLogical.year, istLogical.month, 1, 0, 0, 0, 0);
+      const consecutivePreviousLates = await getConsecutiveLateStreak(req.user._id, logicalDate);
+      lateCountInMonth = consecutivePreviousLates + 1;
 
-      // Count previous late check-ins for this user in the current calendar month
-      const previousLates = await Attendance.countDocuments({
-        user: req.user._id,
-        date: { $gte: startOfMonth, $lt: logicalDate },
-        $or: [
-          { isLateCheckIn: true },
-          { status: 'Late' },
-          { isLatePenalty: true },
-        ],
-      });
-
-      lateCountInMonth = previousLates + 1;
-
-      // Every 3 late check-ins -> Cut half day (4.5 hours from working hours)
-      if (lateCountInMonth % 3 === 0) {
+      // Only Half Day rule: 3 consecutive late days against assigned shift time
+      if (lateCountInMonth > 0 && lateCountInMonth % 3 === 0) {
         isLatePenalty = true;
         penaltyDeductionHours = 4.5;
         status = 'Half Day';
@@ -380,14 +395,10 @@ const punchInOut = asyncHandler(async (req, res) => {
     const netWorkingMs = Math.max(0, grossMs - breakMs);
     const grossHours = netWorkingMs / 3600000;
     record.grossHours = grossHours;
-
     const penalty = record.isLatePenalty ? (record.penaltyDeductionHours || 4.5) : 0;
-    const netHours = Math.max(0, grossHours - penalty);
-    record.totalHours = netHours;
+    record.totalHours = Math.max(0, grossHours - penalty);
 
     if (record.isLatePenalty) {
-      record.status = 'Half Day';
-    } else if (netHours < 7) {
       record.status = 'Half Day';
     } else if (record.isLateCheckIn) {
       record.status = 'Late';
@@ -414,11 +425,11 @@ const punchInOut = asyncHandler(async (req, res) => {
   if (resolvedAction === 'in') {
     if (record.isLatePenalty) {
       notificationTitle = 'Attendance: Half Day Deduction Applied';
-      notificationMessage = `${req.user.name}, this is your ${record.lateCountInMonth || 3}th late check-in this month. Every 3 late check-ins cuts half a day: 4.5 hours have been deducted from your working hours.`;
+      notificationMessage = `${req.user.name}, this is your ${record.lateCountInMonth || 3}rd consecutive late check-in. 3 consecutive late days results in a Half Day (4.5 hours deducted).`;
       notificationType = 'danger';
     } else if (record.isLateCheckIn) {
       notificationTitle = 'Attendance: Late Check-In Recorded';
-      notificationMessage = `${req.user.name}, your check-in was recorded as Late (${record.lateMinutes || 0} mins late after grace period). Late check-in #${record.lateCountInMonth || 1} this month. Every 3 late check-ins results in a half-day (4.5h) deduction.`;
+      notificationMessage = `${req.user.name}, your check-in was recorded as Late (${record.lateMinutes || 0} mins late after grace period). Consecutive late day #${record.lateCountInMonth || 1} — 3 consecutive late days results in a Half Day.`;
       notificationType = 'warning';
     }
   }
@@ -462,7 +473,7 @@ const punchInOut = asyncHandler(async (req, res) => {
 
   return res.json({
     message: resolvedAction === 'in'
-      ? (record.isLatePenalty ? 'Punched in (3rd Late Check-in: Half Day penalty cut applied)' : record.isLateCheckIn ? 'Punched in (Late Check-in)' : 'Punch in recorded')
+      ? (record.isLatePenalty ? 'Punched in (3rd Consecutive Late: Half Day applied)' : record.isLateCheckIn ? 'Punched in (Late Check-in)' : 'Punch in recorded')
       : 'Punch out recorded',
     record: populated[0]
   });
@@ -495,9 +506,6 @@ const getShiftStatus = asyncHandler(async (req, res) => {
     record.autoPunchedOut = true;
     const diffHours = Math.max(0, (record.logoutTime.getTime() - record.loginTime.getTime()) / 3600000);
     record.totalHours = diffHours;
-    if (diffHours < 7) {
-      record.status = 'Half Day';
-    }
     await record.save();
 
     await writeAuditLog(req, 'attendance.auto_punch_out', 'Attendance', record._id, {
@@ -519,7 +527,7 @@ const getShiftStatus = asyncHandler(async (req, res) => {
       hasRecord: true,
       isPunchedIn: false,
       isShiftCompleted: true,
-      isEarlyCheckout: diffHours < 7,
+      isEarlyCheckout: false,
       totalHours: diffHours,
       status: record.status,
       loginTime: record.loginTime,
@@ -542,31 +550,20 @@ const getShiftStatus = asyncHandler(async (req, res) => {
   const shouldPrompt = Boolean(isPunchedIn && now >= promptTime && now < autoCheckoutTime);
   const secondsRemaining = shouldPrompt ? Math.max(0, Math.floor((autoCheckoutTime.getTime() - now.getTime()) / 1000)) : 0;
   const totalHours = record ? (record.totalHours || (logoutTime && loginTime ? Math.max(0, (new Date(logoutTime).getTime() - new Date(loginTime).getTime()) / 3600000) : 0)) : 0;
-  const isEarlyCheckout = Boolean(isShiftCompleted && (totalHours < 7 || record?.status === 'Half Day'));
+  const isEarlyCheckout = false;
 
   const graceMinutes = Number(shiftDetails.shift?.gracePeriod ?? 15);
   let isLatePending = false;
   let pendingLateMinutes = 0;
   let projectedLateCount = 0;
 
-  if (!loginTime && !isShiftCompleted && shiftDetails.shiftStart) {
+  if (!loginTime && !isShiftCompleted && shiftDetails.shiftStart && !shiftDetails.isFlexible) {
     const lateThreshold = new Date(shiftDetails.shiftStart.getTime() + graceMinutes * 60 * 1000);
     if (now > lateThreshold) {
       isLatePending = true;
       pendingLateMinutes = Math.max(0, Math.round((now.getTime() - shiftDetails.shiftStart.getTime()) / 60000));
-
-      const istLogical = getISTComponents(shiftDetails.logicalDate);
-      const startOfMonth = createFromIST(istLogical.year, istLogical.month, 1, 0, 0, 0, 0);
-      const previousLates = await Attendance.countDocuments({
-        user: req.user._id,
-        date: { $gte: startOfMonth, $lt: shiftDetails.logicalDate },
-        $or: [
-          { isLateCheckIn: true },
-          { status: 'Late' },
-          { isLatePenalty: true },
-        ],
-      });
-      projectedLateCount = previousLates + 1;
+      const consecutivePreviousLates = await getConsecutiveLateStreak(req.user._id, shiftDetails.logicalDate);
+      projectedLateCount = consecutivePreviousLates + 1;
     }
   }
 
@@ -595,7 +592,8 @@ const getShiftStatus = asyncHandler(async (req, res) => {
     autoCheckoutTime,
     shouldPrompt,
     secondsRemaining,
-    shiftName: shiftDetails.shift?.shiftName || 'Standard Shift',
+    shiftName: shiftDetails.shift?.shiftName || 'Flexible Shift',
+    isFlexibleShift: Boolean(shiftDetails.isFlexible),
     isNightShift: shiftDetails.isNight,
     graceMinutes,
     isLatePending,
@@ -724,9 +722,6 @@ const updateAttendanceRecord = asyncHandler(async (req, res) => {
   } else if (record.status === 'Present' && (!record.totalHours || record.totalHours === 0)) {
     record.grossHours = 9;
     record.totalHours = 8.5;
-  } else if (record.status === 'Half Day' && (!record.totalHours || record.totalHours === 0)) {
-    record.grossHours = 4.5;
-    record.totalHours = 4.5;
   } else if (record.status === 'Late' && (!record.totalHours || record.totalHours === 0)) {
     record.grossHours = 7.75;
     record.totalHours = 7.5;
@@ -898,9 +893,6 @@ const manualUpdateAttendance = asyncHandler(async (req, res) => {
     record.grossHours = 7.75;
     record.totalHours = 7.5;
     record.isLateCheckIn = true;
-  } else if (validStatus === 'Half Day') {
-    record.grossHours = 4.5;
-    record.totalHours = 4.5;
   } else if (validStatus === 'Absent') {
     record.loginTime = null;
     record.logoutTime = null;

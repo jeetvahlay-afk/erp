@@ -9,13 +9,13 @@ const iconByTone = {
   info: Info,
 };
 
-const ToastItem = ({ toast, onDismiss }) => {
+const ToastItem = ({ toast, isActive = true, onDismiss }) => {
   const [isExiting, setIsExiting] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
   const duration = toast.duration || (toast.type === 'notification' ? 7000 : 4500);
   const timerRef = useRef(null);
   const remainingRef = useRef(duration);
-  const startTimeRef = useRef(0);
+  const startTimeRef = useRef(null);
+  const shouldPause = !isActive || isExiting;
 
   const handleDismiss = () => {
     setIsExiting(true);
@@ -25,9 +25,15 @@ const ToastItem = ({ toast, onDismiss }) => {
   };
 
   useEffect(() => {
-    if (isPaused) {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      remainingRef.current = Math.max(0, remainingRef.current - (Date.now() - startTimeRef.current));
+    if (shouldPause) {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (startTimeRef.current !== null) {
+        remainingRef.current = Math.max(0, remainingRef.current - (Date.now() - startTimeRef.current));
+        startTimeRef.current = null;
+      }
       return;
     }
 
@@ -37,16 +43,21 @@ const ToastItem = ({ toast, onDismiss }) => {
     }, remainingRef.current);
 
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (startTimeRef.current !== null) {
+        remainingRef.current = Math.max(0, remainingRef.current - (Date.now() - startTimeRef.current));
+        startTimeRef.current = null;
+      }
     };
-  }, [isPaused]);
+  }, [shouldPause]);
 
   if (toast.type === 'notification') {
     return (
       <div
-        onMouseEnter={() => setIsPaused(true)}
-        onMouseLeave={() => setIsPaused(false)}
-        className={`pointer-events-auto w-full overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl shadow-slate-900/15 backdrop-blur-md transition-all ${
+        className={`pointer-events-auto w-full shrink-0 overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl shadow-slate-900/15 backdrop-blur-md transition-all ${
           isExiting ? 'animate-notification-exit' : 'animate-notification-pop'
         }`}
       >
@@ -85,7 +96,7 @@ const ToastItem = ({ toast, onDismiss }) => {
             className="h-full bg-blue-500 transition-all ease-linear"
             style={{
               animation: `progress-shrink ${duration}ms linear forwards`,
-              animationPlayState: isPaused ? 'paused' : 'running',
+              animationPlayState: shouldPause ? 'paused' : 'running',
             }}
           />
         </div>
@@ -123,9 +134,7 @@ const ToastItem = ({ toast, onDismiss }) => {
 
   return (
     <div
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      className={`pointer-events-auto relative w-full overflow-hidden rounded-2xl border p-3.5 shadow-2xl shadow-slate-900/10 backdrop-blur-md transition-all ${
+      className={`pointer-events-auto relative w-full shrink-0 overflow-hidden rounded-2xl border p-3.5 shadow-2xl shadow-slate-900/10 backdrop-blur-md transition-all ${
         toneConfig.card
       } ${isExiting ? 'animate-notification-exit' : 'animate-notification-pop'}`}
     >
@@ -151,7 +160,7 @@ const ToastItem = ({ toast, onDismiss }) => {
           className={`h-full ${toneConfig.bar} transition-all ease-linear`}
           style={{
             animation: `progress-shrink ${duration}ms linear forwards`,
-            animationPlayState: isPaused ? 'paused' : 'running',
+            animationPlayState: shouldPause ? 'paused' : 'running',
           }}
         />
       </div>
@@ -192,9 +201,16 @@ const FeedbackProvider = ({ children }) => {
     setConfirmation(null);
   };
 
+  useEffect(() => {
+    if (toasts.length === 0) {
+      setIsHovered(false);
+      setIsExpanded(false);
+    }
+  }, [toasts.length]);
+
   const hasMultiple = toasts.length > 1;
-  const showExpanded = hasMultiple && (isExpanded || isHovered);
-  // In stacked mode, show latest on top, and at most 3 cards visible
+  const showExpanded = hasMultiple && isExpanded;
+  // In stacked mode, show latest on top (FILO)
   const reversedToasts = [...toasts].reverse();
 
   return (
@@ -237,21 +253,29 @@ const FeedbackProvider = ({ children }) => {
 
           {/* Stacked Cards Area */}
           {showExpanded ? (
-            /* Expanded Mode: cleanly scrollable vertical list capped at 75vh */
+            /* Expanded Mode: FILO order (newest on top), only top card counts down */
             <div className="flex max-h-[75vh] flex-col gap-2.5 overflow-y-auto pr-1">
-              {reversedToasts.map((toast) => (
-                <ToastItem key={toast.id} toast={toast} onDismiss={dismissToast} />
+              {reversedToasts.map((toast, idx) => (
+                <ToastItem
+                  key={toast.id}
+                  toast={toast}
+                  isActive={idx === 0 && !isHovered}
+                  onDismiss={dismissToast}
+                />
               ))}
             </div>
           ) : (
-            /* Collapsed Stacked Mode: neatly stacked cards taking height of just 1 card + offset */
-            <div className="relative h-28 w-full">
-              {reversedToasts.slice(0, 3).map((toast, idx) => {
-                // idx 0 is top/newest, idx 1 is middle, idx 2 is bottom
-                const zIndex = 30 - idx * 10;
-                const translateY = idx * 8; // 0px, 8px, 16px
-                const scale = 1 - idx * 0.04; // 1, 0.96, 0.92
-                const opacity = 1 - idx * 0.15; // 1, 0.85, 0.70
+            /* Collapsed Book-Stack Mode: newest on top (1st), 2nd/3rd/4th tucked underneath */
+            <div
+              className="relative w-full"
+              style={{ minHeight: `${112 + Math.max(0, Math.min(reversedToasts.length, 4) - 1) * 8}px` }}
+            >
+              {reversedToasts.slice(0, 4).map((toast, idx) => {
+                // idx 0 is top/newest, idx 1..3 are stacked behind like a book stack
+                const zIndex = 40 - idx * 10;
+                const translateY = idx * 8; // 0px, 8px, 16px, 24px
+                const scale = 1 - idx * 0.04; // 1, 0.96, 0.92, 0.88
+                const opacity = 1 - idx * 0.12; // 1, 0.88, 0.76, 0.64
 
                 return (
                   <div
@@ -264,7 +288,11 @@ const FeedbackProvider = ({ children }) => {
                       opacity,
                     }}
                   >
-                    <ToastItem toast={toast} onDismiss={dismissToast} />
+                    <ToastItem
+                      toast={toast}
+                      isActive={idx === 0 && !isHovered}
+                      onDismiss={dismissToast}
+                    />
                   </div>
                 );
               })}
@@ -284,7 +312,7 @@ const FeedbackProvider = ({ children }) => {
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{confirmation.message}</p>
             <div className="mt-7 flex justify-end gap-3">
               <button type="button" onClick={() => resolveConfirmation(false)} className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2.5 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors">
-                Cancel
+                {confirmation.cancelLabel || 'No'}
               </button>
               <button
                 type="button"

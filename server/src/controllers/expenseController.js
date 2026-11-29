@@ -1,0 +1,368 @@
+const Expense = require('../models/Expense');
+const PgResident = require('../models/PgResident');
+const PgPayment = require('../models/PgPayment');
+const ExpenseConfig = require('../models/ExpenseConfig');
+const User = require('../models/User');
+const asyncHandler = require('../utils/asyncHandler');
+const AppError = require('../utils/AppError');
+const validators = require('../validation/validators');
+const { writeAuditLog } = require('../services/auditService');
+
+const VALID_STREAMS = ['vahlay_consulting', 'pg_expense', 'other_expense'];
+
+const filePublicPath = (file) => (file ? `/uploads/expenses/${file.filename}` : '');
+
+const getExpenses = asyncHandler(async (req, res) => {
+  const query = {};
+  if (req.query.stream && VALID_STREAMS.includes(String(req.query.stream))) {
+    query.stream = String(req.query.stream);
+  }
+  if (req.query.userId === 'company') {
+    query.user = null;
+    query.resident = null;
+  } else if (req.query.userId) {
+    query.user = validators.objectId(req.query.userId, 'userId');
+  }
+  if (req.query.residentId) {
+    query.resident = validators.objectId(req.query.residentId, 'residentId');
+  }
+
+  const year = Number(req.query.year);
+  const month = Number(req.query.month); // 1-12
+  if (Number.isInteger(year) && year >= 2000 && year <= 2100) {
+    if (Number.isInteger(month) && month >= 1 && month <= 12) {
+      query.date = {
+        $gte: new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0)),
+        $lte: new Date(Date.UTC(year, month, 0, 23, 59, 59, 999)),
+      };
+    } else {
+      query.date = {
+        $gte: new Date(Date.UTC(year, 0, 1, 0, 0, 0, 0)),
+        $lte: new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999)),
+      };
+    }
+  }
+
+  if (req.query.search) {
+    const regex = new RegExp(String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    query.$or = [
+      { description: regex },
+      { notes: regex },
+      { category: regex },
+      { transactionType: regex },
+      { userName: regex },
+    ];
+  }
+
+  const items = await Expense.find(query)
+    .populate('user', 'name email employeeId')
+    .populate('resident', 'fullName phone')
+    .sort({ date: -1, createdAt: -1 })
+    .lean();
+  let totalInr = 0;
+  let totalUsd = 0;
+  items.forEach((item) => {
+    if (item.currency === 'USD') totalUsd += Number(item.amount || 0);
+    else totalInr += Number(item.amount || 0);
+  });
+
+  res.json({
+    items,
+    summary: {
+      totalInr,
+      totalUsd,
+      count: items.length,
+    },
+  });
+});
+
+const createExpense = asyncHandler(async (req, res) => {
+  const stream = validators.enumValue(req.body.stream, VALID_STREAMS, 'stream');
+  const date = new Date(req.body.date);
+  validators.ensure(!Number.isNaN(date.getTime()), 'A valid expense date is required', 'date');
+  const category = validators.requiredString(req.body.category, 'category', { max: 120 });
+  const transactionType = validators.requiredString(req.body.transactionType, 'transactionType', { max: 120 });
+  const currency = validators.enumValue(req.body.currency || 'INR', ['INR', 'USD'], 'currency');
+  const amount = Number(req.body.amount);
+  validators.ensure(Number.isFinite(amount) && amount >= 0, 'Amount must be a non-negative number', 'amount');
+
+  let assignedUser = null;
+  let assignedResident = null;
+  if (req.body.residentId) {
+    const rid = validators.objectId(req.body.residentId, 'residentId');
+    assignedResident = await PgResident.findById(rid).select('fullName').lean();
+  } else if (req.body.userId) {
+    const uid = validators.objectId(req.body.userId, 'userId');
+    assignedUser = await User.findById(uid).select('name').lean();
+  }
+
+  const item = await Expense.create({
+    stream,
+    date,
+    category,
+    transactionType,
+    currency,
+    amount,
+    description: validators.optionalString(req.body.description, 'description', { max: 500 }) || '',
+    notes: validators.optionalString(req.body.notes, 'notes', { max: 500 }) || '',
+    receiptUrl: filePublicPath(req.file),
+    receiptName: req.file?.originalname || '',
+    user: assignedUser?._id || null,
+    resident: assignedResident?._id || null,
+    userName: assignedResident?.fullName || assignedUser?.name || '',
+    createdBy: req.user._id,
+  });
+
+  await writeAuditLog(req, 'expense.created', 'Expense', item._id, { stream, amount, currency });
+  res.status(201).json(item);
+});
+
+const updateExpense = asyncHandler(async (req, res) => {
+  const item = await Expense.findById(req.params.id);
+  if (!item) throw new AppError('Expense record not found', 404, 'EXPENSE_NOT_FOUND');
+
+  if (req.body.date !== undefined) {
+    const date = new Date(req.body.date);
+    validators.ensure(!Number.isNaN(date.getTime()), 'Valid date is required', 'date');
+    item.date = date;
+  }
+  if (req.body.category !== undefined) item.category = validators.requiredString(req.body.category, 'category', { max: 120 });
+  if (req.body.transactionType !== undefined) item.transactionType = validators.requiredString(req.body.transactionType, 'transactionType', { max: 120 });
+  if (req.body.currency !== undefined) item.currency = validators.enumValue(req.body.currency, ['INR', 'USD'], 'currency');
+  if (req.body.amount !== undefined) {
+    const amount = Number(req.body.amount);
+    validators.ensure(Number.isFinite(amount) && amount >= 0, 'Amount must be non-negative', 'amount');
+    item.amount = amount;
+  }
+  if (req.body.description !== undefined) item.description = String(req.body.description || '').trim();
+  if (req.body.notes !== undefined) item.notes = String(req.body.notes || '').trim();
+  if (req.body.residentId !== undefined) {
+    if (!req.body.residentId) {
+      item.resident = null;
+      if (!item.user) item.userName = '';
+    } else {
+      const rid = validators.objectId(req.body.residentId, 'residentId');
+      const assignedResident = await PgResident.findById(rid).select('fullName').lean();
+      item.resident = assignedResident?._id || null;
+      item.user = null;
+      item.userName = assignedResident?.fullName || '';
+    }
+  } else if (req.body.userId !== undefined) {
+    if (!req.body.userId) {
+      item.user = null;
+      if (!item.resident) item.userName = '';
+    } else {
+      const uid = validators.objectId(req.body.userId, 'userId');
+      const assignedUser = await User.findById(uid).select('name').lean();
+      item.user = assignedUser?._id || null;
+      item.resident = null;
+      item.userName = assignedUser?.name || '';
+    }
+  }
+  if (req.file) {
+    item.receiptUrl = filePublicPath(req.file);
+    item.receiptName = req.file.originalname || '';
+  }
+
+  await item.save();
+  await writeAuditLog(req, 'expense.updated', 'Expense', item._id);
+  res.json(item);
+});
+
+const deleteExpense = asyncHandler(async (req, res) => {
+  const item = await Expense.findByIdAndDelete(req.params.id);
+  if (!item) throw new AppError('Expense record not found', 404, 'EXPENSE_NOT_FOUND');
+  await writeAuditLog(req, 'expense.deleted', 'Expense', item._id, { stream: item.stream, amount: item.amount });
+  res.json({ message: 'Expense deleted' });
+});
+
+// Categories & Transaction Types
+const getExpenseConfigs = asyncHandler(async (req, res) => {
+  const query = {};
+  if (req.query.kind && ['category', 'transaction_type'].includes(String(req.query.kind))) {
+    query.kind = String(req.query.kind);
+  }
+  if (req.query.stream && VALID_STREAMS.includes(String(req.query.stream))) {
+    query.stream = String(req.query.stream);
+  }
+  const items = await ExpenseConfig.find(query).sort({ name: 1 }).lean();
+  res.json(items);
+});
+
+const createExpenseConfig = asyncHandler(async (req, res) => {
+  const kind = validators.enumValue(req.body.kind, ['category', 'transaction_type'], 'kind');
+  const stream = validators.enumValue(req.body.stream, VALID_STREAMS, 'stream');
+  const name = validators.requiredString(req.body.name, 'name', { max: 120 });
+
+  const existing = await ExpenseConfig.findOne({ kind, stream, name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
+  if (existing) throw new AppError(`${name} already exists for this stream`, 409, 'DUPLICATE_CONFIG');
+
+  const item = await ExpenseConfig.create({ kind, stream, name, createdBy: req.user._id });
+  await writeAuditLog(req, 'expense_config.created', 'ExpenseConfig', item._id, { kind, stream, name });
+  res.status(201).json(item);
+});
+
+const deleteExpenseConfig = asyncHandler(async (req, res) => {
+  const item = await ExpenseConfig.findByIdAndDelete(req.params.id);
+  if (!item) throw new AppError('Configuration item not found', 404, 'CONFIG_NOT_FOUND');
+  await writeAuditLog(req, 'expense_config.deleted', 'ExpenseConfig', item._id, { kind: item.kind, name: item.name });
+  res.json({ message: 'Removed successfully' });
+});
+
+// PG Residents & Rent Management
+const getPgResidents = asyncHandler(async (req, res) => {
+  const query = {};
+  if (req.query.status && ['active', 'vacated'].includes(String(req.query.status))) {
+    query.status = String(req.query.status);
+  }
+  const [residents, payments] = await Promise.all([
+    PgResident.find(query).sort({ createdAt: -1 }).lean(),
+    PgPayment.find({}).sort({ paymentDate: -1 }).lean(),
+  ]);
+
+  const now = new Date();
+  const curYear = now.getUTCFullYear();
+  const curMonth = now.getUTCMonth();
+  const paidByResident = new Map();
+  const paidThisMonthByResident = new Map();
+  let totalCollections = 0;
+  payments.forEach((p) => {
+    const key = String(p.resident);
+    const amt = Number(p.amount || 0);
+    paidByResident.set(key, (paidByResident.get(key) || 0) + amt);
+    const pd = new Date(p.paymentDate);
+    if (pd.getUTCFullYear() === curYear && pd.getUTCMonth() === curMonth) {
+      paidThisMonthByResident.set(key, (paidThisMonthByResident.get(key) || 0) + amt);
+    }
+    totalCollections += amt;
+  });
+
+  const allResidents = query.status ? await PgResident.find({}).lean() : residents;
+  const activeList = allResidents.filter((r) => r.status === 'active');
+
+  const enriched = residents.map((r) => ({
+    ...r,
+    totalPaid: paidByResident.get(String(r._id)) || 0,
+    paidThisMonth: paidThisMonthByResident.get(String(r._id)) || 0,
+  }));
+
+  res.json({
+    items: enriched,
+    payments,
+    summary: {
+      totalResidents: allResidents.length,
+      activeResidents: activeList.length,
+      monthlyRentBase: activeList.reduce((s, r) => s + (r.isFreeStay ? 0 : Number(r.monthlyRent || 0)), 0),
+      depositsHeld: activeList.reduce((s, r) => s + (r.noDepositRequired ? 0 : Number(r.securityDeposit || 0)), 0),
+      totalCollections,
+    },
+  });
+});
+
+const createPgResident = asyncHandler(async (req, res) => {
+  const fullName = validators.requiredString(req.body.fullName, 'fullName', { max: 160 });
+  const isFreeStay = req.body.isFreeStay === true || String(req.body.isFreeStay) === 'true';
+  const noDepositRequired = req.body.noDepositRequired === true || String(req.body.noDepositRequired) === 'true';
+
+  const resident = await PgResident.create({
+    fullName,
+    phone: validators.optionalString(req.body.phone, 'phone', { max: 40 }) || '',
+    monthlyRent: isFreeStay ? 0 : Math.max(0, Number(req.body.monthlyRent || 0)),
+    isFreeStay,
+    securityDeposit: noDepositRequired ? 0 : Math.max(0, Number(req.body.securityDeposit || 0)),
+    noDepositRequired,
+    emergencyContact: validators.optionalString(req.body.emergencyContact, 'emergencyContact', { max: 240 }) || '',
+    aadhaarUrl: filePublicPath(req.file),
+    aadhaarName: req.file?.originalname || '',
+    status: 'active',
+    createdBy: req.user._id,
+  });
+
+  await writeAuditLog(req, 'pg_resident.created', 'PgResident', resident._id, { fullName });
+  res.status(201).json(resident);
+});
+
+const updatePgResident = asyncHandler(async (req, res) => {
+  const resident = await PgResident.findById(req.params.id);
+  if (!resident) throw new AppError('Resident not found', 404, 'RESIDENT_NOT_FOUND');
+
+  if (req.body.fullName !== undefined) resident.fullName = validators.requiredString(req.body.fullName, 'fullName', { max: 160 });
+  if (req.body.phone !== undefined) resident.phone = String(req.body.phone || '').trim();
+  if (req.body.isFreeStay !== undefined) resident.isFreeStay = req.body.isFreeStay === true || String(req.body.isFreeStay) === 'true';
+  if (req.body.noDepositRequired !== undefined) resident.noDepositRequired = req.body.noDepositRequired === true || String(req.body.noDepositRequired) === 'true';
+  if (req.body.monthlyRent !== undefined) resident.monthlyRent = resident.isFreeStay ? 0 : Math.max(0, Number(req.body.monthlyRent || 0));
+  if (req.body.securityDeposit !== undefined) resident.securityDeposit = resident.noDepositRequired ? 0 : Math.max(0, Number(req.body.securityDeposit || 0));
+  if (req.body.emergencyContact !== undefined) resident.emergencyContact = String(req.body.emergencyContact || '').trim();
+  if (req.body.status !== undefined) resident.status = validators.enumValue(req.body.status, ['active', 'vacated'], 'status');
+  if (req.file) {
+    resident.aadhaarUrl = filePublicPath(req.file);
+    resident.aadhaarName = req.file.originalname || '';
+  }
+
+  await resident.save();
+  await writeAuditLog(req, 'pg_resident.updated', 'PgResident', resident._id, { status: resident.status });
+  res.json(resident);
+});
+
+const deletePgResident = asyncHandler(async (req, res) => {
+  const resident = await PgResident.findByIdAndDelete(req.params.id);
+  if (!resident) throw new AppError('Resident not found', 404, 'RESIDENT_NOT_FOUND');
+  await PgPayment.deleteMany({ resident: resident._id });
+  await writeAuditLog(req, 'pg_resident.deleted', 'PgResident', resident._id, { fullName: resident.fullName });
+  res.json({ message: 'Resident removed' });
+});
+
+const createPgPayment = asyncHandler(async (req, res) => {
+  const residentId = validators.objectId(req.body.residentId, 'residentId');
+  const resident = await PgResident.findById(residentId);
+  if (!resident) throw new AppError('Selected resident not found', 404, 'RESIDENT_NOT_FOUND');
+
+  const paymentType = validators.enumValue(
+    req.body.paymentType || 'Monthly Rent',
+    ['Monthly Rent', 'Security Deposit', 'Other'],
+    'paymentType'
+  );
+  const paymentDate = new Date(req.body.paymentDate);
+  validators.ensure(!Number.isNaN(paymentDate.getTime()), 'Valid payment date is required', 'paymentDate');
+  const amount = Number(req.body.amount);
+  validators.ensure(Number.isFinite(amount) && amount > 0, 'Amount must be greater than 0', 'amount');
+  const paymentMethod = validators.requiredString(req.body.paymentMethod, 'paymentMethod', { max: 100 });
+
+  const payment = await PgPayment.create({
+    resident: resident._id,
+    paymentType,
+    paymentDate,
+    amount,
+    periodDescription: validators.optionalString(req.body.periodDescription, 'periodDescription', { max: 200 }) || '',
+    paymentMethod,
+    receiptUrl: filePublicPath(req.file),
+    receiptName: req.file?.originalname || '',
+    createdBy: req.user._id,
+  });
+
+  await writeAuditLog(req, 'pg_payment.created', 'PgPayment', payment._id, { residentId, amount, paymentType });
+  res.status(201).json(payment);
+});
+
+const deletePgPayment = asyncHandler(async (req, res) => {
+  const payment = await PgPayment.findByIdAndDelete(req.params.id);
+  if (!payment) throw new AppError('Payment record not found', 404, 'PAYMENT_NOT_FOUND');
+  await writeAuditLog(req, 'pg_payment.deleted', 'PgPayment', payment._id);
+  res.json({ message: 'Payment removed' });
+});
+
+module.exports = {
+  getExpenses,
+  createExpense,
+  updateExpense,
+  deleteExpense,
+  getExpenseConfigs,
+  createExpenseConfig,
+  deleteExpenseConfig,
+  getPgResidents,
+  createPgResident,
+  updatePgResident,
+  deletePgResident,
+  createPgPayment,
+  deletePgPayment,
+};

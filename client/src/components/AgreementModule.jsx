@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import useDebounce from '../hooks/useDebounce';
+import ResetCandidatePasswordModal from './ResetCandidatePasswordModal';
 import {
   AlertCircle,
   Archive,
@@ -11,6 +13,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   Clock,
   Code,
   Copy,
@@ -23,10 +26,13 @@ import {
   FileSignature,
   FileText,
   FolderOpen,
+  KeyRound,
   Link as LinkIcon,
   Link2,
   List,
   ListOrdered,
+  Lock,
+  Mail,
   MapPin,
   RefreshCw,
   RotateCcw,
@@ -711,6 +717,9 @@ export default function AgreementModule({
   const handleTabSelect = (tabId) => {
     setCurrentTab(tabId);
     if (onTabChange) onTabChange(tabId);
+    if (tabId === 'pre-joining' || tabId === 'studio') {
+      fetchCandidates({ silent: true });
+    }
   };
 
   // Roster Type: 'employees' (default) | 'candidates'
@@ -745,6 +754,15 @@ export default function AgreementModule({
   const [vaultSearch, setVaultSearch] = useState('');
   const [vaultStatusFilter, setVaultStatusFilter] = useState('all');
   const [updatingJoiningDateId, setUpdatingJoiningDateId] = useState(null);
+
+  // Pre-Joining States
+  const [preJoiningViewMode, setPreJoiningViewMode] = useState('roster'); // 'roster' | 'submitted'
+  const [preJoiningSearch, setPreJoiningSearch] = useState('');
+  const [preJoiningStatusFilter, setPreJoiningStatusFilter] = useState('all');
+  const [sendingPreJoiningId, setSendingPreJoiningId] = useState(null);
+  const [resetPasswordTarget, setResetPasswordTarget] = useState(null);
+  const [copiedPreJoiningId, setCopiedPreJoiningId] = useState(null);
+  const [viewPreJoiningModal, setViewPreJoiningModal] = useState(null);
 
   // Modals & Notifications
   const [viewSignedModal, setViewSignedModal] = useState(null);
@@ -833,13 +851,22 @@ export default function AgreementModule({
   // When initialCandidateId changes externally (e.g. from candidate row click)
   useEffect(() => {
     if (initialCandidateId) {
-      setSelectedPersonId(initialCandidateId);
       if (candidates.length > 0) {
         const match = candidates.find((c) => String(c._id) === String(initialCandidateId));
         if (match) {
-          selectCandidate(match);
-          setRosterType('candidates');
-          setShowRosterList(false);
+          if (match.preJoiningStatus === 'completed') {
+            setSelectedPersonId(initialCandidateId);
+            selectCandidate(match);
+            setRosterType('candidates');
+            setShowRosterList(false);
+          } else {
+            feedback.warning(`${match.candidateName} must complete the Pre-Joining form first before opening in Agreement Studio.`);
+            setShowRosterList(true);
+            setSelectedPerson(null);
+            setSelectedPersonId('');
+            if (onCandidateChange) onCandidateChange('');
+            handleTabSelect('pre-joining');
+          }
         }
       }
     } else {
@@ -849,14 +876,14 @@ export default function AgreementModule({
     }
   }, [initialCandidateId, candidates]);
 
-  const fetchCandidates = async () => {
+  const fetchCandidates = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await api.get('/api/interviews');
       const list = asArray(res.data);
       setCandidates(list);
 
-      if (initialCandidateId) {
+      if (initialCandidateId && !silent) {
         const match = list.find((c) => String(c._id) === String(initialCandidateId));
         if (match) {
           selectCandidate(match);
@@ -864,9 +891,25 @@ export default function AgreementModule({
         }
       }
     } catch (err) {
-      feedback.error(getApiError(err, 'Failed to fetch candidate roster'));
+      if (!silent) feedback.error(getApiError(err, 'Failed to fetch candidate roster'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
+    }
+  };
+
+  const handleOpenViewPreJoining = async (cand) => {
+    if (!cand) return;
+    setViewPreJoiningModal(cand);
+    try {
+      const res = await api.get(`/api/interviews/${cand._id}`);
+      if (res.data?._id) {
+        setViewPreJoiningModal(res.data);
+        setCandidates((prev) =>
+          prev.map((item) => (String(item._id) === String(res.data._id) ? res.data : item))
+        );
+      }
+    } catch {
+      // Keep existing candidate snapshot if refresh fails
     }
   };
 
@@ -908,10 +951,12 @@ export default function AgreementModule({
     if (!person) return;
     if (rosterType === 'employees') {
       selectEmployee(person);
+      setShowRosterList(false);
     } else {
-      selectCandidate(person);
+      if (selectCandidate(person)) {
+        setShowRosterList(false);
+      }
     }
-    setShowRosterList(false);
   };
 
   const handleBackToRosterList = () => {
@@ -922,25 +967,35 @@ export default function AgreementModule({
   };
 
   const selectCandidate = (cand) => {
-    if (!cand) return;
+    if (!cand) return false;
+    if (cand.preJoiningStatus !== 'completed') {
+      feedback.warning(`${cand.candidateName || 'Candidate'} has not submitted the Pre-Joining form yet.`);
+      return false;
+    }
     setRosterType('candidates');
     setSelectedPerson(cand);
     setSelectedPersonId(cand._id);
     if (onCandidateChange) onCandidateChange(cand._id);
 
+    const pj = cand.preJoiningData || {};
+    const candidateName = pj.firstName && pj.lastName
+      ? `${pj.firstName} ${pj.lastName}`.trim()
+      : cand.candidateName || '';
+
     setForm((prev) => ({
       ...prev,
-      candidateFullName: cand.candidateName || prev.candidateFullName,
-      candidateEmail: cand.email || prev.candidateEmail,
-      jobTitle: cand.candidatePost || cand.positionAppliedFor || prev.jobTitle,
+      candidateFullName: candidateName || prev.candidateFullName,
+      candidateEmail: pj.email || cand.email || prev.candidateEmail,
+      jobTitle: pj.positionAppliedFor || cand.candidatePost || prev.jobTitle,
       department: cand.department || 'General',
-      officeLocation: cleanOfficeLocation(cand.branch || prev.officeLocation),
+      officeLocation: cleanOfficeLocation(pj.officeLocation || cand.branch || prev.officeLocation),
       employeeId: cand.employeeId || cand.rollNo || prev.employeeId,
-      joiningDate: cand.joiningDateProvided || cand.joiningDate || prev.joiningDate,
+      joiningDate: pj.preferredJoiningDate || cand.joiningDateProvided || cand.joiningDate || prev.joiningDate,
       recipientType: 'candidate',
     }));
 
     loadCandidateAgreements(cand._id);
+    return true;
   };
 
   const selectEmployee = (emp) => {
@@ -1067,14 +1122,25 @@ export default function AgreementModule({
     }
   };
 
+  const activeTemplateRaw = templateTexts[activeType] || DEFAULT_TEMPLATES[activeType] || '';
+  const debouncedTemplateRaw = useDebounce(activeTemplateRaw, 250);
+  const [lastActiveType, setLastActiveType] = useState(activeType);
+  const isTypeChanged = lastActiveType !== activeType;
+  if (isTypeChanged) {
+    setLastActiveType(activeType);
+  }
+
+  // When switching document types, update preview immediately; when editing in place, debounce to avoid continuous heavy regex parsing
+  const previewTemplate = isTypeChanged ? activeTemplateRaw : (debouncedTemplateRaw || activeTemplateRaw);
+
   // Compute live substituted document preview HTML & plain text
   const currentSubstitutedHtml = useMemo(() => {
-    const rawTemplate = ensureHtmlContent(templateTexts[activeType] || DEFAULT_TEMPLATES[activeType] || '');
+    const rawTemplate = ensureHtmlContent(previewTemplate);
     return substitutePlaceholders(rawTemplate, {
       ...form,
       uploadedDocuments,
     });
-  }, [templateTexts, activeType, form, uploadedDocuments]);
+  }, [previewTemplate, form, uploadedDocuments]);
 
   const currentSubstitutedText = useMemo(() => {
     return stripHtmlToDocumentText(currentSubstitutedHtml);
@@ -2158,18 +2224,23 @@ export default function AgreementModule({
     }
   };
 
-  // Update Joining Date handler for candidate in joining view
-  const handleUpdateJoiningDate = async (candId, newDate) => {
+  // Update Joining Date & Time handler for candidate in joining view
+  const handleUpdateJoiningDate = async (candId, newDate, newTime) => {
     try {
       setUpdatingJoiningDateId(candId);
-      await api.put(`/api/interviews/${candId}`, {
-        joiningDateProvided: newDate,
-        joiningDate: newDate,
-      });
-      feedback.success('Joining date updated successfully');
+      const payload = {};
+      if (newDate !== undefined) {
+        payload.joiningDateProvided = newDate;
+        payload.joiningDate = newDate;
+      }
+      if (newTime !== undefined) {
+        payload.joiningTimeProvided = newTime;
+      }
+      await api.put(`/api/interviews/${candId}`, payload);
+      feedback.success('Joining date and time updated');
       fetchCandidates();
     } catch (err) {
-      feedback.error(getApiError(err, 'Failed to update joining date'));
+      feedback.error(getApiError(err, 'Failed to update joining schedule'));
     } finally {
       setUpdatingJoiningDateId(null);
     }
@@ -2191,6 +2262,76 @@ export default function AgreementModule({
       feedback.error(getApiError(err, 'Failed to convert candidate to employee'));
     }
   };
+
+  // Pre-Joining Handlers
+  const handleSendPreJoiningEmail = async (cand) => {
+    if (!cand.email || !cand.email.includes('@')) {
+      feedback.error('Candidate does not have a valid email address.');
+      return;
+    }
+
+    try {
+      setSendingPreJoiningId(cand._id);
+      const res = await api.post(`/api/agreements/pre-joining/${cand._id}/send-email`);
+      feedback.success(res.data?.message || 'Pre-joining email sent successfully via SMTP.');
+      setCandidates((prev) =>
+        prev.map((c) =>
+          c._id === cand._id
+            ? { ...c, preJoiningStatus: res.data?.preJoiningStatus || 'mail_sent', preJoiningSentAt: new Date() }
+            : c
+        )
+      );
+    } catch (err) {
+      feedback.error(getApiError(err, 'Failed to send pre-joining email.'));
+    } finally {
+      setSendingPreJoiningId(null);
+    }
+  };
+
+  const handleCopyPreJoiningLink = (candId) => {
+    const url = `${window.location.origin}/pre-joining/${candId}`;
+    navigator.clipboard.writeText(url);
+    setCopiedPreJoiningId(candId);
+    feedback.success('Pre-joining link copied to clipboard!');
+    setTimeout(() => {
+      setCopiedPreJoiningId(null);
+    }, 2500);
+  };
+
+  const filteredPreJoiningCandidates = useMemo(() => {
+    return candidates.filter((cand) => {
+      const q = preJoiningSearch.toLowerCase().trim();
+      if (q) {
+        const nameMatch = String(cand.candidateName || '').toLowerCase().includes(q);
+        const emailMatch = String(cand.email || '').toLowerCase().includes(q);
+        const phoneMatch = String(cand.phoneNumber || '').toLowerCase().includes(q);
+        const postMatch = String(cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
+        if (!nameMatch && !emailMatch && !phoneMatch && !postMatch) return false;
+      }
+
+      const st = String(cand.preJoiningStatus || 'pending').toLowerCase();
+      if (preJoiningStatusFilter === 'completed' && st !== 'completed') return false;
+      if (preJoiningStatusFilter === 'mail_sent' && st !== 'mail_sent') return false;
+      if (preJoiningStatusFilter === 'pending' && st !== 'pending') return false;
+
+      return true;
+    });
+  }, [candidates, preJoiningSearch, preJoiningStatusFilter]);
+
+  const submittedPreJoiningCandidates = useMemo(() => {
+    const q = preJoiningSearch.toLowerCase().trim();
+    return candidates.filter((cand) => {
+      if (cand.preJoiningStatus !== 'completed') return false;
+      if (!q) return true;
+      const d = cand.preJoiningData || {};
+      const nameMatch = String(d.candidateName || cand.candidateName || '').toLowerCase().includes(q);
+      const emailMatch = String(d.email || cand.email || '').toLowerCase().includes(q);
+      const phoneMatch = String(d.phoneNumber || cand.phoneNumber || '').toLowerCase().includes(q);
+      const postMatch = String(d.positionApplyingFor || cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
+      const branchMatch = String(d.branch || cand.branch || '').toLowerCase().includes(q);
+      return nameMatch || emailMatch || phoneMatch || postMatch || branchMatch;
+    });
+  }, [candidates, preJoiningSearch]);
 
   // Tab Status pill
   const _getTabStatus = (typeKey) => {
@@ -2366,14 +2507,14 @@ export default function AgreementModule({
 
   // Word & character counter
   const templateWordCount = useMemo(() => {
-    const str = templateTexts[activeType] || '';
+    const str = previewTemplate || templateTexts[activeType] || '';
     const clean = str.replace(/<[^>]+>/g, ' ');
     return clean.trim() ? clean.trim().split(/\s+/).length : 0;
-  }, [templateTexts, activeType]);
+  }, [previewTemplate, templateTexts, activeType]);
 
   const templateCharCount = useMemo(() => {
-    return (templateTexts[activeType] || '').length;
-  }, [templateTexts, activeType]);
+    return (previewTemplate || templateTexts[activeType] || '').length;
+  }, [previewTemplate, templateTexts, activeType]);
 
   const activeAgreementRecord = candidateAgreements.find((a) => a.templateId === activeType);
   const isCurrentSigned =
@@ -2507,31 +2648,37 @@ export default function AgreementModule({
     return map;
   }, [allAgreements]);
 
+  // Candidates eligible for Agreement Studio & Editor:
+  // Pre-joining form submission is strictly required before opening in Agreement Studio & Editor.
+  const eligibleStudioCandidates = useMemo(() => {
+    return candidates.filter((c) => c.preJoiningStatus === 'completed');
+  }, [candidates]);
+
   // Available branches in current roster
   const availableBranches = useMemo(() => {
-    const currentList = rosterType === 'employees' ? employees : candidates;
+    const currentList = rosterType === 'employees' ? employees : eligibleStudioCandidates;
     const branches = new Set();
     currentList.forEach((item) => {
       const b = cleanOfficeLocation(item.branch || item.officeLocation);
       if (b) branches.add(b);
     });
     return Array.from(branches);
-  }, [rosterType, employees, candidates]);
+  }, [rosterType, employees, eligibleStudioCandidates]);
 
   // Available departments in current roster
   const availableDepts = useMemo(() => {
-    const currentList = rosterType === 'employees' ? employees : candidates;
+    const currentList = rosterType === 'employees' ? employees : eligibleStudioCandidates;
     const depts = new Set();
     currentList.forEach((item) => {
       const d = item.department || (typeof item.department === 'string' ? item.department : item.department?.name);
       if (d && typeof d === 'string') depts.add(d);
     });
     return Array.from(depts);
-  }, [rosterType, employees, candidates]);
+  }, [rosterType, employees, eligibleStudioCandidates]);
 
   // Roster intelligence stats
   const rosterStats = useMemo(() => {
-    const currentList = rosterType === 'employees' ? employees : candidates;
+    const currentList = rosterType === 'employees' ? employees : eligibleStudioCandidates;
     let totalSigned = 0;
     let totalWithAgreements = 0;
     let totalPending = 0;
@@ -2556,11 +2703,11 @@ export default function AgreementModule({
       totalPending,
       totalNone,
     };
-  }, [rosterType, employees, candidates, personAgreementsMap]);
+  }, [rosterType, employees, eligibleStudioCandidates, personAgreementsMap]);
 
   // Filtered Roster list
   const filteredRoster = useMemo(() => {
-    const list = rosterType === 'employees' ? employees : candidates;
+    const list = rosterType === 'employees' ? employees : eligibleStudioCandidates;
     const q = rosterSearch.toLowerCase().trim();
 
     return list.filter((item) => {
@@ -2606,9 +2753,20 @@ export default function AgreementModule({
       {/* Module Navigation & Roster Switcher Bar */}
       {(!hideSubtabs || (currentTab === 'studio' && !showRosterList && selectedPerson)) && (
         <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
-          {/* Subtabs: Studio | Vault | Joining (hidden when controlled by parent page) */}
+          {/* Subtabs: Pre-Joining | Studio | Vault | Joining (hidden when controlled by parent page) */}
           {!hideSubtabs && (
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleTabSelect('pre-joining')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${currentTab === 'pre-joining'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                  }`}
+              >
+                <ClipboardCheck size={15} /> Pre-Joining ({candidates.filter((c) => c.preJoiningStatus === 'completed' || c.preJoiningStatus === 'mail_sent').length})
+              </button>
+
               <button
                 type="button"
                 onClick={() => handleTabSelect('studio')}
@@ -2679,7 +2837,7 @@ export default function AgreementModule({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                         }`}
                     >
-                      Candidates ({candidates.length})
+                      Candidates ({eligibleStudioCandidates.length})
                     </button>
                   </div>
                 </div>
@@ -2691,7 +2849,7 @@ export default function AgreementModule({
                     value={selectedPerson?._id || ''}
                     onChange={(e) => {
                       if (rosterType === 'candidates') {
-                        const match = candidates.find((c) => c._id === e.target.value);
+                        const match = eligibleStudioCandidates.find((c) => c._id === e.target.value);
                         if (match) selectCandidate(match);
                       } else {
                         const match = employees.find((emp) => emp._id === e.target.value);
@@ -2701,7 +2859,7 @@ export default function AgreementModule({
                     className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-[220px]"
                   >
                     {rosterType === 'candidates'
-                      ? candidates.map((cand) => (
+                      ? eligibleStudioCandidates.map((cand) => (
                         <option key={cand._id} value={cand._id}>
                           {cand.candidateName} — {cand.candidatePost || 'Candidate'} ({cand.branch || 'Ahmedabad'})
                         </option>
@@ -2739,13 +2897,13 @@ export default function AgreementModule({
                         {rosterType === 'employees' ? 'Employee Agreements Directory' : 'Candidate Agreements Directory'}
                       </h2>
                       <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                        {rosterType === 'employees' ? `${employees.length} Corporate Staff` : `${candidates.length} Interviewees`}
+                        {rosterType === 'employees' ? `${employees.length} Corporate Staff` : `${eligibleStudioCandidates.length} Pre-Joining Verified`}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {rosterType === 'employees'
                         ? 'Select an employee from the roster to generate, view, edit or sign their corporate agreements and policies'
-                        : 'Select a candidate to configure offer letters, training assessment results or digital agreements'}
+                        : 'Select a candidate who has completed pre-joining verification to configure and generate digital agreements'}
                     </p>
                   </div>
                 </div>
@@ -2772,7 +2930,7 @@ export default function AgreementModule({
                       }`}
                   >
                     <Briefcase size={15} />
-                    <span>Candidates ({candidates.length})</span>
+                    <span>Candidates ({eligibleStudioCandidates.length})</span>
                   </button>
                 </div>
               </div>
@@ -2920,7 +3078,7 @@ export default function AgreementModule({
                 </div>
 
                 <div className="text-xs text-slate-400 font-medium shrink-0">
-                  Showing <span className="font-bold text-slate-700 dark:text-slate-200">{filteredRoster.length}</span> of {rosterType === 'employees' ? employees.length : candidates.length} {rosterType}
+                  Showing <span className="font-bold text-slate-700 dark:text-slate-200">{filteredRoster.length}</span> of {rosterType === 'employees' ? employees.length : eligibleStudioCandidates.length} {rosterType}
                 </div>
               </div>
 
@@ -2944,11 +3102,37 @@ export default function AgreementModule({
                       {filteredRoster.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="py-12 text-center text-slate-400">
-                            <FolderOpen size={36} className="mx-auto mb-2 text-slate-300 dark:text-slate-600" />
-                            <p className="font-semibold text-sm text-slate-600 dark:text-slate-300">
-                              No {rosterType} found
-                            </p>
-                            <p className="text-xs mt-0.5">Try adjusting your search query or filters.</p>
+                            {rosterType === 'candidates' && eligibleStudioCandidates.length === 0 ? (
+                              <div className="max-w-md mx-auto space-y-3 py-4">
+                                <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-200 dark:border-amber-800">
+                                  <Lock size={22} />
+                                </div>
+                                <div>
+                                  <p className="font-bold text-sm text-slate-800 dark:text-slate-200">
+                                    No Candidates Ready for Agreements
+                                  </p>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                                    Candidates must complete their Pre-Joining onboarding submission first. Once completed, they automatically move here to Agreement Studio &amp; Editor.
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleTabSelect('pre-joining')}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                                >
+                                  <Send size={13} />
+                                  <span>Go to Pre-Joining Dispatch &rarr;</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <FolderOpen size={36} className="mx-auto mb-2 text-slate-300 dark:text-slate-600" />
+                                <p className="font-semibold text-sm text-slate-600 dark:text-slate-300">
+                                  No {rosterType} found
+                                </p>
+                                <p className="text-xs mt-0.5">Try adjusting your search query or filters.</p>
+                              </>
+                            )}
                           </td>
                         </tr>
                       ) : (
@@ -5245,15 +5429,19 @@ export default function AgreementModule({
                       <th className="px-5 py-3.5">Candidate</th>
                       <th className="px-5 py-3.5">Designation &amp; Branch</th>
                       <th className="px-5 py-3.5">Stage / Status</th>
-                      <th className="px-5 py-3.5">Official Joining Date</th>
+                      <th className="px-5 py-3.5">Joining Date &amp; Time</th>
                       <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
                     {finalStageCandidates.map((cand) => {
                       const currentDateVal =
-                        cand.joiningDateProvided ||
-                        (cand.joiningDate ? new Date(cand.joiningDate).toISOString().slice(0, 10) : '');
+                        cand.joiningDateProvided
+                          ? new Date(cand.joiningDateProvided).toISOString().slice(0, 10)
+                          : cand.joiningDate
+                          ? new Date(cand.joiningDate).toISOString().slice(0, 10)
+                          : '';
+                      const currentTimeVal = cand.joiningTimeProvided || '';
 
                       return (
                         <tr
@@ -5290,10 +5478,20 @@ export default function AgreementModule({
                                 defaultValue={currentDateVal}
                                 onBlur={(e) => {
                                   if (e.target.value !== currentDateVal) {
-                                    handleUpdateJoiningDate(cand._id, e.target.value);
+                                    handleUpdateJoiningDate(cand._id, e.target.value, undefined);
                                   }
                                 }}
-                                className="px-2.5 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-white"
+                                className="px-2.5 py-1 text-xs rounded-none border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-white"
+                              />
+                              <input
+                                type="time"
+                                defaultValue={currentTimeVal}
+                                onBlur={(e) => {
+                                  if (e.target.value !== currentTimeVal) {
+                                    handleUpdateJoiningDate(cand._id, undefined, e.target.value);
+                                  }
+                                }}
+                                className="px-2.5 py-1 text-xs rounded-none border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-white"
                               />
                               {updatingJoiningDateId === cand._id && (
                                 <div className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
@@ -5303,17 +5501,29 @@ export default function AgreementModule({
 
                           <td className="px-5 py-3.5 text-right">
                             <div className="flex items-center justify-end gap-2">
-                              {/* Open in Agreement Studio */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  selectCandidate(cand);
-                                  handleTabSelect('studio');
-                                }}
-                                className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-semibold flex items-center gap-1 hover:bg-blue-100 transition-colors"
-                              >
-                                <FileSignature size={13} /> Open Studio
-                              </button>
+                              {/* Open in Agreement Studio (Gated on Pre-Joining Completion) */}
+                              {cand.preJoiningStatus === 'completed' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (selectCandidate(cand)) {
+                                      handleTabSelect('studio');
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-semibold flex items-center gap-1 hover:bg-blue-100 transition-colors cursor-pointer"
+                                >
+                                  <FileSignature size={13} /> Open Studio
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-not-allowed opacity-75"
+                                  title="Candidate must submit Pre-Joining form first"
+                                >
+                                  <Lock size={12} /> Awaiting Pre-Joining
+                                </button>
+                              )}
 
                               {/* 1-Click Convert to Employee */}
                               {!cand.convertedUserId && (
@@ -5336,6 +5546,567 @@ export default function AgreementModule({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* VIEW 4: PRE-JOINING ONBOARDING & DOSSIER */}
+      {currentTab === 'pre-joining' && (
+        <div className="space-y-6">
+          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="p-3 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-2xl border border-blue-200 dark:border-blue-900 shadow-xs">
+                <ClipboardCheck size={22} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  Pre-Joining Candidate Roster &amp; Submitted Forms
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Send pre-joining onboarding forms, review submitted candidate dossiers &amp; documents, and advance verified candidates to Agreement Studio
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* View Switcher: All Roster | All Submitted Forms Data */}
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setPreJoiningViewMode('roster')}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                    preJoiningViewMode === 'roster'
+                      ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  All Roster ({candidates.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreJoiningViewMode('submitted')}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                    preJoiningViewMode === 'submitted'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <FileCheck2 size={13} />
+                  <span>Submitted Forms Data ({candidates.filter((c) => c.preJoiningStatus === 'completed').length})</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => fetchCandidates()}
+                className="p-2.5 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer border border-slate-200 dark:border-slate-700"
+                title="Refresh Roster"
+              >
+                <RefreshCw size={16} />
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Metrics Bar (Clickable to Filter / Switch Mode) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <button
+              type="button"
+              onClick={() => {
+                setPreJoiningViewMode('roster');
+                setPreJoiningStatusFilter('all');
+              }}
+              className="text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs hover:border-blue-300 transition cursor-pointer"
+            >
+              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Candidates</div>
+              <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{candidates.length}</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPreJoiningViewMode('submitted');
+              }}
+              className="text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 shadow-xs hover:ring-1 hover:ring-emerald-400 transition cursor-pointer"
+            >
+              <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Form Submitted (View All)</div>
+              <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
+                {candidates.filter((c) => c.preJoiningStatus === 'completed').length}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPreJoiningViewMode('roster');
+                setPreJoiningStatusFilter('mail_sent');
+              }}
+              className="text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs hover:border-blue-300 transition cursor-pointer"
+            >
+              <div className="text-[11px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Email Sent</div>
+              <div className="text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
+                {candidates.filter((c) => c.preJoiningStatus === 'mail_sent').length}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPreJoiningViewMode('roster');
+                setPreJoiningStatusFilter('pending');
+              }}
+              className="text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs hover:border-amber-300 transition cursor-pointer"
+            >
+              <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Pending Dispatch</div>
+              <div className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">
+                {candidates.filter((c) => !c.preJoiningStatus || c.preJoiningStatus === 'pending').length}
+              </div>
+            </button>
+          </div>
+
+          {/* Search & Filter Toolbar */}
+          <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="w-full sm:max-w-md">
+              <SearchInput
+                value={preJoiningSearch}
+                onChange={setPreJoiningSearch}
+                placeholder="Search candidate by name, email, phone, role..."
+              />
+            </div>
+
+            {preJoiningViewMode === 'roster' ? (
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <select
+                  value={preJoiningStatusFilter}
+                  onChange={(e) => setPreJoiningStatusFilter(e.target.value)}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none"
+                >
+                  <option value="all">All Pre-Joining Status</option>
+                  <option value="completed">Form Submitted</option>
+                  <option value="mail_sent">Email Sent</option>
+                  <option value="pending">Pending Dispatch</option>
+                </select>
+              </div>
+            ) : (
+              <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                Showing {submittedPreJoiningCandidates.length} submitted candidate dossiers
+              </div>
+            )}
+          </div>
+
+          {preJoiningViewMode === 'submitted' ? (
+            /* ============================================================ */
+            /* ALL SUBMITTED CANDIDATES FORMS DATA & DOCUMENTS VIEW         */
+            /* ============================================================ */
+            <div className="space-y-4">
+              {submittedPreJoiningCandidates.length === 0 ? (
+                <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-12 text-center text-xs text-slate-500 space-y-2">
+                  <FileCheck2 className="mx-auto text-slate-400" size={34} />
+                  <p className="font-bold text-sm text-slate-700 dark:text-slate-300">
+                    No Submitted Pre-Joining Forms Yet
+                  </p>
+                  <p className="max-w-md mx-auto">
+                    Send pre-joining links from the All Roster tab. Once a candidate submits the form, their complete details and documents appear here automatically.
+                  </p>
+                </div>
+              ) : (
+                submittedPreJoiningCandidates.map((cand) => {
+                  const d = cand.preJoiningData || {};
+                  const fullName =
+                    d.candidateName ||
+                    [d.firstName, d.lastName].filter(Boolean).join(' ').trim() ||
+                    cand.candidateName;
+                  const docs = [
+                    { label: 'Aadhaar Front', doc: d.aadhaarFrontDoc },
+                    { label: 'Aadhaar Back', doc: d.aadhaarBackDoc },
+                    { label: 'PAN Card', doc: d.panDoc },
+                    { label: 'Previous Company', doc: d.previousCompanyDoc },
+                  ];
+
+                  return (
+                    <div
+                      key={cand._id}
+                      className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden"
+                    >
+                      {/* Candidate Banner Header */}
+                      <div className="p-4 sm:p-5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={fullName} size="md" />
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="font-bold text-sm text-slate-900 dark:text-white">{fullName}</h4>
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                <CheckCircle2 size={11} /> Submitted
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                {d.isFirstJob === 'Yes' ? 'Fresher' : 'Experienced'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              {d.email || cand.email || '—'} &bull; {d.phoneNumber || cand.phoneNumber || '—'} &bull; Submitted{' '}
+                              {d.submittedAt || cand.preJoiningCompletedAt
+                                ? new Date(d.submittedAt || cand.preJoiningCompletedAt).toLocaleString()
+                                : '—'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenViewPreJoining(cand)}
+                            className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                          >
+                            <Eye size={13} />
+                            <span>Full Modal</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (selectCandidate(cand)) {
+                                handleTabSelect('studio');
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs cursor-pointer transition"
+                          >
+                            <FileSignature size={13} />
+                            <span>Agreement Studio &rarr;</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 3-Column Form Details Summary */}
+                      <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-3 gap-4 text-[11px]">
+                        {/* 1. Personal & Emergency */}
+                        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-700/60 space-y-2">
+                          <div className="font-bold text-xs text-slate-800 dark:text-slate-200">
+                            Personal, Medical &amp; Emergency
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                            <div>
+                              <span className="text-slate-400 block">DOB:</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {d.candidateDOB ? new Date(d.candidateDOB).toLocaleDateString() : '—'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block">Blood / Religion:</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {[d.bloodGroup, d.religion].filter(Boolean).join(' / ') || '—'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block">Citizenship:</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">{d.citizenship || 'India'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block">Medical / Care:</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {d.hasMedicalCondition || 'No'} / {d.requiresEmergencyTreatment || 'No'}
+                              </span>
+                            </div>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block">Current Address:</span>
+                            <span className="font-medium text-slate-700 dark:text-slate-300">{d.currentAddress || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block">Permanent Address:</span>
+                            <span className="font-medium text-slate-700 dark:text-slate-300">{d.permanentAddress || '—'}</span>
+                          </div>
+                          <div className="pt-1 border-t border-slate-200/70 dark:border-slate-700/60">
+                            <span className="text-slate-400 block">Emergency Contact:</span>
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              {d.emergencyContactName || '—'} ({d.emergencyContactRelation || '—'}) &bull; {d.emergencyContactPhone || '—'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* 2. Job Preferences & Declarations */}
+                        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-700/60 space-y-2">
+                          <div className="font-bold text-xs text-slate-800 dark:text-slate-200">
+                            Position, Shift &amp; Compliance
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                            <div>
+                              <span className="text-slate-400 block">Position Applied:</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {d.positionApplyingFor || cand.candidatePost || '—'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block">Preferred Joining:</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {d.preferredJoiningDate ? new Date(d.preferredJoiningDate).toLocaleDateString() : '—'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block">Branch / Shift:</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {d.branch || cand.branch || 'Ahmedabad'} &bull; {d.preferredShift || '—'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block">Pressure / US Exp:</span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {d.workUnderPressure || 'Yes'} / {d.experienceInUsCanada || 'No'}
+                              </span>
+                            </div>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block">Why Interested:</span>
+                            <p className="font-medium text-slate-700 dark:text-slate-300 line-clamp-3">
+                              {d.whyInterested || '—'}
+                            </p>
+                          </div>
+                          <div className="pt-1 border-t border-slate-200/70 dark:border-slate-700/60 flex flex-wrap gap-1.5">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200">
+                              17 Terms Accepted
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200">
+                              {d.acceptedPoliciesCount ?? 12}/12 Policies Accepted
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* 3. Uploaded Documents & Previous Experience */}
+                        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-700/60 space-y-2">
+                          <div className="font-bold text-xs text-slate-800 dark:text-slate-200">
+                            Verification Documents
+                          </div>
+                          <div className="space-y-1.5">
+                            {docs.map(({ label, doc }) => (
+                              <div
+                                key={label}
+                                className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700"
+                              >
+                                <span className="text-slate-500 font-medium">{label}:</span>
+                                {doc?.fileUrl ? (
+                                  <a
+                                    href={doc.fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-semibold text-blue-600 hover:underline inline-flex items-center gap-1 truncate max-w-[160px]"
+                                  >
+                                    <ExternalLink size={11} />
+                                    <span className="truncate">{doc.fileName || 'View Document'}</span>
+                                  </a>
+                                ) : (
+                                  <span className="text-slate-400">
+                                    {label === 'Previous Company' && (d.isFirstJob === 'Yes' || d.noPreviousDoc)
+                                      ? 'Not Applicable'
+                                      : 'Not Uploaded'}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                          {d.isFirstJob !== 'Yes' && !d.noPreviousDoc && (d.typeOfExit || d.reasonForExit) && (
+                            <div className="pt-1 border-t border-slate-200/70 dark:border-slate-700/60 text-slate-600 dark:text-slate-400">
+                              <span className="font-semibold">Exit ({d.typeOfExit || '—'}):</span> {d.reasonForExit || '—'}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          ) : (
+            /* Candidates Roster Table */
+            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+              {filteredPreJoiningCandidates.length === 0 ? (
+                <div className="p-12 text-center text-xs text-slate-500 space-y-2">
+                  <Users className="mx-auto text-slate-400" size={32} />
+                  <p>No candidates found matching the selected filter.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase tracking-wider font-bold">
+                      <tr>
+                        <th className="px-5 py-3.5">Candidate</th>
+                        <th className="px-5 py-3.5">Designation &amp; Branch</th>
+                        <th className="px-5 py-3.5">Pre-Joining Status</th>
+                        <th className="px-5 py-3.5">Timeline</th>
+                        <th className="px-5 py-3.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
+                      {filteredPreJoiningCandidates.map((cand) => {
+                        const isCompleted = cand.preJoiningStatus === 'completed';
+                        const isMailSent = cand.preJoiningStatus === 'mail_sent';
+                        const isSending = sendingPreJoiningId === cand._id;
+                        const isCopied = copiedPreJoiningId === cand._id;
+
+                        return (
+                          <tr
+                            key={cand._id}
+                            className="hover:bg-slate-50/80 dark:hover:bg-slate-700/30 transition-colors"
+                          >
+                            <td className="px-5 py-3.5">
+                              <div className="flex items-center gap-3">
+                                <Avatar name={cand.candidateName} size="sm" />
+                                <div>
+                                  <p className="font-bold text-slate-900 dark:text-white">
+                                    {cand.candidateName}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500">{cand.email || 'No email'}</p>
+                                  {cand.phoneNumber && (
+                                    <p className="text-[10px] text-slate-400">{cand.phoneNumber}</p>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="px-5 py-3.5">
+                              <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                {cand.candidatePost || cand.positionAppliedFor || 'Associate'}
+                              </p>
+                              <p className="text-[11px] text-slate-500">{cand.branch || 'Ahmedabad'} Office</p>
+                            </td>
+
+                            <td className="px-5 py-3.5">
+                              {isCompleted ? (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                  <CheckCircle2 size={13} /> Form Submitted
+                                </span>
+                              ) : isMailSent ? (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                  <Mail size={13} /> Email Sent
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                                  <Clock size={13} /> Pending Dispatch
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="px-5 py-3.5 text-slate-500 text-[11px]">
+                              {isCompleted && cand.preJoiningCompletedAt ? (
+                                <div>
+                                  <p className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                    Submitted {new Date(cand.preJoiningCompletedAt).toLocaleDateString()}
+                                  </p>
+                                  <p className="text-[10px] text-slate-400">
+                                    {new Date(cand.preJoiningCompletedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </p>
+                                </div>
+                              ) : isMailSent && cand.preJoiningSentAt ? (
+                                <div>
+                                  <p className="text-blue-600 dark:text-blue-400 font-semibold">
+                                    Sent {new Date(cand.preJoiningSentAt).toLocaleDateString()}
+                                  </p>
+                                  <p className="text-[10px] text-slate-400">
+                                    {new Date(cand.preJoiningSentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </p>
+                                </div>
+                              ) : (
+                                <span>—</span>
+                              )}
+                            </td>
+
+                            <td className="px-5 py-3.5 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {/* 1. Send / Resend Email */}
+                                <button
+                                  type="button"
+                                  disabled={isSending}
+                                  onClick={() => handleSendPreJoiningEmail(cand)}
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border ${
+                                    isMailSent
+                                      ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                      : 'bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                                  }`}
+                                  title={isMailSent ? 'Resend Pre-Joining Email via SMTP' : 'Send Pre-Joining Email via SMTP'}
+                                >
+                                  {isSending ? (
+                                    <div className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                                  ) : (
+                                    <Send size={13} />
+                                  )}
+                                  <span>{isMailSent ? 'Resend' : 'Send Mail'}</span>
+                                </button>
+
+                                {/* 2. Copy Direct Link */}
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyPreJoiningLink(cand._id)}
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border ${
+                                    isCopied
+                                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                  }`}
+                                  title="Copy Candidate Pre-Joining Form Link"
+                                >
+                                  {isCopied ? <Check size={13} /> : <Copy size={13} />}
+                                  <span>{isCopied ? 'Copied' : 'Link'}</span>
+                                </button>
+
+                                {/* 2b. Reset Candidate Assessment / Pre-Joining Password */}
+                                <button
+                                  type="button"
+                                  onClick={() => setResetPasswordTarget(cand)}
+                                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border bg-amber-50 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:hover:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-800"
+                                  title="Reset Assessment / Pre-Joining Password"
+                                >
+                                  <KeyRound size={13} />
+                                  <span>Reset Pass</span>
+                                </button>
+
+                                {/* 3. View Submitted Details (Gated until Pre-Joining Form is Submitted) */}
+                                <button
+                                  type="button"
+                                  disabled={!isCompleted}
+                                  onClick={() => handleOpenViewPreJoining(cand)}
+                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition border ${
+                                    isCompleted
+                                      ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700 cursor-pointer'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 cursor-not-allowed opacity-60'
+                                  }`}
+                                  title={
+                                    isCompleted
+                                      ? 'View Submitted Pre-Joining Dossier & Documents'
+                                      : 'Locked until candidate submits the Pre-Joining form'
+                                  }
+                                >
+                                  {isCompleted ? <Eye size={13} /> : <Lock size={12} />}
+                                  <span>View</span>
+                                </button>
+
+                                {/* 4. Proceed to Agreements (Gated on Pre-Joining Completion) */}
+                                {isCompleted ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (selectCandidate(cand)) {
+                                        handleTabSelect('studio');
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer"
+                                    title="Pre-joining complete! Open in Agreement Studio & Editor"
+                                  >
+                                    <FileSignature size={13} />
+                                    <span>Agreement Studio &rarr;</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled
+                                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-xs font-semibold flex items-center gap-1 border border-slate-200 dark:border-slate-700 cursor-not-allowed opacity-75"
+                                    title="Candidate must complete Pre-Joining verification before moving to Agreement Studio & Editor"
+                                  >
+                                    <Lock size={12} />
+                                    <span>Awaiting Pre-Joining</span>
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -5627,6 +6398,338 @@ export default function AgreementModule({
           </div>
         </Modal>
       )}
+
+      {/* MODAL: View Pre-Joining Dossier */}
+      {viewPreJoiningModal && (
+        <Modal
+          title={`Pre-Joining Dossier: ${viewPreJoiningModal.candidateName}`}
+          onClose={() => setViewPreJoiningModal(null)}
+          maxWidth="max-w-3xl"
+        >
+          <div className="space-y-6 text-xs">
+            {/* Header Summary */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="font-bold text-slate-900 dark:text-white text-sm">
+                  {viewPreJoiningModal.candidateName}
+                </p>
+                <p className="text-slate-500">{viewPreJoiningModal.email}</p>
+                <p className="text-slate-500 font-medium mt-0.5">
+                  {viewPreJoiningModal.candidatePost || 'Associate'} &bull; {viewPreJoiningModal.branch || 'Ahmedabad'} Office
+                </p>
+              </div>
+
+              <div>
+                {viewPreJoiningModal.preJoiningStatus === 'completed' ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <CheckCircle2 size={14} /> Completed &amp; Verified
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                    <Clock size={14} /> Awaiting Candidate Submission
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Content Details */}
+            {(() => {
+              const d = viewPreJoiningModal.preJoiningData || {};
+              const hasData = Boolean(
+                d.submittedAt ||
+                viewPreJoiningModal.preJoiningStatus === 'completed' ||
+                d.firstName ||
+                d.aadhaarFrontDoc?.fileUrl ||
+                d.panDoc?.fileUrl
+              );
+
+              if (!hasData) {
+                return (
+                  <div className="p-8 text-center text-slate-500 space-y-3">
+                    <Clock className="mx-auto text-slate-400" size={32} />
+                    <p className="font-semibold text-slate-700 dark:text-slate-300">
+                      The candidate has not submitted the Pre-Joining form yet.
+                    </p>
+                    <p className="text-[11px] max-w-md mx-auto">
+                      You can send or copy the form link to the candidate using the table actions. Once they submit, their full dossier will be rendered here.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyPreJoiningLink(viewPreJoiningModal._id)}
+                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition shadow-2xs"
+                    >
+                      <Copy size={14} /> Copy Form Link
+                    </button>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-4">
+                  {/* Section 1: Personal & Communication Details */}
+                  <div className="p-4 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
+                    <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-2 text-xs">
+                      <Users size={15} className="text-red-500" /> 1. Personal &amp; Emergency Details
+                    </h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px]">
+                      <div>
+                        <span className="text-slate-400 block">Full Name:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {d.candidateName || [d.firstName, d.lastName].filter(Boolean).join(' ') || viewPreJoiningModal.candidateName}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Email:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.email || viewPreJoiningModal.email}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Phone:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.phoneNumber || viewPreJoiningModal.phoneNumber || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Date of Birth:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {d.candidateDOB ? new Date(d.candidateDOB).toLocaleDateString() : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Citizenship:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.citizenship || 'India'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Religion:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.religion || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Blood Group:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.bloodGroup || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Medical Conditions:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.hasMedicalCondition || 'No'}</span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] pt-1 border-t border-slate-100 dark:border-slate-700/60">
+                      <div>
+                        <span className="text-slate-400 block">Current Address:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.currentAddress || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Permanent Address:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.permanentAddress || '—'}</span>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-slate-50 dark:bg-slate-900/40 rounded-lg grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-slate-400 block">Emergency Contact:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.emergencyContactName || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Relation:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.emergencyContactRelation || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Emergency Phone:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.emergencyContactPhone || '—'}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 2: Position & Job Preferences */}
+                  <div className="p-4 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
+                    <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-2 text-xs">
+                      <Briefcase size={15} className="text-red-500" /> 2. Position &amp; Job Preferences
+                    </h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px]">
+                      <div>
+                        <span className="text-slate-400 block">Position Applied For:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {d.positionApplyingFor || viewPreJoiningModal.candidatePost || '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Preferred Joining Date:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {d.preferredJoiningDate ? new Date(d.preferredJoiningDate).toLocaleDateString() : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Office / Branch:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.branch || 'Ahmedabad'} Office</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">First Job:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.isFirstJob || 'No'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Preferred Shift:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.preferredShift || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Work Under Pressure:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.workUnderPressure || 'Yes'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">US/Canada Market:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{d.experienceInUsCanada || 'No'}</span>
+                      </div>
+                    </div>
+                    {d.whyInterested && (
+                      <div className="pt-2 text-[11px]">
+                        <span className="text-slate-400 block">Reason for Interest:</span>
+                        <p className="font-medium text-slate-800 dark:text-slate-200 mt-0.5">{d.whyInterested}</p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Section 3: Documents & Verification */}
+                  <div className="p-4 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
+                    <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-2 text-xs">
+                      <FileText size={15} className="text-red-500" /> 3. Documents &amp; Verification
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px]">
+                      <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg space-y-1">
+                        <span className="text-slate-400 block">Aadhaar Card (Front):</span>
+                        {d.aadhaarFrontDoc?.fileUrl ? (
+                          <a
+                            href={d.aadhaarFrontDoc.fileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                          >
+                            <ExternalLink size={12} /> {d.aadhaarFrontDoc.fileName || 'View Front Side'}
+                          </a>
+                        ) : (
+                          <span className="text-slate-400">Not Uploaded</span>
+                        )}
+                      </div>
+
+                      <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg space-y-1">
+                        <span className="text-slate-400 block">Aadhaar Card (Back):</span>
+                        {d.aadhaarBackDoc?.fileUrl ? (
+                          <a
+                            href={d.aadhaarBackDoc.fileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                          >
+                            <ExternalLink size={12} /> {d.aadhaarBackDoc.fileName || 'View Back Side'}
+                          </a>
+                        ) : (
+                          <span className="text-slate-400">Not Uploaded</span>
+                        )}
+                      </div>
+
+                      <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg space-y-1">
+                        <span className="text-slate-400 block">PAN Card:</span>
+                        {d.panDoc?.fileUrl ? (
+                          <a
+                            href={d.panDoc.fileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                          >
+                            <ExternalLink size={12} /> {d.panDoc.fileName || 'View PAN Card'}
+                          </a>
+                        ) : (
+                          <span className="text-slate-400">Not Uploaded</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Previous Company Experience */}
+                    <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg space-y-2 text-[11px]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400 font-semibold">Previous Company Experience:</span>
+                        <span className="text-slate-600 dark:text-slate-300 font-medium">
+                          {d.noPreviousDoc ? 'Fresher (No Document Available)' : d.typeOfExit || 'Experienced'}
+                        </span>
+                      </div>
+                      {!d.noPreviousDoc && d.previousCompanyDoc?.fileUrl && (
+                        <div>
+                          <a
+                            href={d.previousCompanyDoc.fileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-blue-600 hover:underline inline-flex items-center gap-1"
+                          >
+                            <ExternalLink size={12} /> {d.previousCompanyDoc.fileName || 'View Relieving / Experience Letter'}
+                          </a>
+                        </div>
+                      )}
+                      {!d.noPreviousDoc && d.reasonForExit && (
+                        <p className="text-slate-600 dark:text-slate-400">Reason for Exit: {d.reasonForExit}</p>
+                      )}
+                    </div>
+
+                    {/* Policy Compliance Badges */}
+                    <div className="flex flex-wrap items-center gap-3 pt-2">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200">
+                        <CheckCircle2 size={12} /> Terms &amp; Conditions Accepted
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200">
+                        <ShieldCheck size={12} /> 12 Corporate Policies Accepted
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Submission Audit Record */}
+                  <div className="p-3.5 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-4 text-[11px]">
+                    <span className="text-slate-500">
+                      Application Submitted On: {d.submittedAt ? new Date(d.submittedAt).toLocaleString() : '—'}
+                    </span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                      <CheckCircle2 size={13} /> Verified Onboarding Dossier
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Modal Actions */}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setViewPreJoiningModal(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer transition"
+              >
+                Close
+              </button>
+
+              {viewPreJoiningModal.preJoiningStatus === 'completed' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetCand = viewPreJoiningModal;
+                    setViewPreJoiningModal(null);
+                    selectCandidate(targetCand);
+                    handleTabSelect('studio');
+                  }}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition shadow-sm"
+                >
+                  <FileSignature size={15} />
+                  <span>Proceed to Agreement Studio for {viewPreJoiningModal.candidateName} &rarr;</span>
+                </button>
+              ) : (
+                <div
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 text-xs font-semibold flex items-center gap-1.5 border border-slate-200 dark:border-slate-700"
+                  title="Candidate must submit the Pre-Joining application first"
+                >
+                  <Lock size={13} />
+                  <span>Awaiting Pre-Joining Submission</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      <ResetCandidatePasswordModal
+        candidate={resetPasswordTarget}
+        onClose={() => setResetPasswordTarget(null)}
+      />
     </div>
   );
 }

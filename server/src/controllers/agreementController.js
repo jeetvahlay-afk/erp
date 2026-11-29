@@ -2,8 +2,12 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const env = require('../config/env');
 const Agreement = require('../models/Agreement');
 const RecruitmentManagement = require('../models/RecruitmentManagement');
+const AssessmentCandidate = require('../models/AssessmentCandidate');
 const User = require('../models/User');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
@@ -15,6 +19,7 @@ const {
   sendAgreementDispatchEmail,
   sendAgreementSignedConfirmationToRecipient,
   sendAgreementSignedAlertToHR,
+  sendPreJoiningDispatchEmail,
 } = require('../services/agreementMailService');
 
 const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -643,6 +648,390 @@ const getAgreementStats = asyncHandler(async (req, res) => {
   });
 });
 
+const buildPreJoiningCandidatePayload = (candidate) => ({
+  _id: candidate._id,
+  candidateName: candidate.candidateName,
+  email: candidate.email,
+  phoneNumber: candidate.phoneNumber,
+  candidatePost: candidate.candidatePost || candidate.positionAppliedFor || 'Associate',
+  branch: candidate.branch || 'Ahmedabad',
+  department: candidate.department || 'Operations',
+  gender: candidate.gender,
+  maritalStatus: candidate.maritalStatus,
+  candidateDOB: candidate.candidateDOB,
+  address: candidate.address,
+  currentLocation: candidate.currentLocation,
+  course: candidate.course,
+  college: candidate.college,
+  candidateType: candidate.candidateType,
+  experience: candidate.experience,
+  preJoiningStatus: candidate.preJoiningStatus || 'pending',
+  preJoiningCompletedAt: candidate.preJoiningCompletedAt,
+  preJoiningData: candidate.preJoiningData || {},
+});
+
+const verifyPreJoiningToken = (req, expectedCandidateId = null) => {
+  const authHeader = String(req.headers?.authorization || '');
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const token = bearerToken || String(req.body?.preJoiningToken || req.query?.token || '').trim();
+  if (!token) {
+    throw new AppError('Please sign in with your assessment ID and password to access the pre-joining form.', 401, 'PRE_JOINING_AUTH_REQUIRED');
+  }
+  try {
+    const payload = jwt.verify(token, env.jwtSecret);
+    if (!payload || payload.purpose !== 'pre-joining' || !payload.sub) {
+      throw new AppError('Invalid pre-joining session. Please sign in again.', 401, 'PRE_JOINING_AUTH_REQUIRED');
+    }
+    if (expectedCandidateId && String(payload.sub) !== String(expectedCandidateId)) {
+      throw new AppError('Your assessment credentials do not match this pre-joining link.', 403, 'PRE_JOINING_FORBIDDEN');
+    }
+    return payload;
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError('Your pre-joining session has expired. Please sign in again with your assessment credentials.', 401, 'PRE_JOINING_AUTH_REQUIRED');
+  }
+};
+
+const requirePreJoiningAuth = (req, _res, next) => {
+  req.preJoiningAuth = verifyPreJoiningToken(req);
+  next();
+};
+
+const loginPublicPreJoining = asyncHandler(async (req, res) => {
+  const rawIdentifier = String(req.body?.identifier || req.body?.email || '').trim();
+  const password = String(req.body?.password || '').trim();
+  const candidateId = req.body?.candidateId ? String(req.body.candidateId).trim() : '';
+
+  if (!rawIdentifier || !password) {
+    throw new AppError('Please enter both your Assessment ID / Email and Password.', 400, 'CREDENTIALS_REQUIRED');
+  }
+
+  const orQueries = [
+    { email: rawIdentifier.toLowerCase() },
+    { candidateCode: rawIdentifier.toUpperCase() },
+  ];
+  const digits = rawIdentifier.replace(/\D/g, '');
+  if (digits.length >= 7) {
+    orQueries.push({ mobileNumber: new RegExp(`${digits}$`) });
+  }
+
+  const matchingCandidates = await AssessmentCandidate.find({ $or: orQueries }).sort({ updatedAt: -1 });
+  if (!matchingCandidates.length) {
+    throw new AppError('Invalid Assessment ID/Email or Password.', 401, 'INVALID_CREDENTIALS');
+  }
+
+  let assessmentCandidate = null;
+  for (const cand of matchingCandidates) {
+    if (!cand.password) continue;
+    const ok = await bcrypt.compare(password, cand.password).catch(() => false);
+    if (ok) {
+      assessmentCandidate = cand;
+      break;
+    }
+  }
+  if (!assessmentCandidate) {
+    throw new AppError('Invalid Assessment ID/Email or Password.', 401, 'INVALID_CREDENTIALS');
+  }
+
+  let recruitmentCandidate = null;
+  if (candidateId) {
+    validators.objectId(candidateId, 'candidateId');
+    recruitmentCandidate = await RecruitmentManagement.findById(candidateId).lean();
+    if (!recruitmentCandidate) {
+      throw new AppError('Pre-joining record not found or link has expired.', 404, 'CANDIDATE_NOT_FOUND');
+    }
+    const matchesInterview = assessmentCandidate.interviewId && String(assessmentCandidate.interviewId) === String(recruitmentCandidate._id);
+    const matchesEmail = assessmentCandidate.email && recruitmentCandidate.email && assessmentCandidate.email.toLowerCase() === recruitmentCandidate.email.toLowerCase();
+    const matchesCode = assessmentCandidate.candidateCode && recruitmentCandidate.candidateCode && assessmentCandidate.candidateCode.toUpperCase() === recruitmentCandidate.candidateCode.toUpperCase();
+    if (!matchesInterview && !matchesEmail && !matchesCode) {
+      throw new AppError('These assessment credentials do not match this pre-joining invitation.', 403, 'PRE_JOINING_FORBIDDEN');
+    }
+  } else {
+    const recOr = [];
+    if (assessmentCandidate.interviewId) recOr.push({ _id: assessmentCandidate.interviewId });
+    if (assessmentCandidate.email) recOr.push({ email: new RegExp(`^${escapeRegex(assessmentCandidate.email)}$`, 'i') });
+    if (assessmentCandidate.candidateCode) recOr.push({ candidateCode: assessmentCandidate.candidateCode });
+    if (recOr.length) {
+      recruitmentCandidate = await RecruitmentManagement.findOne({ $or: recOr }).sort({ updatedAt: -1 }).lean();
+    }
+    if (!recruitmentCandidate) {
+      throw new AppError('No pre-joining invitation found for your assessment account yet.', 404, 'CANDIDATE_NOT_FOUND');
+    }
+  }
+
+  const token = jwt.sign(
+    {
+      sub: String(recruitmentCandidate._id),
+      assessmentId: String(assessmentCandidate._id),
+      purpose: 'pre-joining',
+    },
+    env.jwtSecret,
+    { expiresIn: '4h' },
+  );
+
+  res.json({
+    token,
+    candidate: buildPreJoiningCandidatePayload(recruitmentCandidate),
+  });
+});
+
+const getPublicPreJoiningCandidate = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  validators.objectId(id, 'candidateId');
+  verifyPreJoiningToken(req, id);
+  const candidate = await RecruitmentManagement.findById(id).lean();
+
+  if (!candidate) {
+    throw new AppError('Candidate record not found or link has expired', 404, 'CANDIDATE_NOT_FOUND');
+  }
+
+  res.json(buildPreJoiningCandidatePayload(candidate));
+});
+
+const sanitizeUploadedDoc = (doc) => {
+  if (!doc || typeof doc !== 'object') return null;
+  const fileUrl = String(doc.fileUrl || '').trim();
+  const fileName = String(doc.fileName || '').trim();
+  if (!fileUrl && !fileName) return null;
+  return {
+    fileName,
+    fileUrl,
+    mimeType: String(doc.mimeType || '').trim(),
+    fileSize: Number.isFinite(Number(doc.fileSize)) ? Number(doc.fileSize) : 0,
+    uploadedAt: doc.uploadedAt ? new Date(doc.uploadedAt) : new Date(),
+  };
+};
+
+const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const authPayload = verifyPreJoiningToken(req, id || null);
+  const resolvedCandidateId = id || authPayload.sub;
+  const {
+    firstName,
+    lastName,
+    candidateName,
+    email,
+    phoneNumber,
+    candidateDOB,
+    currentAddress,
+    sameAsCurrent,
+    permanentAddress,
+    citizenship,
+    religion,
+    bloodGroup,
+    hasMedicalCondition,
+    requiresEmergencyTreatment,
+    emergencyContactName,
+    emergencyContactRelation,
+    emergencyContactPhone,
+    positionApplyingFor,
+    preferredJoiningDate,
+    branch,
+    isFirstJob,
+    preferredShift,
+    workUnderPressure,
+    experienceInUsCanada,
+    whyInterested,
+    fresherTermsChecked,
+    experiencedTermsChecked,
+    noPreviousDoc,
+    previousCompanyDoc,
+    typeOfExit,
+    lastWorkingDate,
+    reasonForExit,
+    aadhaarFrontDoc,
+    aadhaarBackDoc,
+    panDoc,
+    termsAccepted,
+    policiesAccepted,
+    acceptedPoliciesCount,
+    acceptedPolicyIds,
+  } = req.body;
+
+  let candidate = null;
+  if (resolvedCandidateId) {
+    validators.objectId(resolvedCandidateId, 'candidateId');
+    candidate = await RecruitmentManagement.findById(resolvedCandidateId);
+    if (!candidate) {
+      throw new AppError('Candidate record not found', 404, 'CANDIDATE_NOT_FOUND');
+    }
+  } else {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new AppError('A valid email address is required to submit the pre-joining form', 400, 'EMAIL_REQUIRED');
+    }
+    const fallbackName = [firstName, lastName].filter(Boolean).join(' ').trim() || String(candidateName || '').trim();
+    if (!fallbackName) {
+      throw new AppError('Candidate full name is required', 400, 'NAME_REQUIRED');
+    }
+
+    candidate = await RecruitmentManagement.findOne({ email: cleanEmail });
+    if (!candidate) {
+      candidate = new RecruitmentManagement({
+        candidateName: fallbackName,
+        email: cleanEmail,
+        phoneNumber: String(phoneNumber || '').trim(),
+        status: 'Selected',
+        stage: 'Interview Candidate Updates',
+      });
+    }
+  }
+
+  const resolvedName =
+    [firstName, lastName].filter(Boolean).join(' ').trim() ||
+    String(candidateName || '').trim() ||
+    candidate.candidateName;
+  const resolvedEmail = String(email || candidate.email || '').trim().toLowerCase();
+  const resolvedPhone = String(phoneNumber || candidate.phoneNumber || '').trim();
+  const resolvedBranch = String(branch || candidate.branch || 'Ahmedabad').trim();
+  const resolvedPosition = String(
+    positionApplyingFor || candidate.candidatePost || candidate.positionAppliedFor || 'Associate'
+  ).trim();
+  const resolvedPolicyIds = Array.isArray(acceptedPolicyIds)
+    ? acceptedPolicyIds.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 12)
+    : [];
+  const resolvedPolicyCount =
+    resolvedPolicyIds.length > 0
+      ? resolvedPolicyIds.length
+      : Number(acceptedPoliciesCount || (policiesAccepted ? 12 : 0));
+
+  candidate.preJoiningData = {
+    firstName: String(firstName || '').trim(),
+    lastName: String(lastName || '').trim(),
+    candidateName: resolvedName,
+    email: resolvedEmail,
+    phoneNumber: resolvedPhone,
+    candidateDOB: String(candidateDOB || '').trim(),
+    currentAddress: String(currentAddress || candidate.address || '').trim(),
+    sameAsCurrent: Boolean(sameAsCurrent),
+    permanentAddress: String(permanentAddress || currentAddress || candidate.address || '').trim(),
+    citizenship: String(citizenship || 'India').trim(),
+    religion: String(religion || '').trim(),
+    bloodGroup: String(bloodGroup || '').trim(),
+    hasMedicalCondition: hasMedicalCondition === 'Yes' ? 'Yes' : 'No',
+    requiresEmergencyTreatment: requiresEmergencyTreatment === 'Yes' ? 'Yes' : 'No',
+    emergencyContactName: String(emergencyContactName || '').trim(),
+    emergencyContactRelation: String(emergencyContactRelation || '').trim(),
+    emergencyContactPhone: String(emergencyContactPhone || '').trim(),
+    positionApplyingFor: resolvedPosition,
+    preferredJoiningDate: String(preferredJoiningDate || '').trim(),
+    branch: resolvedBranch,
+    isFirstJob: isFirstJob === 'Yes' ? 'Yes' : 'No',
+    preferredShift: String(preferredShift || 'Day Shift').trim(),
+    workUnderPressure: workUnderPressure === 'No' ? 'No' : 'Yes',
+    experienceInUsCanada: experienceInUsCanada === 'Yes' ? 'Yes' : 'No',
+    whyInterested: String(whyInterested || '').trim(),
+    fresherTermsChecked: fresherTermsChecked && typeof fresherTermsChecked === 'object' ? fresherTermsChecked : {},
+    experiencedTermsChecked: experiencedTermsChecked && typeof experiencedTermsChecked === 'object' ? experiencedTermsChecked : {},
+    noPreviousDoc: Boolean(noPreviousDoc),
+    previousCompanyDoc: noPreviousDoc ? null : sanitizeUploadedDoc(previousCompanyDoc),
+    typeOfExit: String(typeOfExit || '').trim(),
+    lastWorkingDate: String(lastWorkingDate || '').trim(),
+    reasonForExit: String(reasonForExit || '').trim(),
+    aadhaarFrontDoc: sanitizeUploadedDoc(aadhaarFrontDoc),
+    aadhaarBackDoc: sanitizeUploadedDoc(aadhaarBackDoc),
+    panDoc: sanitizeUploadedDoc(panDoc),
+    termsAccepted: Boolean(termsAccepted),
+    policiesAccepted: Boolean(policiesAccepted) || resolvedPolicyCount >= 12,
+    acceptedPoliciesCount: resolvedPolicyCount,
+    acceptedPolicyIds: resolvedPolicyIds,
+    submittedAt: new Date(),
+  };
+
+  candidate.preJoiningStatus = 'completed';
+  candidate.preJoiningCompletedAt = new Date();
+
+  // Synchronize core fields on candidate record
+  if (resolvedName) candidate.candidateName = resolvedName;
+  if (resolvedEmail) candidate.email = resolvedEmail;
+  if (currentAddress) candidate.address = String(currentAddress).trim();
+  if (resolvedPhone) candidate.phoneNumber = resolvedPhone;
+  if (candidateDOB) {
+    const parsedDob = new Date(candidateDOB);
+    if (!Number.isNaN(parsedDob.getTime())) candidate.candidateDOB = parsedDob;
+  }
+  if (resolvedBranch) candidate.branch = resolvedBranch;
+  if (resolvedPosition) {
+    candidate.candidatePost = resolvedPosition;
+    candidate.positionAppliedFor = resolvedPosition;
+  }
+  if (preferredJoiningDate) {
+    const parsedJoin = new Date(preferredJoiningDate);
+    if (!Number.isNaN(parsedJoin.getTime())) candidate.joiningDateProvided = parsedJoin;
+  }
+  if (isFirstJob) {
+    candidate.candidateType = isFirstJob === 'Yes' ? 'Fresher' : 'Experienced';
+  }
+
+  await candidate.save();
+
+  // Notify HR of completed pre-joining dossier
+  dispatchToActiveRoles(['admin', 'super admin', 'hr', 'recruiter'], {
+    title: 'Candidate Pre-Joining Form Submitted',
+    body: `${candidate.candidateName} has completed their pre-joining onboarding dossier.`,
+    type: 'recruitment',
+    link: `/manage-interviews?section=agreements&tab=pre-joining`,
+  }).catch(() => {});
+
+  res.json({
+    message: 'Pre-joining dossier submitted successfully',
+    candidate: {
+      _id: candidate._id,
+      candidateName: candidate.candidateName,
+      email: candidate.email,
+      branch: candidate.branch,
+      positionApplyingFor: candidate.candidatePost || candidate.positionAppliedFor,
+      preJoiningStatus: candidate.preJoiningStatus,
+      preJoiningCompletedAt: candidate.preJoiningCompletedAt,
+      acceptedPoliciesCount: candidate.preJoiningData?.acceptedPoliciesCount || 12,
+    },
+  });
+});
+
+const sendPreJoiningEmailHandler = asyncHandler(async (req, res) => {
+  const { candidateId } = req.params;
+  validators.objectId(candidateId, 'candidateId');
+  const candidate = await RecruitmentManagement.findById(candidateId);
+
+  if (!candidate) {
+    throw new AppError('Candidate not found', 404, 'CANDIDATE_NOT_FOUND');
+  }
+
+  const cleanEmail = String(candidate.email || '').trim();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new AppError('Candidate email address is missing or invalid.', 400, 'EMAIL_REQUIRED');
+  }
+
+  const appBase = process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`;
+  const formUrl = `${appBase}/pre-joining/${candidate._id}`;
+
+  const mailResult = await sendPreJoiningDispatchEmail({
+    candidate,
+    formUrl,
+  });
+
+  if (mailResult.ok) {
+    candidate.preJoiningStatus = candidate.preJoiningStatus === 'completed' ? 'completed' : 'mail_sent';
+    candidate.preJoiningSentAt = new Date();
+    await candidate.save();
+
+    await writeAuditLog(req, 'candidate.pre_joining_email_sent', 'RecruitmentManagement', candidate._id, {
+      recipientEmail: candidate.email,
+      messageId: mailResult.messageId,
+    });
+
+    res.json({
+      message: `Pre-joining email sent successfully via SMTP to ${candidate.email}`,
+      candidateId: candidate._id,
+      preJoiningStatus: candidate.preJoiningStatus,
+      preJoiningSentAt: candidate.preJoiningSentAt,
+      emailSent: true,
+    });
+  } else {
+    throw new AppError(`SMTP delivery failed: ${mailResult.error || 'Unknown error'}`, 502, 'SMTP_DELIVERY_FAILED');
+  }
+});
+
 module.exports = {
   getAllAgreements,
   getAgreementById,
@@ -653,4 +1042,9 @@ module.exports = {
   deleteAgreement,
   uploadAgreementDoc,
   getAgreementStats,
+  loginPublicPreJoining,
+  requirePreJoiningAuth,
+  getPublicPreJoiningCandidate,
+  submitPublicPreJoiningForm,
+  sendPreJoiningEmailHandler,
 };

@@ -3,16 +3,19 @@ import {
   ChevronDown,
   ChevronUp,
   CreditCard,
-  Download,
+  FileSpreadsheet,
+  Mail,
   Play,
   Printer,
+  Trash2,
   Wallet,
   WalletCards,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
-import { downloadCsv } from '../lib/export';
+import { downloadExcel } from '../lib/export';
 import { feedback } from '../lib/feedback';
 import SalarySlipModal from '../components/SalarySlipModal';
+import { MONTH_NAMES } from '../utils/payrollUtils';
 import {
   Avatar,
   EmptyState,
@@ -30,17 +33,21 @@ import {
   ToolbarButton,
 } from '../components/ui/EnterpriseUI';
 
-const currentMonth = () => new Date().toISOString().slice(0, 7);
+const currentYearStr = () => String(new Date().getFullYear());
 
 const ManagePayrolls = () => {
   const [records, setRecords] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [dashboard, setDashboard] = useState(null);
-  const [month, setMonth] = useState(currentMonth());
+  const [empFilter, setEmpFilter] = useState('');
+  const [monthFilter, setMonthFilter] = useState('');
+  const [yearFilter, setYearFilter] = useState(currentYearStr());
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [slipRecord, setSlipRecord] = useState(null);
+  const [emailingId, setEmailingId] = useState(null);
   const [edit, setEdit] = useState({
     paymentStatus: 'unpaid',
     paymentMethod: 'bank_transfer',
@@ -55,14 +62,16 @@ const ManagePayrolls = () => {
     setError('');
     try {
       const params = new URLSearchParams();
-      if (month) params.set('month', month);
       if (status) params.set('paymentStatus', status);
-      const [recordResponse, dashboardResponse] = await Promise.all([
+      if (empFilter) params.set('userId', empFilter);
+      const [recordResponse, dashboardResponse, usersResponse] = await Promise.all([
         api.get(`/api/payroll?${params}`),
         api.get('/api/dashboard/payroll'),
+        api.get('/api/users').catch(() => ({ data: [] })),
       ]);
       setRecords(asArray(recordResponse.data));
       setDashboard(dashboardResponse.data);
+      setEmployees(asArray(usersResponse.data).filter((u) => u.isActive !== false && !u.deletedAt));
     } catch (requestError) {
       setError(getApiError(requestError, 'Unable to load payroll records'));
     } finally {
@@ -72,32 +81,40 @@ const ManagePayrolls = () => {
 
   useEffect(() => {
     load();
-  }, [month, status]);
+  }, [status, empFilter]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return records.filter(
-      (record) =>
-        !query ||
-        [record.user?.name, record.user?.employeeId, record.user?.department].some((value) =>
-          String(value || '').toLowerCase().includes(query)
-        )
-    );
-  }, [records, search]);
+    return records.filter((record) => {
+      const [recYear, recMonthStr] = String(record.month || '').split('-');
+      if (yearFilter.trim() && recYear !== yearFilter.trim()) return false;
+      if (monthFilter !== '' && String(Number(recMonthStr) - 1) !== monthFilter) return false;
+      if (!query) return true;
+      return [record.user?.name, record.empNameOverride, record.user?.employeeId, record.user?.department].some((value) =>
+        String(value || '').toLowerCase().includes(query)
+      );
+    });
+  }, [records, search, yearFilter, monthFilter]);
+
+  const activeRunMonth = useMemo(() => {
+    const y = yearFilter.trim() || currentYearStr();
+    const mIdx = monthFilter !== '' ? Number(monthFilter) : new Date().getMonth();
+    return `${y}-${String(mIdx + 1).padStart(2, '0')}`;
+  }, [yearFilter, monthFilter]);
 
   const generate = async () => {
     const accepted = await feedback.confirm(
-      `Generate payroll calculations for ${month}? This will process payroll statements for all eligible employees.`,
+      `Generate payroll calculations for ${activeRunMonth} across active employees?`,
       {
-        title: 'Generate Payroll',
+        title: 'Run Payroll',
         confirmLabel: 'Generate',
         tone: 'warning',
       }
     );
     if (!accepted) return;
     try {
-      await api.post('/api/payroll/generate', { month });
-      feedback.success(`Payroll generated for ${month}`);
+      const { data } = await api.post('/api/payroll/generate', { month: activeRunMonth });
+      feedback.success(data.message || `Payroll generated for ${activeRunMonth}`);
       load();
     } catch (requestError) {
       feedback.error(getApiError(requestError, 'Unable to generate payroll'));
@@ -114,6 +131,13 @@ const ManagePayrolls = () => {
   };
 
   const save = async () => {
+    const accepted = await feedback.confirm('Do you want to update this payroll status?', {
+      title: 'Confirm Action',
+      confirmLabel: 'Yes',
+      cancelLabel: 'No',
+      tone: 'warning',
+    });
+    if (!accepted) return;
     setSubmitting(true);
     try {
       await api.put(`/api/payroll/${selected._id}`, edit);
@@ -127,6 +151,76 @@ const ManagePayrolls = () => {
     }
   };
 
+  const handleResendEmail = async (record) => {
+    const accepted = await feedback.confirm(
+      `Do you want to send the salary slip email to ${record.user?.email || record.user?.name}?`,
+      { title: 'Confirm Action', confirmLabel: 'Yes', cancelLabel: 'No', tone: 'warning' }
+    );
+    if (!accepted) return;
+    setEmailingId(record._id);
+    try {
+      await api.post(`/api/payroll/${record._id}/email`);
+      feedback.success(`Salary slip emailed to ${record.user?.email || record.user?.name}`);
+      load();
+    } catch (requestError) {
+      feedback.error(getApiError(requestError, 'Unable to send salary slip email'));
+    } finally {
+      setEmailingId(null);
+    }
+  };
+
+  const handleDelete = async (record) => {
+    const confirmed = await feedback.confirm(
+      `Delete saved salary slip for ${record.empNameOverride || record.user?.name} (${record.month})?`,
+      { title: 'Delete Salary Slip', confirmLabel: 'Delete', tone: 'danger' }
+    );
+    if (!confirmed) return;
+    try {
+      await api.delete(`/api/payroll/${record._id}`);
+      feedback.success('Salary slip removed');
+      load();
+    } catch (requestError) {
+      feedback.error(getApiError(requestError, 'Unable to delete salary slip'));
+    }
+  };
+
+  const handleExportExcel = () => {
+    if (!filtered.length) {
+      feedback.warning('No salary slips match the current filters.');
+      return;
+    }
+    const rows = filtered.map((r) => {
+      const allowancesTotal = Object.values(r.allowances || {}).reduce((s, v) => s + Number(v || 0), 0);
+      const deductionsTotal = Object.values(r.deductions || {}).reduce((s, v) => s + Number(v || 0), 0);
+      return {
+        'Employee Name': r.empNameOverride || r.user?.name || '',
+        Email: r.user?.email || '',
+        Designation: r.empDesignationOverride || r.user?.designation || '',
+        PAN: r.empPan || r.user?.pan || '',
+        Period: r.month,
+        'Basic Salary': r.baseSalary || 0,
+        DA: r.allowances?.da || 0,
+        HRA: r.allowances?.housing || 0,
+        Conveyance: r.allowances?.conveyance || r.allowances?.transport || 0,
+        Medical: r.allowances?.medical || 0,
+        Special: r.allowances?.special || r.allowances?.other || 0,
+        Gross: (r.baseSalary || 0) + allowancesTotal,
+        PF: r.deductions?.pf || 0,
+        PT: r.deductions?.pt || 0,
+        TDS: r.deductions?.tax || 0,
+        Advance: r.deductions?.advance || 0,
+        'Total Deductions': deductionsTotal,
+        'Net Pay': r.netSalary || 0,
+        'Net Pay Words': r.netPayInWords || '',
+        'Salary Days': r.attendance?.salaryDays ?? 30,
+        'LOP Days': r.attendance?.lopDays ?? 0,
+        'Email Status': r.emailed ? 'Emailed' : 'Not Emailed',
+        'Generated Date': r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN') : '',
+      };
+    });
+    downloadExcel(`payroll-slips-${yearFilter || 'all'}.xml`, rows);
+  };
+
   if (loading) return <LoadingState label="Loading payroll records…" />;
   if (error) return <ErrorState message={error} retry={load} />;
 
@@ -134,76 +228,91 @@ const ManagePayrolls = () => {
 
   return (
     <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-4.5 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-10">
-      {/* 1. Page Header */}
       <PageHeader
-        title="Payroll Management"
-        breadcrumbs={['Finance & Payroll', 'Payroll Records']}
+        title="Payroll & Slip Archive"
+        breadcrumbs={['Finance & Payroll', 'Payroll & Slip Archive']}
         actions={
           <>
-            <ToolbarButton
-              icon={Download}
-              onClick={() => downloadCsv(`payroll-${month}.csv`, filtered)}
-            >
-              Export CSV
+            <ToolbarButton icon={FileSpreadsheet} onClick={handleExportExcel}>
+              Export Excel
             </ToolbarButton>
             <ToolbarButton primary icon={Play} onClick={generate}>
-              Run Payroll
+              Run Payroll ({activeRunMonth})
             </ToolbarButton>
           </>
         }
       />
 
-      {/* 2. Top 4 Metric KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
         <MetricCard
           label="Gross Disbursement"
-          value={formatCurrency(overview.gross || 482750)}
-          helper={`Period: ${month}`}
+          value={formatCurrency(overview.gross || 0)}
+          helper={`Active Filter: ${yearFilter || 'All Years'}`}
           icon={WalletCards}
           tone="blue"
         />
         <MetricCard
           label="Net Payable"
-          value={formatCurrency(overview.net || 428000)}
-          helper={`${formatNumber(overview.count || 238)} active employees`}
+          value={formatCurrency(overview.net || 0)}
+          helper={`${formatNumber(overview.count || filtered.length)} statements`}
           icon={CreditCard}
           tone="green"
         />
         <MetricCard
           label="Statutory Deductions"
-          value={formatCurrency(overview.deductions || 54750)}
+          value={formatCurrency(overview.deductions || 0)}
           helper="Taxes, PF, and deductions"
           icon={Wallet}
           tone="amber"
         />
         <MetricCard
           label="Average Net Salary"
-          value={formatCurrency(overview.average || 45000)}
+          value={formatCurrency(overview.average || 0)}
           helper="Per employee average"
           icon={WalletCards}
           tone="purple"
         />
       </div>
 
-      {/* 3. TableShell with Filter Controls */}
       <TableShell
-        title="Payroll Registry"
-        summary={`${filtered.length} matching payroll records`}
+        title="Generated Salary Slip Archive"
+        summary={`${filtered.length} matching salary slips`}
         toolbar={
           <>
             <SearchInput
               value={search}
               onChange={setSearch}
-              placeholder="Search by employee name, ID, or department..."
-            />
-            <input
-              className="bg-white border border-slate-200/80 rounded-xl px-3 py-1.5 text-xs text-slate-700 focus:outline-none"
-              type="month"
-              value={month}
-              onChange={(event) => setMonth(event.target.value)}
+              placeholder="Search name, ID, or department…"
             />
             <select
-              className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer"
+              className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
+              value={empFilter}
+              onChange={(e) => setEmpFilter(e.target.value)}
+            >
+              <option value="">All Employees</option>
+              {employees.map((emp) => (
+                <option key={emp._id} value={emp._id}>{emp.name}</option>
+              ))}
+            </select>
+            <select
+              className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+            >
+              <option value="">All Months</option>
+              {MONTH_NAMES.map((m, i) => (
+                <option key={m} value={String(i)}>{m}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Year"
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+              className="w-20 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono"
+            />
+            <select
+              className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
             >
@@ -214,23 +323,21 @@ const ManagePayrolls = () => {
             </select>
           </>
         }
-        footer={<span>Showing {filtered.length} records</span>}
+        footer={<span>Showing {filtered.length} entries</span>}
       >
         {filtered.length ? (
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left border-collapse min-w-[920px]">
             <thead>
               <tr className="border-b border-slate-100 bg-white text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                 <th className="py-2.5 pl-4 sm:pl-5 pr-2.5">EMPLOYEE</th>
-                <th className="py-2.5 px-2.5">DEPARTMENT</th>
-                <th className="py-2.5 px-2.5">BASIC SALARY</th>
-                <th className="py-2.5 px-2.5">ALLOWANCES</th>
+                <th className="py-2.5 px-2.5">PERIOD</th>
+                <th className="py-2.5 px-2.5">GROSS</th>
                 <th className="py-2.5 px-2.5">DEDUCTIONS</th>
                 <th className="py-2.5 px-2.5">NET PAY</th>
-                <th className="py-2.5 px-2.5">STATUS</th>
-                <th className="py-2.5 px-2.5">PAYMENT DATE</th>
-                <th className="py-2.5 px-2.5">REFERENCE</th>
-                <th className="py-2.5 px-2.5 text-center">DETAILS</th>
-                <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">ACTION</th>
+                <th className="py-2.5 px-2.5">EMAIL</th>
+                <th className="py-2.5 px-2.5">PAYMENT</th>
+                <th className="py-2.5 px-2.5">GENERATED</th>
+                <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">ACTIONS</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
@@ -251,27 +358,23 @@ const ManagePayrolls = () => {
                         <div className="flex items-center gap-3">
                           <Avatar user={record.user} size="sm" />
                           <div>
-                            <strong className="block text-slate-900 font-bold leading-tight">
-                              {record.user?.name}
+                            <strong className="block text-slate-900 dark:text-white font-bold leading-tight">
+                              {record.empNameOverride || record.user?.name}
                             </strong>
                             <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
-                              {record.user?.employeeId}
+                              {record.user?.employeeId} · {record.user?.department || 'General'}
                             </span>
                           </div>
                         </div>
                       </td>
-                      <td className="py-2.5 px-2.5 font-medium text-slate-700">
-                        {record.user?.department || 'General'}
-                      </td>
-                      <td className="py-2.5 px-2.5 text-slate-600">{formatCurrency(record.baseSalary)}</td>
-                      <td className="py-2.5 px-2.5 text-emerald-600 font-medium">
-                        +{formatCurrency(allowances)}
-                      </td>
-                      <td className="py-2.5 px-2.5 text-rose-500 font-medium">
-                        -{formatCurrency(deductions)}
-                      </td>
-                      <td className="py-2.5 px-2.5 font-bold text-slate-900">
-                        {formatCurrency(record.netSalary)}
+                      <td className="py-2.5 px-2.5 font-semibold text-slate-700 dark:text-slate-200">{record.month}</td>
+                      <td className="py-2.5 px-2.5 font-mono text-slate-700">{formatCurrency((record.baseSalary || 0) + allowances)}</td>
+                      <td className="py-2.5 px-2.5 font-mono text-rose-600 font-medium">-{formatCurrency(deductions)}</td>
+                      <td className="py-2.5 px-2.5 font-mono font-bold text-emerald-700">{formatCurrency(record.netSalary)}</td>
+                      <td className="py-2.5 px-2.5">
+                        <StatusBadge tone={record.emailed ? 'success' : 'neutral'}>
+                          {record.emailed ? 'Emailed' : 'Not Emailed'}
+                        </StatusBadge>
                       </td>
                       <td className="py-2.5 px-2.5">
                         <StatusBadge
@@ -283,134 +386,87 @@ const ManagePayrolls = () => {
                               : 'danger'
                           }
                         >
-                          {record.paymentStatus === 'unpaid'
-                            ? 'Pending'
-                            : record.paymentStatus === 'paid'
-                            ? 'Paid'
-                            : 'Processing'}
+                          {record.paymentStatus === 'unpaid' ? 'Pending' : record.paymentStatus === 'paid' ? 'Paid' : 'Processing'}
                         </StatusBadge>
                       </td>
                       <td className="py-2.5 px-2.5 text-slate-500 whitespace-nowrap">
-                        {formatDate(record.paymentDate)}
-                      </td>
-                      <td className="py-2.5 px-2.5 text-slate-600">{record.referenceNumber || '—'}</td>
-                      <td className="py-2.5 px-2.5 text-center">
-                        <button
-                          type="button"
-                          onClick={() => setExpandedId(isExpanded ? null : record._id)}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                        >
-                          <span>{isExpanded ? 'Hide' : 'View'}</span>
-                          {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                        </button>
+                        {formatDate(record.createdAt || record.paymentDate)}
                       </td>
                       <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => setSlipRecord(record)}
-                            title="Generate Salary Slip"
+                            title="View / Print Slip"
                             className="p-1.5 rounded-lg border border-slate-200 text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                           >
                             <Printer size={13} />
                           </button>
                           <button
                             type="button"
-                            onClick={() => openEdit(record)}
-                            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
+                            disabled={emailingId === record._id}
+                            onClick={() => handleResendEmail(record)}
+                            title="Email Slip"
+                            className="p-1.5 rounded-lg border border-slate-200 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer disabled:opacity-40"
                           >
-                            Update
+                            <Mail size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(record)}
+                            className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            Status
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedId(isExpanded ? null : record._id)}
+                            title="Toggle Breakdown"
+                            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+                          >
+                            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(record)}
+                            title="Delete Slip"
+                            className="p-1.5 rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 size={13} />
                           </button>
                         </div>
                       </td>
                     </tr>
                     {isExpanded && (
                       <tr className="bg-slate-50/60">
-                        <td colSpan={11} className="py-4 px-6">
-                          <div className="bg-white p-4.5 rounded-xl border border-slate-200/80 shadow-2xs space-y-4">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                              <div>
-                                <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block mb-2">
-                                  Earnings Breakdown
-                                </span>
-                                <div className="space-y-1.5 text-xs text-slate-600">
-                                  <div className="flex justify-between">
-                                    <span>Basic Salary:</span>
-                                    <strong>{formatCurrency(record.baseSalary)}</strong>
+                        <td colSpan={9} className="py-4 px-6">
+                          <div className="bg-white p-4 rounded-xl border border-slate-200/80 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-slate-600">
+                            <div className="space-y-1.5">
+                              <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block mb-2">
+                                Earnings Breakdown
+                              </span>
+                              <div className="flex justify-between"><span>Basic Salary:</span><strong>{formatCurrency(record.baseSalary)}</strong></div>
+                              {Object.entries(record.allowances || {}).map(([key, val]) => (
+                                Number(val || 0) > 0 && (
+                                  <div key={key} className="flex justify-between">
+                                    <span className="capitalize">{key}:</span>
+                                    <strong className="text-emerald-600">+{formatCurrency(val)}</strong>
                                   </div>
-                                  {Object.entries(record.allowances || {}).map(([key, val]) => (
-                                    <div key={key} className="flex justify-between">
-                                      <span className="capitalize">{key}:</span>
-                                      <strong className="text-emerald-600">
-                                        +{formatCurrency(val)}
-                                      </strong>
-                                    </div>
-                                  ))}
-                                  <div className="pt-2 border-t border-slate-100 flex justify-between font-bold text-slate-900">
-                                    <span>Total Gross:</span>
-                                    <span className="text-emerald-700">
-                                      {formatCurrency(record.baseSalary + allowances)}
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                              <div>
-                                <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider block mb-2">
-                                  Deductions Breakdown
-                                </span>
-                                <div className="space-y-1.5 text-xs text-slate-600">
-                                  {Object.entries(record.deductions || {}).map(([key, val]) => (
-                                    <div key={key} className="flex justify-between">
-                                      <span className="capitalize">{key === 'pf' ? 'Provident Fund (PF)' : key}:</span>
-                                      <strong className="text-rose-600">
-                                        −{formatCurrency(val)}
-                                      </strong>
-                                    </div>
-                                  ))}
-                                  <div className="pt-2 border-t border-slate-100 flex justify-between font-bold text-slate-900">
-                                    <span>Total Deductions:</span>
-                                    <span className="text-rose-700">−{formatCurrency(deductions)}</span>
-                                  </div>
-                                </div>
-                              </div>
+                                )
+                              ))}
                             </div>
-
-                            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-                              <div className="flex items-center gap-4">
-                                <span>
-                                  Payment Method:{' '}
-                                  <strong className="text-slate-800 capitalize">
-                                    {record.paymentMethod?.replace('_', ' ') || 'Bank Transfer'}
-                                  </strong>
-                                </span>
-                                <span>
-                                  Payment Date:{' '}
-                                  <strong className="text-slate-800">{formatDate(record.paymentDate)}</strong>
-                                </span>
-                                <span>
-                                  Reference:{' '}
-                                  <strong className="text-slate-800 font-mono">
-                                    {record.referenceNumber || '—'}
-                                  </strong>
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setSlipRecord(record)}
-                                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                                >
-                                  <Printer size={13} className="text-blue-600" />
-                                  <span>Generate Salary Slip</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openEdit(record)}
-                                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                                >
-                                  <span>Update Disbursement</span>
-                                </button>
-                              </div>
+                            <div className="space-y-1.5">
+                              <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider block mb-2">
+                                Deductions Breakdown
+                              </span>
+                              {Object.entries(record.deductions || {}).map(([key, val]) => (
+                                Number(val || 0) > 0 && (
+                                  <div key={key} className="flex justify-between">
+                                    <span className="capitalize">{key}:</span>
+                                    <strong className="text-rose-600">−{formatCurrency(val)}</strong>
+                                  </div>
+                                )
+                              ))}
                             </div>
                           </div>
                         </td>
@@ -423,17 +479,16 @@ const ManagePayrolls = () => {
           </table>
         ) : (
           <EmptyState
-            title="No payroll records"
-            message="Generate payroll for the selected month to create records."
+            title="No salary slips found matching your filters."
+            message="Adjust filters or run payroll for the selected period."
           />
         )}
       </TableShell>
 
-      {/* Update Payroll Modal */}
       <Modal
         open={Boolean(selected)}
         title="Update Payroll Disbursement"
-        subtitle={selected?.user?.name}
+        subtitle={selected?.empNameOverride || selected?.user?.name}
         onClose={() => setSelected(null)}
         footer={
           <>
@@ -446,13 +501,11 @@ const ManagePayrolls = () => {
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-              Payment Status
-            </label>
+            <label className="text-xs font-semibold text-slate-700 block mb-1.5">Payment Status</label>
             <select
               value={edit.paymentStatus}
               onChange={(e) => setEdit({ ...edit, paymentStatus: e.target.value })}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800"
             >
               <option value="unpaid">Unpaid</option>
               <option value="processing">Processing</option>
@@ -460,13 +513,11 @@ const ManagePayrolls = () => {
             </select>
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-              Payment Method
-            </label>
+            <label className="text-xs font-semibold text-slate-700 block mb-1.5">Payment Method</label>
             <select
               value={edit.paymentMethod}
               onChange={(e) => setEdit({ ...edit, paymentMethod: e.target.value })}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800"
             >
               <option value="bank_transfer">Bank Transfer (NEFT/RTGS)</option>
               <option value="cash">Direct Cash</option>
@@ -475,38 +526,48 @@ const ManagePayrolls = () => {
             </select>
           </div>
           <div className="sm:col-span-2">
-            <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-              Bank Reference / Transaction ID
-            </label>
+            <label className="text-xs font-semibold text-slate-700 block mb-1.5">Reference Number</label>
             <input
               value={edit.referenceNumber}
               onChange={(e) => setEdit({ ...edit, referenceNumber: e.target.value })}
-              placeholder="Enter bank reference or transaction ID"
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500 transition-colors"
+              placeholder="Transaction or cheque reference"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800"
             />
           </div>
         </div>
       </Modal>
 
-      {/* Salary Slip Modal */}
       {slipRecord && (
         <SalarySlipModal
           open={Boolean(slipRecord)}
           onClose={() => setSlipRecord(null)}
           employee={slipRecord.user || { name: 'Employee' }}
+          employees={employees}
+          onSaved={load}
           structure={{
+            payrollId: slipRecord._id,
+            month: slipRecord.month,
+            empPan: slipRecord.empPan || slipRecord.user?.pan,
+            empNameOverride: slipRecord.empNameOverride,
+            empDesignationOverride: slipRecord.empDesignationOverride,
+            attendance: slipRecord.attendance,
             baseSalary: slipRecord.baseSalary || 0,
+            da: slipRecord.allowances?.da || 0,
             hra: slipRecord.allowances?.housing || 0,
+            conveyance: slipRecord.allowances?.conveyance || 0,
             transportAllowance: slipRecord.allowances?.transport || 0,
-            securityAllowance: 0,
-            otherAllowances: (slipRecord.allowances?.bonus || 0) + (slipRecord.allowances?.other || 0),
+            medical: slipRecord.allowances?.medical || 0,
+            securityAllowance: slipRecord.allowances?.security || 0,
+            special: slipRecord.allowances?.special || 0,
+            otherAllowances: slipRecord.allowances?.other || 0,
+            bonus: slipRecord.allowances?.bonus || 0,
             pfDeduction: slipRecord.deductions?.pf || 0,
+            ptDeduction: slipRecord.deductions?.pt || 0,
             taxDeduction: slipRecord.deductions?.tax || 0,
             securityDeposit: slipRecord.deductions?.securityDeposit || 0,
-            otherDeductions:
-              (slipRecord.deductions?.insurance || 0) +
-              (slipRecord.deductions?.unpaidLeave || 0) +
-              (slipRecord.deductions?.other || 0),
+            unpaidLeave: slipRecord.deductions?.unpaidLeave || 0,
+            advance: slipRecord.deductions?.advance || 0,
+            otherDeductions: (slipRecord.deductions?.insurance || 0) + (slipRecord.deductions?.other || 0),
           }}
         />
       )}

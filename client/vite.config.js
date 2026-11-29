@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function isPortActive(port, host = '127.0.0.1', timeout = 400) {
+function probeHostPort(port, host, timeout = 400) {
   return new Promise((resolve) => {
     const socket = new net.Socket();
     socket.setTimeout(timeout);
@@ -27,6 +27,14 @@ function isPortActive(port, host = '127.0.0.1', timeout = 400) {
     });
     socket.connect(port, host);
   });
+}
+
+async function isPortActive(port, timeout = 400) {
+  const [v4, v6] = await Promise.all([
+    probeHostPort(port, '127.0.0.1', timeout),
+    probeHostPort(port, '::1', timeout),
+  ]);
+  return v4 || v6;
 }
 
 function autoStartAssessmentPlugin() {
@@ -50,6 +58,9 @@ function autoStartAssessmentPlugin() {
     name: 'auto-start-assessment-portal',
     apply: 'serve',
     async configureServer(server) {
+      if (process.env.DISABLE_AUTO_ASSESSMENT === '1') {
+        return;
+      }
       const assessmentDir = path.resolve(__dirname, '../assessment-client');
       const inUse = await isPortActive(5174);
       if (inUse) {
@@ -82,8 +93,50 @@ function autoStartAssessmentPlugin() {
   };
 }
 
+function devRequestLoggerPlugin() {
+  return {
+    name: 'dev-request-logger',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const start = process.hrtime.bigint();
+        res.on('finish', () => {
+          const url = req.originalUrl || req.url || '/';
+          const status = res.statusCode;
+          // Backend already logs /api and /uploads; only log frontend page routes or 4xx/5xx frontend asset errors
+          const isApiOrUpload = url.startsWith('/api') || url.startsWith('/uploads');
+          if (isApiOrUpload) return;
+
+          const isPageNav =
+            req.method === 'GET' &&
+            !url.includes('.') &&
+            !url.startsWith('/@') &&
+            !url.startsWith('/node_modules') &&
+            !url.startsWith('/src');
+          if (!isPageNav && status < 400) return;
+
+          const ms = (Number(process.hrtime.bigint() - start) / 1e6).toFixed(2);
+          const time = new Date().toLocaleTimeString('en-GB', { hour12: false });
+          const statusColor =
+            status >= 500 ? '\x1b[31m' : status >= 400 ? '\x1b[33m' : status >= 300 ? '\x1b[36m' : '\x1b[32m';
+          const tag = isPageNav ? '\x1b[35m[UI ROUTE]\x1b[0m' : '\x1b[31m[ASSET ERR]\x1b[0m';
+          server.config.logger.info(
+            `[${time}] ${tag} ${req.method} ${url} ${statusColor}${status}\x1b[0m (${ms} ms)`
+          );
+        });
+        next();
+      });
+    },
+    handleHotUpdate({ file, server }) {
+      const time = new Date().toLocaleTimeString('en-GB', { hour12: false });
+      const rel = path.relative(process.cwd(), file);
+      server.config.logger.info(`[${time}] \x1b[36m[HMR]\x1b[0m updated ${rel}`);
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [tailwindcss(), react(), autoStartAssessmentPlugin()],
+  plugins: [tailwindcss(), react(), autoStartAssessmentPlugin(), devRequestLoggerPlugin()],
   server: {
     host: true,
     port: 5173,
@@ -92,10 +145,20 @@ export default defineConfig(({ mode }) => ({
       '/api': {
         target: process.env.VITE_DEV_API_PROXY || 'http://localhost:5000',
         changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on('error', (err, req) => {
+            console.error(`[Frontend] Proxy error on ${req.method} ${req.url}: ${err.message}`);
+          });
+        },
       },
       '/uploads': {
         target: process.env.VITE_DEV_API_PROXY || 'http://localhost:5000',
         changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on('error', (err, req) => {
+            console.error(`[Frontend] Upload proxy error on ${req.method} ${req.url}: ${err.message}`);
+          });
+        },
       },
     } : undefined,
   },

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import useDebounce from '../hooks/useDebounce';
 import {
   ArrowUpRight,
   Calendar,
@@ -30,6 +31,7 @@ const ManageEmployee = () => {
   const [stats, setStats] = useState({});
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 250);
   const [department, setDepartment] = useState('All Departments');
   const [designation, setDesignation] = useState('All Designations');
   const [statusFilter, setStatusFilter] = useState('All Status');
@@ -117,10 +119,10 @@ const ManageEmployee = () => {
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
       const matchesSearch =
-        !search ||
-        emp.name.toLowerCase().includes(search.toLowerCase()) ||
-        emp.employeeId.toLowerCase().includes(search.toLowerCase()) ||
-        emp.email.toLowerCase().includes(search.toLowerCase());
+        !debouncedSearch ||
+        emp.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        emp.employeeId.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        emp.email.toLowerCase().includes(debouncedSearch.toLowerCase());
 
       const matchesDept =
         department === 'All Departments' || emp.department === department;
@@ -136,7 +138,7 @@ const ManageEmployee = () => {
 
       return matchesSearch && matchesDept && matchesDesig && matchesStatus;
     });
-  }, [employees, search, department, designation, statusFilter]);
+  }, [employees, debouncedSearch, department, designation, statusFilter]);
 
   const handleSelectAll = (e) => {
     if (e.target.checked) {

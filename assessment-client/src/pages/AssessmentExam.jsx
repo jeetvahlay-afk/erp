@@ -25,6 +25,7 @@ const AssessmentExam = () => {
 
   const tabSwitchesRef = useRef(0);
   const submittingRef = useRef(false);
+  const lastTabSwitchTimeRef = useRef(0);
 
   const requestFullscreen = async () => {
     try {
@@ -106,8 +107,9 @@ const AssessmentExam = () => {
           setAnswers(data.savedAnswers);
         }
 
-        if (data.status === 'Completed' && !isRetake) {
-          navigate(`/assessment/${candidateCode}/result`, { replace: true });
+        if (data.status === 'Completed') {
+          navigate(`/assessment/${candidateCode}/complete`, { replace: true });
+          return;
         }
       } catch (err) {
         console.error('Failed to load exam:', err);
@@ -170,32 +172,58 @@ const AssessmentExam = () => {
     };
   }, [loading, examData, submitting]);
 
-  // 4. Anti-cheat Tab Switch Tracking: If user tries to change tab/window, automatically submit immediately
+  // 4. Anti-cheat Tab Switch Tracking: 3 warnings before auto-submitting
   const recordTabSwitchBackend = useCallback(async () => {
     if (submittingRef.current || loading || !examData) return;
-    submittingRef.current = true;
-    setSubmitting(true);
+
+    // Prevent duplicate events within 1.5 seconds (e.g. blur immediately followed by visibilitychange)
+    const now = Date.now();
+    if (now - lastTabSwitchTimeRef.current < 1500) {
+      return;
+    }
+    lastTabSwitchTimeRef.current = now;
+
+    let updatedCount = (tabSwitchesRef.current || 0) + 1;
+    tabSwitchesRef.current = updatedCount;
+    setTabSwitches(updatedCount);
 
     try {
-      await axios.post(`/api/assessment/${candidateCode}/tab-switch`);
+      const res = await axios.post(`/api/assessment/${candidateCode}/tab-switch`);
+      if (res.data?.tabSwitchCount !== undefined) {
+        updatedCount = res.data.tabSwitchCount;
+        tabSwitchesRef.current = updatedCount;
+        setTabSwitches(updatedCount);
+      }
+      if (res.data?.data?.status === 'Completed' || updatedCount >= 3) {
+        submittingRef.current = true;
+        setSubmitting(true);
+        exitFullscreen();
+        navigate(`/assessment/${candidateCode}/complete`, {
+          replace: true,
+          state: { autoSubmittedReason: 'tab_switch_prohibited' },
+        });
+        return;
+      }
     } catch (err) {
       console.warn('Tab-switch signal logged:', err?.message);
     }
 
-    try {
-      await axios.post(`/api/assessment/${candidateCode}/submit`, { answers });
-      exitFullscreen();
-      navigate(`/assessment/${candidateCode}/result`, {
-        replace: true,
-        state: { autoSubmittedReason: 'tab_switch_prohibited' },
-      });
-    } catch (err) {
-      console.error('Error auto-submitting after tab switch:', err);
-      exitFullscreen();
-      navigate(`/assessment/${candidateCode}/result`, {
-        replace: true,
-        state: { autoSubmittedReason: 'tab_switch_prohibited' },
-      });
+    if (updatedCount >= 3) {
+      submittingRef.current = true;
+      setSubmitting(true);
+      try {
+        await axios.post(`/api/assessment/${candidateCode}/submit`, { answers });
+      } catch (err) {
+        console.error('Error auto-submitting after 3 tab switches:', err);
+      } finally {
+        exitFullscreen();
+        navigate(`/assessment/${candidateCode}/complete`, {
+          replace: true,
+          state: { autoSubmittedReason: 'tab_switch_prohibited' },
+        });
+      }
+    } else {
+      setShowTabWarning(true);
     }
   }, [candidateCode, navigate, loading, examData, answers]);
 
@@ -267,7 +295,6 @@ const AssessmentExam = () => {
     try {
       await axios.post(`/api/assessment/${candidateCode}/submit`, { answers });
       exitFullscreen();
-      // Step 5 complete -> proceed to Step 6: Final registration completed page
       navigate(`/assessment/${candidateCode}/complete`, { replace: true });
     } catch (err) {
       console.error('Error submitting exam:', err);
@@ -284,7 +311,6 @@ const AssessmentExam = () => {
     try {
       await axios.post(`/api/assessment/${candidateCode}/submit`, { answers });
       exitFullscreen();
-      // Step 5 complete -> proceed to Step 6: Final registration completed page
       navigate(`/assessment/${candidateCode}/complete`, {
         replace: true,
         state: { autoSubmittedReason: reason },
@@ -515,15 +541,7 @@ const AssessmentExam = () => {
               </div>
 
               {/* Bottom Actions Row */}
-              <div className="mt-8 pt-6 border-t border-gray-100 flex items-center justify-between">
-                <button
-                  onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
-                  disabled={currentIndex === 0}
-                  className="px-4 py-2.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition disabled:opacity-40 cursor-pointer"
-                >
-                  Previous
-                </button>
-
+              <div className="mt-8 pt-6 border-t border-gray-100 flex items-center justify-end">
                 <div className="flex items-center space-x-3">
                   {currentIndex === questions.length - 1 ? (
                     <button
@@ -577,53 +595,30 @@ const AssessmentExam = () => {
         </div>
       )}
 
-      {/* KEYBOARD ACTIVITY & TAB SWITCH WARNING MODAL */}
+      {/* KEYBOARD ACTIVITY WARNING MODAL */}
       {showKeyWarning && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-          <div className="max-w-md w-full bg-white rounded-2xl p-6 sm:p-7 shadow-2xl border border-rose-200 text-center">
-            <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center mx-auto mb-4 shadow-2xs">
-              <AlertTriangle className="w-7 h-7" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="max-w-md w-full bg-white rounded-2xl p-6 sm:p-7 shadow-xl border border-gray-100 text-center">
+            <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-500 border border-amber-100 flex items-center justify-center mx-auto mb-4">
+              <AlertTriangle className="w-6 h-6" />
             </div>
 
-            <div className="inline-block px-3 py-1 bg-rose-100 text-rose-700 rounded-full text-[10px] font-extrabold uppercase tracking-widest mb-2.5">
-              RESTRICTED KEYSTROKE DETECTED
-            </div>
-
-            <h3 className="text-xl font-extrabold text-gray-900 tracking-tight mb-2">
-              Keyboard Action Prohibited
+            <h3 className="text-lg font-bold text-gray-900 mb-2">
+              Keyboard is disabled
             </h3>
 
-            <p className="text-xs sm:text-sm text-gray-600 mb-4 leading-relaxed">
-              Keyboard inputs are disabled during this assessment. You cannot switch tabs, change windows, or use shortcut keys.
-            </p>
-
-            <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-left">
-              <div className="flex items-start space-x-2 text-xs text-rose-800 leading-normal">
-                <span className="font-bold shrink-0">⚠️ CRITICAL WARNING:</span>
-                <span>
-                  If you attempt to <strong>switch tabs or change windows</strong>, your assessment will be <strong>submitted automatically</strong> immediately with your current answers.
-                </span>
-              </div>
-              {detectedKey && (
-                <div className="mt-2 pt-2 border-t border-rose-200/70 text-[11px] text-rose-700 flex items-center justify-between">
-                  <span>Detected Key:</span>
-                  <span className="font-mono font-bold bg-white px-2 py-0.5 rounded border border-rose-300">
-                    {detectedKey}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <p className="text-[11px] text-gray-500 mb-6">
-              Please use only your <strong>mouse or touch controls</strong> to select options (A, B, C, D) and click Save &amp; Next.
+            <p className="text-sm text-gray-600 mb-6 leading-relaxed">
+              Please use your mouse to select your answers.
+              <br />
+              Switching tabs 3 times will automatically submit your assessment.
             </p>
 
             <button
               onClick={() => setShowKeyWarning(false)}
               style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-              className="w-full py-3 rounded-xl text-white font-bold text-sm shadow-sm transition hover:opacity-90 cursor-pointer"
+              className="w-full py-2.5 rounded-xl text-white font-semibold text-sm shadow-xs transition hover:opacity-90 cursor-pointer"
             >
-              I Understand &amp; Continue Assessment
+              Continue
             </button>
           </div>
         </div>

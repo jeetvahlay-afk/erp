@@ -100,6 +100,7 @@ export default function CandidateAgreementSign() {
     ctx.beginPath();
     ctx.moveTo(x, y);
     setIsDrawing(true);
+    setHasDrawnSignature(true);
   };
 
   const draw = (e) => {
@@ -117,7 +118,6 @@ export default function CandidateAgreementSign() {
     ctx.strokeStyle = '#0f172a';
     ctx.lineTo(x, y);
     ctx.stroke();
-    setHasDrawnSignature(true);
   };
 
   const stopDrawing = () => {

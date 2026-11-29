@@ -50,6 +50,7 @@ const HRDashboard = () => {
 
   if (loading) return <LoadingState label="Loading HR dashboard…" />;
   if (error) return <ErrorState message={error} retry={refresh} />;
+  if (!data) return <LoadingState label="Loading HR dashboard…" />;
 
   const kpis = data?.kpis || {};
   const totalEmployees = kpis.totalEmployees || 0;
@@ -249,7 +250,7 @@ const HRDashboard = () => {
           {/* Department mini-list */}
           <div className="pt-1">
             <h4 className="text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1.5">By Department</h4>
-            {data.departmentDistribution?.length ? (
+            {data?.departmentDistribution?.length ? (
               <div className="space-y-1.5">
                 {data.departmentDistribution.slice(0, 4).map((d) => (
                   <div key={d._id} className="text-xs flex items-center justify-between">
@@ -294,7 +295,7 @@ const HRDashboard = () => {
               </button>
             </div>
 
-            {data.lateArrivals?.length ? (
+            {data?.lateArrivals?.length ? (
               <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                 {data.lateArrivals.map((row) => (
                   <div className="py-2.5 flex items-center justify-between gap-3" key={row._id}>
@@ -312,12 +313,8 @@ const HRDashboard = () => {
                     </div>
                     <div className="flex flex-col items-end shrink-0">
                       <time className="text-amber-600 dark:text-amber-400 font-semibold text-xs">{formatTime(row.loginTime)}</time>
-                      <span className={`text-[9.5px] px-1.5 py-0.2 rounded font-bold mt-0.5 ${
-                        row.status === 'Half Day'
-                          ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60'
-                          : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60'
-                      }`}>
-                        {row.status === 'Half Day' ? 'Half Day' : 'Late'}
+                      <span className="text-[9.5px] px-1.5 py-0.2 rounded font-bold mt-0.5 bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60">
+                        Late
                       </span>
                     </div>
                   </div>
@@ -505,7 +502,7 @@ const HRDashboard = () => {
               </button>
             </div>
 
-            {data.upcomingInterviews?.length ? (
+            {data?.upcomingInterviews?.length ? (
               <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                 {data.upcomingInterviews.map((item) => (
                   <div
@@ -578,7 +575,7 @@ const HRDashboard = () => {
           </button>
         </div>
 
-        {data.pendingApprovals?.length ? (
+        {data?.pendingApprovals?.length ? (
           <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
             {data.pendingApprovals.map((leave) => (
               <div className="py-2.5 flex items-center justify-between gap-3" key={leave._id}>

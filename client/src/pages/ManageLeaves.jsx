@@ -147,6 +147,13 @@ const ManageLeaves = () => {
   };
 
   const decide = async () => {
+    const accepted = await feedback.confirm(`Do you want to ${decision.toLowerCase()} this leave request?`, {
+      title: 'Confirm Action',
+      confirmLabel: 'Yes',
+      cancelLabel: 'No',
+      tone: decision === 'Rejected' ? 'danger' : 'warning',
+    });
+    if (!accepted) return;
     setSubmitting(true);
     try {
       await api.put(`/api/leaves/${selected._id}/status`, {

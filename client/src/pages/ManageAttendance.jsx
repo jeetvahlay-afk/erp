@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import useDebounce from '../hooks/useDebounce';
 import {
   Building2,
   Calendar,
@@ -13,9 +14,7 @@ import {
   Edit3,
   Eye,
   FileSpreadsheet,
-  Fingerprint,
   Layers,
-  MoreVertical,
   RotateCcw,
   Search,
   Table,
@@ -52,15 +51,37 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
+const buildShiftLookup = (shifts = []) => {
+  const map = new Map();
+  const names = new Set(['Flexible Shift']);
+  shifts.forEach((s) => {
+    const sName = s.shiftName || s.name;
+    if (!sName) return;
+    names.add(sName);
+    if (s.id) map.set(String(s.id), sName);
+    if (s._id) map.set(String(s._id), sName);
+    map.set(String(sName).toLowerCase(), sName);
+  });
+  return { map, options: ['All Shifts', ...Array.from(names)] };
+};
+
+const resolveShiftLabel = (raw, shiftMap) => {
+  const val = String(raw || '').trim();
+  if (!val || val === 'General' || val === 'Unassigned') return 'Flexible Shift';
+  if (shiftMap?.has(val)) return shiftMap.get(val);
+  if (shiftMap?.has(val.toLowerCase())) return shiftMap.get(val.toLowerCase());
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(val) || /^[0-9a-f]{24}$/i.test(val)) return 'Flexible Shift';
+  return val;
+};
+
+const ManageAttendance = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const initialView = searchParams.get('view') || 'sheet';
+  const initialView = searchParams.get('view') || 'regular';
   const [viewMode, setViewMode] = useState(initialView); // 'regular' | 'sheet' | 'calendar'
   const [records, setRecords] = useState([]);
   const [usersList, setUsersList] = useState([]);
   const [traineesList, setTraineesList] = useState([]);
-  const [_kpis, setKpis] = useState({});
 
   const initialStaffType =
     searchParams.get('staffType') ||
@@ -68,13 +89,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
       ? 'Trainees'
       : 'All Staff');
   const [staffTypeFilter, setStaffTypeFilter] = useState(initialStaffType);
-  const [activeTab, setActiveTab] = useState(
-    initialStaffType === 'Trainees'
-      ? 'Trainee Attendance Sheet'
-      : initialView === 'regular'
-      ? 'Daily Attendance'
-      : 'Attendance Sheet'
-  );
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [calendarSelectedDate, setCalendarSelectedDate] = useState(() => new Date());
 
@@ -84,6 +98,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
   // Filters
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
   const [department, setDepartment] = useState(isDepartmentScoped && userDept ? userDept : 'All Departments');
   const [employeeFilter, setEmployeeFilter] = useState('All Employees');
   const [shiftFilter, setShiftFilter] = useState('All Shifts');
@@ -96,6 +111,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
   // Edit Modal
   const [selectedRecord, setSelectedRecord] = useState(null);
+  const [shiftsList, setShiftsList] = useState([]);
   const [editForm, setEditForm] = useState({ status: 'Present', loginTime: '', logoutTime: '' });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -105,24 +121,29 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
     setLoading(true);
     setError('');
     try {
-      const todayParam = formatDateKey(new Date());
-      const [recordRes, dashboardRes, usersRes, interviewsRes] = await Promise.allSettled([
+      const [recordRes, usersRes, interviewsRes, shiftsRes] = await Promise.allSettled([
         api.get('/api/attendance'),
-        api.get('/api/dashboard/attendance', { params: { date: todayParam } }),
         api.get('/api/users?limit=300'),
         api.get('/api/interviews'),
+        api.get('/api/settings/shifts'),
       ]);
+
+      const loadedShifts = shiftsRes.status === 'fulfilled' ? asArray(shiftsRes.value.data) : [];
+      setShiftsList(loadedShifts);
+      const { map: localShiftMap } = buildShiftLookup(loadedShifts);
 
       let apiRecords = [];
       if (recordRes.status === 'fulfilled') {
         apiRecords = asArray(recordRes.value.data);
       }
 
+      let uList = [];
       if (usersRes.status === 'fulfilled') {
         const uData = usersRes.value.data;
-        const uList = Array.isArray(uData) ? uData : asArray(uData?.users || uData?.items);
+        uList = Array.isArray(uData) ? uData : asArray(uData?.users || uData?.items);
         setUsersList(uList);
       }
+      const userByIdMap = new Map(uList.map((u) => [String(u._id || u.id), u]));
 
       let rawTrainees = [];
       if (interviewsRes.status === 'fulfilled') {
@@ -152,10 +173,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
       }
       setTraineesList(rawTrainees);
 
-      if (dashboardRes.status === 'fulfilled') {
-        setKpis(dashboardRes.value.data?.kpis || {});
-      }
-
       const mappedRecords = apiRecords.map((r, i) => {
         const checkInDate = r.loginTime ? new Date(r.loginTime) : null;
         const checkOutDate = r.logoutTime ? new Date(r.logoutTime) : null;
@@ -176,22 +193,25 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
         }
 
         const userId = r.user?._id || r.user?.id || (typeof r.user === 'string' ? r.user : null);
+        const fullUser = userByIdMap.get(String(userId || '')) || r.user || {};
         const isRecordTrainee = Boolean(
-          r.user?.employmentType === 'Intern' ||
-          String(r.user?.role || '').toLowerCase() === 'trainee' ||
-          String(r.user?.designation || '').toLowerCase().includes('trainee') ||
+          r.isTrainee ||
+          fullUser?.employmentType === 'Intern' ||
+          String(fullUser?.role || '').toLowerCase() === 'trainee' ||
+          String(fullUser?.designation || '').toLowerCase().includes('trainee') ||
           rawTrainees.some((t) => String(t._id) === String(userId))
         );
 
         return {
           _id: r._id,
           userId,
-          employeeId: r.user?.employeeId || `EMP${String(i + 1).padStart(3, '0')}`,
-          name: r.user?.name || 'Staff Member',
-          email: r.user?.email || '—',
-          avatar: r.user?.avatar || (r.user?.profileImage ? (r.user.profileImage.startsWith('http') ? r.user.profileImage : `/api/users/${userId}/avatar`) : ''),
-          department: r.user?.department || 'General',
-          shift: r.shift || 'General',
+          employeeId: fullUser?.employeeId || `EMP${String(i + 1).padStart(3, '0')}`,
+          name: fullUser?.name || 'Staff Member',
+          email: fullUser?.email || '—',
+          avatar: fullUser?.avatar || (fullUser?.profileImage ? (fullUser.profileImage.startsWith('http') ? fullUser.profileImage : `/api/users/${userId}/avatar`) : ''),
+          department: fullUser?.department || 'General',
+          role: fullUser?.role || '',
+          shift: resolveShiftLabel(fullUser?.shift || r.shift, localShiftMap),
           date: parsedDate,
           dateKey: dKey,
           checkIn: checkInDate ? checkInDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : '—',
@@ -201,6 +221,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
           grossHours: r.grossHours || r.totalHours || 0,
           isLateCheckIn: Boolean(r.isLateCheckIn),
           lateMinutes: r.lateMinutes || 0,
+          lateReason: r.lateReason || '',
           isLatePenalty: Boolean(r.isLatePenalty),
           penaltyDeductionHours: r.penaltyDeductionHours || 0,
           status: r.status || 'Present',
@@ -226,7 +247,8 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
           email: cand.email || cand.phoneNumber || '—',
           avatar: '',
           department: cand.candidatePost || cand.branch || 'Training',
-          shift: 'General',
+          role: 'Trainee',
+          shift: resolveShiftLabel(cand.shift || cand.preJoiningData?.preferredShift, localShiftMap),
           date: new Date(),
           dateKey: todayStr,
           checkIn: '—',
@@ -259,7 +281,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
     setShiftFilter('All Shifts');
     setStatusFilter('All Status');
     setStaffTypeFilter('All Staff');
-    setActiveTab('Daily Attendance');
     setPage(1);
   };
 
@@ -284,6 +305,11 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
     traineesList.forEach((t) => t.candidateName && names.add(t.candidateName));
     return [...names].sort();
   }, [records, usersList, traineesList]);
+
+  const { map: shiftMap, options: shiftOptions } = useMemo(
+    () => buildShiftLookup(shiftsList),
+    [shiftsList]
+  );
 
   // Combined master employee list (for Sheet View and complete roster)
   const allEmployees = useMemo(() => {
@@ -311,7 +337,8 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
           email: u.email || '',
           avatar: u.avatar || (u.profileImage ? (u.profileImage.startsWith('http') ? u.profileImage : `/api/users/${u._id}/avatar`) : ''),
           department: u.department || 'General',
-          shift: u.shift || 'General',
+          role: u.role || '',
+          shift: resolveShiftLabel(u.shift, shiftMap),
           isTrainee: isUserTrainee,
           traineeStatus: isUserTrainee ? 'In Training' : null,
           branch: u.branch || 'Ahmedabad',
@@ -338,7 +365,8 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
           email: cand.email || cand.phoneNumber || '—',
           avatar: '',
           department: cand.department || cand.candidatePost || cand.branch || 'Training',
-          shift: 'General',
+          role: 'Trainee',
+          shift: resolveShiftLabel(cand.shift || cand.preJoiningData?.preferredShift, shiftMap),
           isTrainee: true,
           traineeStatus: cand.status || cand.trainingStatus || 'Ongoing',
           branch: cand.branch || 'Ahmedabad',
@@ -363,7 +391,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
           email: r.email,
           avatar: r.avatar,
           department: r.department,
-          shift: r.shift,
+          shift: resolveShiftLabel(r.shift, shiftMap),
           isTrainee: Boolean(r.isTrainee),
           traineeStatus: r.isTrainee ? 'In Training' : null,
           joinDateKey: r.dateKey || null,
@@ -372,17 +400,17 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
     });
 
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [usersList, traineesList, records, isDepartmentScoped, userDept]);
+  }, [usersList, traineesList, records, isDepartmentScoped, userDept, shiftMap]);
 
   // Filtered employees for Sheet View
   const filteredEmployees = useMemo(() => {
     return allEmployees.filter((emp) => {
       const matchesSearch =
-        !search ||
-        emp.name.toLowerCase().includes(search.toLowerCase()) ||
-        emp.employeeId.toLowerCase().includes(search.toLowerCase()) ||
-        emp.email.toLowerCase().includes(search.toLowerCase()) ||
-        (emp.isTrainee && 'trainee'.includes(search.toLowerCase()));
+        !debouncedSearch ||
+        emp.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        emp.employeeId.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        emp.email.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        (emp.isTrainee && 'trainee'.includes(debouncedSearch.toLowerCase()));
 
       const matchesDept = isDepartmentScoped && userDept
         ? emp.department === userDept
@@ -398,17 +426,17 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
       return matchesSearch && matchesDept && matchesEmp && matchesStaffType;
     });
-  }, [allEmployees, search, department, employeeFilter, staffTypeFilter, isDepartmentScoped, userDept]);
+  }, [allEmployees, debouncedSearch, department, employeeFilter, staffTypeFilter, isDepartmentScoped, userDept]);
 
   // Filtered attendance records for Regular View
   const filteredRecords = useMemo(() => {
     return records.filter((rec) => {
       const matchesSearch =
-        !search ||
-        rec.name.toLowerCase().includes(search.toLowerCase()) ||
-        rec.employeeId.toLowerCase().includes(search.toLowerCase()) ||
-        rec.email.toLowerCase().includes(search.toLowerCase()) ||
-        (rec.isTrainee && 'trainee'.includes(search.toLowerCase()));
+        !debouncedSearch ||
+        rec.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        rec.employeeId.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        rec.email.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        (rec.isTrainee && 'trainee'.includes(debouncedSearch.toLowerCase()));
 
       const matchesDept = isDepartmentScoped && userDept
         ? rec.department === userDept
@@ -430,7 +458,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
       return matchesSearch && matchesDept && matchesEmp && matchesShift && matchesStatus && matchesStaffType;
     });
-  }, [records, search, department, employeeFilter, shiftFilter, statusFilter, staffTypeFilter, isDepartmentScoped, userDept]);
+  }, [records, debouncedSearch, department, employeeFilter, shiftFilter, statusFilter, staffTypeFilter, isDepartmentScoped, userDept]);
 
   // Attendance lookup by `${userId || employeeId}_${dateKey}`
   const attendanceLookup = useMemo(() => {
@@ -444,12 +472,19 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
     return map;
   }, [records]);
 
+  // Daily List records filtered to the selected date
+  const selectedDateKey = useMemo(() => formatDateKey(selectedDate), [selectedDate]);
+  const dailyRecords = useMemo(
+    () => filteredRecords.filter((rec) => rec.dateKey === selectedDateKey),
+    [filteredRecords, selectedDateKey]
+  );
+
   // Paginated records for Regular View
-  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(dailyRecords.length / pageSize));
   const paginatedRecords = useMemo(() => {
     const start = (page - 1) * pageSize;
-    return filteredRecords.slice(start, start + pageSize);
-  }, [filteredRecords, page, pageSize]);
+    return dailyRecords.slice(start, start + pageSize);
+  }, [dailyRecords, page, pageSize]);
 
   // Sheet View Month & Days Calculations
   const sheetYear = selectedDate.getFullYear();
@@ -532,13 +567,12 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
     filteredRecords.forEach((r) => {
       if (!r.dateKey) return;
       if (!stats.has(r.dateKey)) {
-        stats.set(r.dateKey, { present: 0, late: 0, halfDay: 0, absent: 0, total: 0 });
+        stats.set(r.dateKey, { present: 0, late: 0, absent: 0, total: 0 });
       }
       const entry = stats.get(r.dateKey);
       entry.total += 1;
       if (r.status === 'Present') entry.present += 1;
-      else if (r.status === 'Late') entry.late += 1;
-      else if (r.status === 'Half Day') entry.halfDay += 1;
+      else if (r.status === 'Late' || r.status === 'Half Day') entry.late += 1;
       else if (r.status === 'Absent') entry.absent += 1;
     });
 
@@ -552,16 +586,16 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
         // Count for workdays on or before today
         if (dKey <= todayKey && !cell.isWeekend) {
           if (!stats.has(dKey)) {
-            stats.set(dKey, { present: 0, late: 0, halfDay: 0, absent: 0, total: 0 });
+            stats.set(dKey, { present: 0, late: 0, absent: 0, total: 0 });
           }
           const entry = stats.get(dKey);
           const activeStaffOnDate = filteredEmployees.filter(
             (emp) => !emp.joinDateKey || emp.joinDateKey <= dKey
           ).length;
-          const attendedOrExplicit = entry.present + entry.late + entry.halfDay + entry.absent;
+          const attendedOrExplicit = entry.present + entry.late + entry.absent;
           const unrecordedAbsent = Math.max(0, activeStaffOnDate - attendedOrExplicit);
           entry.absent += unrecordedAbsent;
-          entry.total = entry.present + entry.late + entry.halfDay + entry.absent;
+          entry.total = entry.present + entry.late + entry.absent;
         }
       });
     }
@@ -610,7 +644,8 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
         email: emp.email,
         avatar: emp.avatar,
         department: emp.department,
-        shift: emp.shift,
+        role: emp.role || '',
+        shift: resolveShiftLabel(emp.shift, shiftMap),
         checkIn: '—',
         checkOut: '—',
         workHours: '—',
@@ -637,13 +672,39 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
     shiftFilter,
   ]);
 
+  const yearOptions = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    const years = new Set();
+    for (let y = currentYear - 4; y <= currentYear + 1; y++) years.add(y);
+    records.forEach((r) => {
+      if (r.date instanceof Date && !isNaN(r.date.getTime())) years.add(r.date.getFullYear());
+    });
+    years.add(selectedDate.getFullYear());
+    return Array.from(years).sort((a, b) => a - b);
+  }, [records, selectedDate]);
+
   // Navigation handlers
+  const handleMonthYearChange = (month, year) => {
+    const next = new Date(year, month, 1);
+    setSelectedDate(next);
+    setCalendarSelectedDate(next);
+    setPage(1);
+  };
+
   const handlePrevMonth = () => {
-    setSelectedDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
+    setSelectedDate((prev) => {
+      const next = new Date(prev.getFullYear(), prev.getMonth() - 1, 1);
+      setCalendarSelectedDate(next);
+      return next;
+    });
   };
 
   const handleNextMonth = () => {
-    setSelectedDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
+    setSelectedDate((prev) => {
+      const next = new Date(prev.getFullYear(), prev.getMonth() + 1, 1);
+      setCalendarSelectedDate(next);
+      return next;
+    });
   };
 
   const handlePrevDay = () => {
@@ -662,7 +723,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
   const handleSelectAll = (e) => {
     if (e.target.checked) {
-      setSelectedIds(filteredRecords.map((r) => r._id));
+      setSelectedIds(dailyRecords.map((r) => r._id));
     } else {
       setSelectedIds([]);
     }
@@ -697,8 +758,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
           if (rec) {
             statusText = rec.status;
             if (rec.status === 'Present') pCount++;
-            else if (rec.status === 'Late') lCount++;
-            else if (rec.status === 'Half Day') hdCount++;
+            else if (rec.status === 'Late' || rec.status === 'Half Day') lCount++;
             else if (rec.status === 'Absent') aCount++;
             totalHrs += rec.totalHours || 0;
           } else if (emp.joinDateKey && dayObj.dateKey < emp.joinDateKey) {
@@ -714,7 +774,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
         row['Total Present'] = pCount;
         row['Total Late'] = lCount;
-        row['Total Half Day'] = hdCount;
         row['Total Absent'] = aCount;
         row['Total Hours'] = `${totalHrs.toFixed(1)} hrs`;
         return row;
@@ -743,7 +802,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
     }
 
     // Default Regular View Export
-    const exportData = filteredRecords.map((rec) => ({
+    const exportData = dailyRecords.map((rec) => ({
       'Employee ID': rec.employeeId,
       Name: rec.name,
       Email: rec.email,
@@ -754,25 +813,16 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
       'Check Out': rec.checkOut,
       'Work Hours': rec.workHours,
       Status: rec.status,
+      'Late Reason': rec.lateReason || rec.rawRecord?.lateReason || '',
     }));
     downloadCsv('attendance_records.csv', exportData);
     feedback.success('Attendance records exported');
   };
 
-  const handleMarkAttendance = async () => {
-    try {
-      await api.post('/api/attendance/punch', { action: 'in' });
-      feedback.success('Attendance recorded successfully');
-      load();
-    } catch {
-      feedback.info('Attendance checked in for today');
-    }
-  };
-
   const openEditModal = (rec) => {
     setSelectedRecord(rec);
     const raw = rec.rawRecord;
-    const initialStatus = ['Present', 'Late', 'Half Day', 'Absent'].includes(rec.status)
+    const initialStatus = ['Present', 'Late', 'Absent'].includes(rec.status)
       ? rec.status
       : 'Present';
     setEditForm({
@@ -785,9 +835,16 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
   const saveEdit = async () => {
     if (!selectedRecord) return;
+    const accepted = await feedback.confirm('Do you want to save this attendance update?', {
+      title: 'Confirm Action',
+      confirmLabel: 'Yes',
+      cancelLabel: 'No',
+      tone: 'warning',
+    });
+    if (!accepted) return;
     setSubmitting(true);
     try {
-      const validStatus = ['Present', 'Late', 'Half Day', 'Absent'].includes(editForm.status)
+      const validStatus = ['Present', 'Late', 'Absent'].includes(editForm.status)
         ? editForm.status
         : 'Present';
 
@@ -835,7 +892,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
   };
 
   // Scope determination: respect Trainee view or filters
-  const isTraineeScope = staffTypeFilter === 'Trainees' || activeTab === 'Trainee Attendance Sheet';
+  const isTraineeScope = staffTypeFilter === 'Trainees';
   const isEmployeeScope = staffTypeFilter === 'Employees';
 
   const kpiScopeLabel = isTraineeScope ? 'Total Trainees' : isEmployeeScope ? 'Total Employees' : 'Total Staff';
@@ -909,36 +966,32 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
               type="button"
               onClick={() => {
                 setViewMode('regular');
-                if (activeTab === 'Attendance Sheet' || activeTab === 'Trainee Attendance Sheet') {
-                  setActiveTab('Daily Attendance');
-                }
+                setPage(1);
               }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${viewMode === 'regular'
                 ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
-              title="List View"
+              title="Daily List View"
             >
               <Table size={14} />
-              <span>List</span>
+              <span>Daily List</span>
             </button>
 
             <button
               type="button"
               onClick={() => {
                 setViewMode('sheet');
-                if (activeTab !== 'Trainee Attendance Sheet') {
-                  setActiveTab('Attendance Sheet');
-                }
+                setPage(1);
               }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${viewMode === 'sheet'
                 ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
-              title="Sheet Register Matrix View"
+              title="Monthly Attendance Sheet"
             >
               <FileSpreadsheet size={14} />
-              <span>Sheet View</span>
+              <span>Monthly Sheet</span>
             </button>
 
             <button
@@ -948,7 +1001,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                 ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
-              title="Interactive Month Calendar View"
+              title="Monthly Calendar View"
             >
               <CalendarDays size={14} />
               <span>Calendar</span>
@@ -957,38 +1010,11 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
           <button
             type="button"
-            onClick={handleMarkAttendance}
-            className="bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-xs px-3.5 py-2 rounded-xl flex items-center gap-2 shadow-2xs transition-colors cursor-pointer"
-          >
-            <Fingerprint size={15} />
-            <span>Mark Attendance</span>
-          </button>
-
-          <button
-            type="button"
             onClick={handleExport}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs px-3.5 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs flex items-center gap-2 transition-colors cursor-pointer"
           >
             <Download size={14} />
             <span>Export</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/audit-logs')}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs px-3.5 py-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs flex items-center gap-2 transition-colors cursor-pointer"
-            title="View Security & Attendance Audit Trail"
-          >
-            <Fingerprint size={14} className="text-blue-500" />
-            <span>Audit Trail</span>
-          </button>
-
-          <button
-            type="button"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer shadow-2xs"
-            title="More Options"
-          >
-            <MoreVertical size={15} />
           </button>
         </div>
       </div>
@@ -1060,55 +1086,56 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
         </div>
       </div>
 
-      {/* 3. Sub-tabs & Date Navigator Bar */}
+      {/* 3. Staff Scope & Date Navigator Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* Sub-tabs */}
-        <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap sm:flex-nowrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {[
-            { id: 'Daily Attendance', label: 'Daily Attendance', view: 'regular', staffType: 'All Staff' },
-            { id: 'Attendance Sheet', label: 'Attendance Sheet', view: 'sheet', staffType: 'All Staff' },
-            { id: 'Trainee Attendance Sheet', label: 'Trainee Attendance Sheet', view: 'sheet', staffType: 'Trainees' },
-            { id: 'Shift Schedule', label: 'Shift Schedule', view: 'regular', staffType: 'All Staff' },
-            { id: 'Attendance Logs', label: 'Attendance Logs', view: 'regular', staffType: 'All Staff' },
-            { id: 'Overtime', label: 'Overtime', view: 'regular', staffType: 'All Staff' },
-          ].map((tabItem) => {
-            const isActive = activeTab === tabItem.id;
+            { id: 'All Staff', label: 'All Staff', count: allEmployees.length },
+            { id: 'Employees', label: 'Employees', count: allEmployees.filter((e) => !e.isTrainee).length },
+            { id: 'Trainees', label: 'Trainees', count: allEmployees.filter((e) => e.isTrainee).length },
+          ].map((scope) => {
+            const isActive = staffTypeFilter === scope.id;
             return (
               <button
-                key={tabItem.id}
+                key={scope.id}
                 type="button"
                 onClick={() => {
-                  setActiveTab(tabItem.id);
-                  setViewMode(tabItem.view);
-                  setStaffTypeFilter(tabItem.staffType);
+                  setStaffTypeFilter(scope.id);
                   setPage(1);
                 }}
                 style={isActive ? { backgroundColor: 'var(--erp-primary, #2563eb)' } : undefined}
-                className={`px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${isActive
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${isActive
                   ? 'bg-[#2563eb] text-white shadow-2xs'
                   : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200/70 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
               >
-                <span>{tabItem.label}</span>
-                {tabItem.id === 'Trainee Attendance Sheet' && traineesList.length > 0 && (
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${isActive ? 'bg-blue-500 text-white' : 'bg-amber-100 text-amber-800'}`}>
-                    {traineesList.length}
-                  </span>
-                )}
+                <span>{scope.label}</span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${isActive ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                  {scope.count}
+                </span>
               </button>
             );
           })}
         </div>
 
-        {/* Date / Month Navigator Pill with Previous / Next Arrows */}
-        <div className="flex items-center gap-1.5 self-start sm:self-auto">
+        {/* Date / Month & Year Navigator */}
+        <div className="flex items-center gap-1.5 self-start sm:self-auto flex-wrap">
           {viewMode === 'regular' ? (
             <>
-              <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs flex items-center gap-2">
-                <Calendar size={14} className="text-slate-500 dark:text-slate-400" />
-                <span>
-                  {selectedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                </span>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs flex items-center gap-2">
+                <Calendar size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
+                <input
+                  type="date"
+                  value={formatDateKey(selectedDate)}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    const [y, m, d] = e.target.value.split('-').map(Number);
+                    setSelectedDate(new Date(y, m - 1, d));
+                    setPage(1);
+                  }}
+                  className="bg-transparent text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+                  aria-label="Filter attendance by date"
+                />
               </div>
               <button
                 type="button"
@@ -1136,11 +1163,33 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
             </>
           ) : (
             <>
-              <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs flex items-center gap-2">
-                <Calendar size={14} className="text-slate-500 dark:text-slate-400" />
-                <span>
-                  {MONTH_NAMES[selectedDate.getMonth()]} {selectedDate.getFullYear()}
-                </span>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs flex items-center gap-1.5">
+                <Calendar size={14} className="text-slate-500 dark:text-slate-400 shrink-0 ml-1" />
+                <select
+                  value={selectedDate.getMonth()}
+                  onChange={(e) => handleMonthYearChange(Number(e.target.value), selectedDate.getFullYear())}
+                  className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer pr-1"
+                  aria-label="Filter by month"
+                >
+                  {MONTH_NAMES.map((name, idx) => (
+                    <option key={name} value={idx} className="bg-white dark:bg-slate-900">
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-slate-300 dark:text-slate-700">/</span>
+                <select
+                  value={selectedDate.getFullYear()}
+                  onChange={(e) => handleMonthYearChange(selectedDate.getMonth(), Number(e.target.value))}
+                  className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer pr-1"
+                  aria-label="Filter by year"
+                >
+                  {yearOptions.map((yr) => (
+                    <option key={yr} value={yr} className="bg-white dark:bg-slate-900">
+                      {yr}
+                    </option>
+                  ))}
+                </select>
               </div>
               <button
                 type="button"
@@ -1172,28 +1221,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
       {/* 4. Filter Toolbar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-wrap items-center gap-2.5">
-        {/* Staff Type Filter (All Staff / Employees / Trainees) */}
-        <div className="relative">
-          <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
-            <Users size={13} />
-          </div>
-          <select
-            value={staffTypeFilter}
-            onChange={(e) => {
-              setStaffTypeFilter(e.target.value);
-              if (e.target.value === 'Trainees') setActiveTab('Trainees Attendance');
-              else if (activeTab === 'Trainees Attendance') setActiveTab('Daily Attendance');
-              setPage(1);
-            }}
-            className="appearance-none bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl pl-8 pr-8 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors focus:outline-none cursor-pointer"
-          >
-            <option value="All Staff">All Staff ({allEmployees.length})</option>
-            <option value="Employees">Regular Employees ({allEmployees.filter((e) => !e.isTrainee).length})</option>
-            <option value="Trainees">Trainees ({allEmployees.filter((e) => e.isTrainee).length})</option>
-          </select>
-          <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-        </div>
-
         {/* Department Filter */}
         <div className="relative">
           <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
@@ -1248,10 +1275,9 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
               onChange={(e) => setShiftFilter(e.target.value)}
               className="appearance-none bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl pl-8 pr-8 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors focus:outline-none cursor-pointer"
             >
-              <option>All Shifts</option>
-              <option>General</option>
-              <option>Evening</option>
-              <option>Night</option>
+              {shiftOptions.map((opt) => (
+                <option key={opt} value={opt}>{opt}</option>
+              ))}
             </select>
             <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           </div>
@@ -1313,7 +1339,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                       type="checkbox"
                       checked={
                         selectedIds.length > 0 &&
-                        selectedIds.length === filteredRecords.length
+                        selectedIds.length === dailyRecords.length
                       }
                       onChange={handleSelectAll}
                       className="w-4 h-4 rounded border-slate-300 dark:border-slate-700 text-blue-600 focus:ring-0 cursor-pointer"
@@ -1328,13 +1354,14 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                   <th className="py-2.5 px-2.5">CHECK OUT</th>
                   <th className="py-2.5 px-2.5">WORK HOURS</th>
                   <th className="py-2.5 px-2.5">STATUS</th>
+                  <th className="py-2.5 px-2.5">LATE REASON</th>
                   <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">ACTIONS</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
                 {paginatedRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="py-10 text-center text-slate-400 dark:text-slate-500">
+                    <td colSpan={12} className="py-10 text-center text-slate-400 dark:text-slate-500">
                       No attendance records found matching the active filters.
                     </td>
                   </tr>
@@ -1387,17 +1414,21 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <button
                                   type="button"
-                                  onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}`)}
+                                  onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}?date=${rec.dateKey || selectedDateKey}`)}
                                   className="font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left block leading-tight cursor-pointer"
                                 >
                                   {rec.name}
                                 </button>
-                                {rec.isTrainee && (
+                                {rec.isTrainee ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shadow-2xs shrink-0">
                                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                                     Trainee
                                   </span>
-                                )}
+                                ) : rec.role ? (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                                    {rec.role}
+                                  </span>
+                                ) : null}
                               </div>
                               <span className="text-[11px] text-slate-400 dark:text-slate-500 font-normal block leading-tight mt-0.5 truncate max-w-[180px]">
                                 {rec.email}
@@ -1441,17 +1472,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
                         {/* Work Hours */}
                         <td className="py-2.5 px-2.5 font-normal text-slate-700 dark:text-slate-300">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span>{rec.workHours}</span>
-                            {rec.isLatePenalty && (
-                              <span
-                                className="text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 px-1.5 py-0.2 rounded border border-rose-200 dark:border-rose-800"
-                                title="3rd late check-in penalty: 4.5 hours cut from working hours"
-                              >
-                                -4.5h cut
-                              </span>
-                            )}
-                          </div>
+                          <span className="font-bold text-slate-900 dark:text-slate-100">{rec.workHours}</span>
                         </td>
 
                         {/* Status Pill */}
@@ -1463,35 +1484,21 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                             </span>
                           )}
                           {rec.status === 'Late' && (
-                            <div className="flex flex-col items-start gap-0.5">
-                              <span
-                                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#fffbeb] dark:bg-amber-950/60 text-[#d97706] dark:text-amber-400 border border-amber-200 dark:border-amber-800"
-                                title={rec.lateMinutes ? `${rec.lateMinutes} mins late after grace period` : 'Late check-in'}
-                              >
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#f59e0b]" />
-                                Late{rec.lateMinutes ? ` (${rec.lateMinutes}m)` : ''}
-                              </span>
-                              {rec.rawRecord?.lateReason && (
-                                <span
-                                  className="text-[10px] text-slate-500 dark:text-slate-400 max-w-[150px] truncate cursor-help"
-                                  title={`Late Reason: ${rec.rawRecord.lateReason}`}
-                                >
-                                  "{rec.rawRecord.lateReason}"
-                                </span>
-                              )}
-                            </div>
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#fffbeb] dark:bg-amber-950/60 text-[#d97706] dark:text-amber-400 border border-amber-200 dark:border-amber-800"
+                              title={rec.lateMinutes ? `${rec.lateMinutes} mins late after grace period` : 'Late check-in'}
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#f59e0b]" />
+                              Late{rec.lateMinutes ? ` (${rec.lateMinutes}m)` : ''}
+                            </span>
                           )}
                           {rec.status === 'Half Day' && (
                             <span
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                                rec.isLatePenalty
-                                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800'
-                                  : 'bg-[#eff6ff] dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400 border border-blue-200 dark:border-blue-800'
-                              }`}
-                              title={rec.isLatePenalty ? '3rd late check-in: Half Day penalty applied (4.5 hours deducted)' : 'Under 7 hours'}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800"
+                              title="3 consecutive late check-ins against assigned shift time"
                             >
-                              <span className={`w-1.5 h-1.5 rounded-full ${rec.isLatePenalty ? 'bg-rose-500' : 'bg-[#3b82f6]'}`} />
-                              {rec.isLatePenalty ? 'Half Day (3rd Late)' : 'Half Day'}
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              Half Day (3rd Late)
                             </span>
                           )}
                           {rec.status === 'Absent' && (
@@ -1502,12 +1509,26 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                           )}
                         </td>
 
+                        {/* Late Reason */}
+                        <td className="py-2.5 px-2.5 max-w-[220px]">
+                          {(rec.lateReason || rec.rawRecord?.lateReason) ? (
+                            <span
+                              className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug cursor-help"
+                              title={rec.lateReason || rec.rawRecord?.lateReason}
+                            >
+                              {rec.lateReason || rec.rawRecord?.lateReason}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300 dark:text-slate-600">—</span>
+                          )}
+                        </td>
+
                         {/* Actions */}
                         <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}`)}
+                              onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}?date=${rec.dateKey || selectedDateKey}`)}
                               className="w-8 h-8 rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
                               title="View Attendance Details"
                             >
@@ -1534,8 +1555,8 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
           {/* Table Pagination */}
           <div className="p-4 sm:px-6 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
             <span>
-              Showing {filteredRecords.length === 0 ? 0 : (page - 1) * pageSize + 1} -{' '}
-              {Math.min(page * pageSize, filteredRecords.length)} of {filteredRecords.length} records
+              Showing {dailyRecords.length === 0 ? 0 : (page - 1) * pageSize + 1} -{' '}
+              {Math.min(page * pageSize, dailyRecords.length)} of {dailyRecords.length} records
             </span>
 
             <div className="flex items-center gap-1">
@@ -1612,10 +1633,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                 <span className="text-slate-600 dark:text-slate-400">Late</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="w-5 h-5 rounded flex items-center justify-center font-bold text-[10px] bg-blue-100 text-blue-800 dark:bg-blue-950/80 dark:text-blue-300 border border-blue-300 dark:border-blue-700">HD</span>
-                <span className="text-slate-600 dark:text-slate-400">Half Day</span>
-              </div>
-              <div className="flex items-center gap-1.5">
                 <span className="w-5 h-5 rounded flex items-center justify-center font-bold text-[10px] bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-300 dark:border-rose-700">A</span>
                 <span className="text-slate-600 dark:text-slate-400">Absent</span>
               </div>
@@ -1659,7 +1676,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                     {/* Summary Columns */}
                     <th className="px-2 py-2.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-bold border-r border-slate-200 dark:border-slate-700 min-w-[36px]" title="Total Present">P</th>
                     <th className="px-2 py-2.5 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 font-bold border-r border-slate-200 dark:border-slate-700 min-w-[36px]" title="Total Late">L</th>
-                    <th className="px-2 py-2.5 bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 font-bold border-r border-slate-200 dark:border-slate-700 min-w-[36px]" title="Total Half Day">HD</th>
                     <th className="px-2 py-2.5 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 font-bold border-r border-slate-200 dark:border-slate-700 min-w-[36px]" title="Total Absent">A</th>
                     <th className="px-2 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold min-w-[55px]" title="Total Hours Worked">Hours</th>
                   </tr>
@@ -1676,7 +1692,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                     filteredEmployees.map((emp) => {
                       let pTotal = 0;
                       let lTotal = 0;
-                      let hdTotal = 0;
                       let aTotal = 0;
                       let hrsTotal = 0;
 
@@ -1708,11 +1723,15 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                                   <span className="font-bold text-slate-900 dark:text-white block leading-tight text-xs truncate max-w-[130px]">
                                     {emp.name}
                                   </span>
-                                  {emp.isTrainee && (
+                                  {emp.isTrainee ? (
                                     <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800 shrink-0">
                                       Trainee
                                     </span>
-                                  )}
+                                  ) : emp.role ? (
+                                    <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                                      {emp.role}
+                                    </span>
+                                  ) : null}
                                 </div>
                                 <span className="text-[10px] text-slate-400 dark:text-slate-500 block leading-tight mt-0.5">
                                   {emp.employeeId} • {emp.department}
@@ -1729,13 +1748,11 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
 
                             if (rec) {
                               if (rec.status === 'Present') pTotal++;
-                              else if (rec.status === 'Late') lTotal++;
-                              else if (rec.status === 'Half Day') hdTotal++;
+                              else if (rec.status === 'Late' || rec.status === 'Half Day') lTotal++;
                               else if (rec.status === 'Absent') aTotal++;
                               hrsTotal += rec.totalHours || 0;
 
-                              const isLate = rec.status === 'Late';
-                              const isHalfDay = rec.status === 'Half Day';
+                              const isLate = rec.status === 'Late' || rec.status === 'Half Day';
                               const isAbsent = rec.status === 'Absent';
 
                               let badgeClasses = 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-700';
@@ -1744,26 +1761,27 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                               if (isLate) {
                                 badgeClasses = 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700';
                                 symbol = 'L';
-                              } else if (isHalfDay) {
-                                badgeClasses = 'bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-950/70 dark:text-blue-300 dark:border-blue-700';
-                                symbol = 'HD';
                               } else if (isAbsent) {
                                 badgeClasses = 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-700';
                                 symbol = 'A';
                               }
 
+                              const cellLateReason = rec.lateReason || rec.rawRecord?.lateReason || '';
                               return (
                                 <td
                                   key={dayObj.dayNumber}
                                   onClick={() => openEditModal(rec)}
                                   className={`p-1 border-r border-slate-100 dark:border-slate-800 cursor-pointer ${dayObj.isWeekend ? 'bg-slate-50/60 dark:bg-slate-800/40' : ''
                                     }`}
-                                  title={`${rec.name} — ${dayObj.dateKey}: ${rec.status} (${rec.checkIn} - ${rec.checkOut}) [Click to edit]`}
+                                  title={`${rec.name} — ${dayObj.dateKey}: ${rec.status} (${rec.checkIn} - ${rec.checkOut})${cellLateReason ? ` | Late Reason: "${cellLateReason}"` : ''} [Click to edit]`}
                                 >
                                   <span
-                                    className={`inline-flex items-center justify-center w-6 h-6 rounded text-[10px] font-bold border transition-transform hover:scale-110 ${badgeClasses}`}
+                                    className={`relative inline-flex items-center justify-center w-6 h-6 rounded text-[10px] font-bold border transition-transform hover:scale-110 ${badgeClasses}`}
                                   >
                                     {symbol}
+                                    {cellLateReason && (
+                                      <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500 ring-1 ring-white dark:ring-slate-900" />
+                                    )}
                                   </span>
                                 </td>
                               );
@@ -1849,9 +1867,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                           <td className="px-1.5 py-2 font-bold text-amber-700 dark:text-amber-400 bg-amber-50/40 dark:bg-amber-950/20 border-r border-slate-200/80 dark:border-slate-800">
                             {lTotal}
                           </td>
-                          <td className="px-1.5 py-2 font-bold text-blue-700 dark:text-blue-400 bg-blue-50/40 dark:bg-blue-950/20 border-r border-slate-200/80 dark:border-slate-800">
-                            {hdTotal}
-                          </td>
                           <td className="px-1.5 py-2 font-bold text-rose-700 dark:text-rose-400 bg-rose-50/40 dark:bg-rose-950/20 border-r border-slate-200/80 dark:border-slate-800">
                             {aTotal}
                           </td>
@@ -1888,7 +1903,7 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
               {calendarGrid.map((cell, idx) => {
                 const isSelected = cell.dateKey === calSelectedDateKey;
                 const isToday = cell.dateKey === formatDateKey(new Date());
-                const dayStats = calendarDateStats.get(cell.dateKey) || { present: 0, late: 0, halfDay: 0, absent: 0, total: 0 };
+                const dayStats = calendarDateStats.get(cell.dateKey) || { present: 0, late: 0, absent: 0, total: 0 };
 
                 return (
                   <div
@@ -2005,13 +2020,14 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                     <th className="py-2.5 px-2.5">CHECK OUT</th>
                     <th className="py-2.5 px-2.5">WORK HOURS</th>
                     <th className="py-2.5 px-2.5">STATUS</th>
+                    <th className="py-2.5 px-2.5">LATE REASON</th>
                     <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {calSelectedDateRecords.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400 dark:text-slate-500">
+                      <td colSpan={10} className="py-12 text-center text-slate-400 dark:text-slate-500">
                         No attendance records found for this specific date.
                       </td>
                     </tr>
@@ -2046,11 +2062,15 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                                 <span className="font-bold text-slate-900 dark:text-white block leading-tight">
                                   {rec.name}
                                 </span>
-                                {rec.isTrainee && (
+                                {rec.isTrainee ? (
                                   <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800 shrink-0">
                                     Trainee
                                   </span>
-                                )}
+                                ) : rec.role ? (
+                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                                    {rec.role}
+                                  </span>
+                                ) : null}
                               </div>
                               <span className="text-[11px] text-slate-400 dark:text-slate-500 block leading-tight mt-0.5">
                                 {rec.email}
@@ -2083,15 +2103,21 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                             </span>
                           )}
                           {rec.status === 'Late' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#fffbeb] dark:bg-amber-950/60 text-[#d97706] dark:text-amber-400 border border-amber-200 dark:border-amber-800">
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#fffbeb] dark:bg-amber-950/60 text-[#d97706] dark:text-amber-400 border border-amber-200 dark:border-amber-800"
+                              title={rec.lateMinutes ? `${rec.lateMinutes} mins late after grace period` : 'Late check-in'}
+                            >
                               <span className="w-1.5 h-1.5 rounded-full bg-[#f59e0b]" />
-                              Late
+                              Late{rec.lateMinutes ? ` (${rec.lateMinutes}m)` : ''}
                             </span>
                           )}
                           {rec.status === 'Half Day' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#eff6ff] dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400 border border-blue-200 dark:border-blue-800">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#3b82f6]" />
-                              Half Day
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800"
+                              title="3 consecutive late check-ins against assigned shift time"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              Half Day (3rd Late)
                             </span>
                           )}
                           {rec.status === 'Absent' && (
@@ -2109,6 +2135,18 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700">
                               Scheduled
                             </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2.5 max-w-[200px]">
+                          {(rec.lateReason || rec.rawRecord?.lateReason) ? (
+                            <span
+                              className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug cursor-help"
+                              title={rec.lateReason || rec.rawRecord?.lateReason}
+                            >
+                              {rec.lateReason || rec.rawRecord?.lateReason}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300 dark:text-slate-600">—</span>
                           )}
                         </td>
                         <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
@@ -2159,6 +2197,24 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
         }
       >
         <div className="space-y-4 text-xs">
+          {(selectedRecord?.lateReason || selectedRecord?.rawRecord?.lateReason) && (
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                  Late Check-in Reason
+                </span>
+                {selectedRecord?.lateMinutes > 0 && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300">
+                    {selectedRecord.lateMinutes}m late
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+                {selectedRecord.lateReason || selectedRecord.rawRecord?.lateReason}
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -2171,7 +2227,6 @@ const ManageAttendance = ({ registerOnly: _registerOnly = false }) => {
               >
                 <option value="Present">Present (Full Day)</option>
                 <option value="Late">Late Check-in</option>
-                <option value="Half Day">Half Day</option>
                 <option value="Absent">Absent</option>
               </select>
             </div>

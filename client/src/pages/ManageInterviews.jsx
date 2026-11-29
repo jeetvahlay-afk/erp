@@ -10,6 +10,7 @@ import {
   Eye,
   FileSignature,
   FileText,
+  KeyRound,
   Link2,
   Plus,
   RotateCcw,
@@ -34,6 +35,7 @@ import {
 import CandidateDetailsModal, { getStageKeyForStatus } from '../components/CandidateDetailsModal';
 import PhoneInputField from '../components/PhoneInputField';
 import AgreementModule from '../components/AgreementModule';
+import ResetCandidatePasswordModal from '../components/ResetCandidatePasswordModal';
 import { validatePhoneNumber } from '../constants/countryCodes';
 
 const BRANCH_OPTIONS = [
@@ -55,7 +57,7 @@ const SECTIONS = {
   },
   interview: {
     id: 'interview',
-    title: 'Candidate Pipeline',
+    title: 'Interview Pipeline',
     subtitle:
       'Comprehensive interview evaluation stages, HR & technical rounds, selection and rejection records',
     tabs: [
@@ -78,6 +80,17 @@ const SECTIONS = {
       { id: 'Assessment Done', label: 'Assessment Done' },
     ],
   },
+  agreements: {
+    id: 'agreements',
+    title: 'Agreements & Joining',
+    subtitle: 'Candidate & employee agreements, policies, joining date assignment & signed vault',
+    tabs: [
+      { id: 'pre-joining', label: 'Pre-Joining' },
+      { id: 'studio', label: 'Agreement Studio & Editor' },
+      { id: 'vault', label: 'Signed Vault' },
+      { id: 'joining', label: 'Joining Date & Final Stage' },
+    ],
+  },
   training: {
     id: 'training',
     title: 'Training Candidates',
@@ -91,15 +104,11 @@ const SECTIONS = {
       { id: 'Discontinued', label: 'Discontinued' },
     ],
   },
-  agreements: {
-    id: 'agreements',
-    title: 'Agreements & Joining',
-    subtitle: 'Candidate & employee agreements, policies, joining date assignment & signed vault',
-    tabs: [
-      { id: 'studio', label: 'Agreement Studio & Editor' },
-      { id: 'vault', label: 'Signed Vault' },
-      { id: 'joining', label: 'Joining Date & Final Stage' },
-    ],
+  'joining-schedule': {
+    id: 'joining-schedule',
+    title: 'Joining Date & Time',
+    subtitle: '',
+    tabs: [],
   },
 };
 
@@ -331,18 +340,22 @@ const ManageInterviews = () => {
     const nextParams = { section: targetKey, ...extraParams };
     setSearchParams(nextParams);
     const sec = SECTIONS[targetKey] || SECTIONS.daily;
-    setActiveSubTab(sec.tabs[0].id);
+    setActiveSubTab(sec.tabs[0]?.id || '');
   };
 
   const currentSection = SECTIONS[activeSectionKey] || SECTIONS.daily;
-  const [activeSubTab, setActiveSubTab] = useState(currentSection.tabs[0].id);
+  const [activeSubTab, setActiveSubTab] = useState(currentSection.tabs[0]?.id || '');
 
   const [records, setRecords] = useState([]);
+  const [joiningSchedules, setJoiningSchedules] = useState([]);
+  const [newSchedule, setNewSchedule] = useState({ date: '', time: '' });
+  const [savingSchedules, setSavingSchedules] = useState(false);
   const [agreementsVaultCount, setAgreementsVaultCount] = useState(0);
   const [search, setSearch] = useState('');
   const [branchFilter, setBranchFilter] = useState('');
   const [selected, setSelected] = useState(null);
   const [viewingCandidate, setViewingCandidate] = useState(null);
+  const [resetPasswordCandidate, setResetPasswordCandidate] = useState(null);
   const [form, setForm] = useState(emptyForm());
   const [formErrors, setFormErrors] = useState({});
   const [touched, setTouched] = useState({});
@@ -449,10 +462,33 @@ const ManageInterviews = () => {
 
   // Synchronize active subtab when switching section
   useEffect(() => {
-    if (!currentSection.tabs.some((t) => t.id === activeSubTab)) {
+    if (currentSection.tabs.length && !currentSection.tabs.some((t) => t.id === activeSubTab)) {
       setActiveSubTab(currentSection.tabs[0].id);
     }
   }, [activeSectionKey, currentSection]);
+
+  useEffect(() => {
+    if (activeSectionKey !== 'joining-schedule') return;
+    api
+      .get('/api/interviews/joining-schedules')
+      .then((res) => {
+        setJoiningSchedules(Array.isArray(res.data) ? res.data : []);
+      })
+      .catch(() => {});
+  }, [activeSectionKey]);
+
+  const persistJoiningSchedules = async (nextList) => {
+    setSavingSchedules(true);
+    try {
+      const res = await api.put('/api/interviews/joining-schedules', { schedules: nextList });
+      setJoiningSchedules(Array.isArray(res.data) ? res.data : nextList);
+      feedback.success('Joining date & time saved');
+    } catch (err) {
+      feedback.error(getApiError(err, 'Unable to save joining date & time'));
+    } finally {
+      setSavingSchedules(false);
+    }
+  };
 
   // Compute counts for all tabs across all sections
   const counts = useMemo(() => {
@@ -482,6 +518,7 @@ const ManageInterviews = () => {
       Left: 0,
       Discontinued: 0,
       // Agreements
+      'pre-joining': 0,
       studio: records.length,
       vault: agreementsVaultCount,
       joining: 0,
@@ -491,6 +528,19 @@ const ManageInterviews = () => {
       const norm = normalizeStatus(record.status);
       const tNorm = normalizeStatus(record.trainingStatus);
       const stageNorm = normalizeStatus(record.stage);
+
+      // Pre-joining count (eligible or active in pre-joining workflow)
+      if (
+        record.preJoiningStatus === 'completed' ||
+        record.preJoiningStatus === 'mail_sent' ||
+        norm === 'selected' ||
+        norm === 'completed' ||
+        tNorm === 'completed' ||
+        norm.includes('probation') ||
+        norm.includes('joining')
+      ) {
+        result['pre-joining'] += 1;
+      }
 
       // Final stage / joining count
       if (
@@ -813,7 +863,7 @@ const ManageInterviews = () => {
                 Copy Assessment Link
               </ToolbarButton>
             )}
-            {activeSectionKey !== 'agreements' && activeSectionKey !== 'training' && (
+            {activeSectionKey !== 'agreements' && activeSectionKey !== 'training' && activeSectionKey !== 'joining-schedule' && (
               <ToolbarButton
                 icon={Download}
                 onClick={() =>
@@ -823,7 +873,7 @@ const ManageInterviews = () => {
                 Export CSV
               </ToolbarButton>
             )}
-            {activeSectionKey !== 'agreements' && (
+            {activeSectionKey !== 'agreements' && activeSectionKey !== 'joining-schedule' && (
               <button
                 type="button"
                 onClick={openCreate}
@@ -839,7 +889,8 @@ const ManageInterviews = () => {
       />
 
       {/* 2. Pipeline Subtabs with Clean Underline Indicator */}
-      <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar pt-1">
+      {currentSection.tabs.length > 0 && (
+        <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar pt-1">
         {currentSection.tabs.map((tab) => {
           const isActive = activeSubTab === tab.id;
           const count = counts[tab.id] ?? 0;
@@ -884,9 +935,83 @@ const ManageInterviews = () => {
           );
         })}
       </div>
+      )}
 
-      {/* 4. Main Section Body: Candidate Agreements Studio OR Unified Pipeline Tables */}
-      {activeSectionKey === 'agreements' ? (
+      {/* 4. Main Section Body */}
+      {activeSectionKey === 'joining-schedule' ? (
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-none p-4 shadow-2xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs">
+              <div>
+                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Joining Date
+                </label>
+                <input
+                  type="date"
+                  value={newSchedule.date}
+                  onChange={(e) => setNewSchedule((prev) => ({ ...prev, date: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-none border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Joining Time
+                </label>
+                <input
+                  type="time"
+                  value={newSchedule.time}
+                  onChange={(e) => setNewSchedule((prev) => ({ ...prev, time: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-none border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <button
+                  type="button"
+                  disabled={!newSchedule.date || !newSchedule.time || savingSchedules}
+                  onClick={() => {
+                    const next = [
+                      ...joiningSchedules,
+                      { id: `${Date.now()}`, date: newSchedule.date, time: newSchedule.time },
+                    ];
+                    setNewSchedule({ date: '', time: '' });
+                    persistJoiningSchedules(next);
+                  }}
+                  style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                  className="w-full px-4 py-2 rounded-none bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold cursor-pointer transition-colors"
+                >
+                  {savingSchedules ? 'Saving…' : 'Add'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {joiningSchedules.map((item) => (
+              <div
+                key={item.id}
+                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-none p-4 shadow-2xs flex items-center justify-between gap-4"
+              >
+                <div className="space-y-1">
+                  <div className="text-sm font-bold font-mono text-slate-900 dark:text-white">
+                    {item.date}
+                  </div>
+                  <div className="text-xs font-mono text-slate-600 dark:text-slate-300">
+                    {item.time}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingSchedules}
+                  onClick={() => persistJoiningSchedules(joiningSchedules.filter((x) => x.id !== item.id))}
+                  className="px-3 py-1.5 rounded-none border border-slate-200 dark:border-slate-700 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : activeSectionKey === 'agreements' ? (
         <AgreementModule
           initialCandidateId={selectedAgreementCandidateId}
           activeTab={activeSubTab}
@@ -1088,9 +1213,9 @@ const ManageInterviews = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            navigate(`/interview/${record._id}`);
+                            setViewingCandidate(record);
                           }}
-                          title="View Candidate Profile"
+                          title="View Personal & Professional Information"
                         >
                           <Eye size={14} />
                         </button>
@@ -1099,14 +1224,36 @@ const ManageInterviews = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSelectedAgreementCandidateId(record._id);
-                            setMainSection('agreements');
-                            setActiveSubTab('studio');
-                            setSearchParams({ section: 'agreements', candidateId: record._id });
+                            if (record.preJoiningStatus === 'completed') {
+                              setSelectedAgreementCandidateId(record._id);
+                              setMainSection('agreements');
+                              setActiveSubTab('studio');
+                              setSearchParams({ section: 'agreements', candidateId: record._id });
+                            } else {
+                              feedback.warning('Candidate must submit the Pre-Joining form before opening Agreement Studio & Editor.');
+                              setMainSection('agreements');
+                              setActiveSubTab('pre-joining');
+                              setSearchParams({ section: 'agreements', tab: 'pre-joining' });
+                            }
                           }}
-                          title="Candidate Agreements & Policies"
+                          title={
+                            record.preJoiningStatus === 'completed'
+                              ? 'Open in Agreement Studio & Editor'
+                              : 'Awaiting Pre-Joining submission — open Pre-Joining dispatch'
+                          }
                         >
                           <FileSignature size={14} />
+                        </button>
+                        <button
+                          className="w-8 h-8 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setResetPasswordCandidate(record);
+                          }}
+                          title="Reset Assessment / Pre-Joining Password"
+                        >
+                          <KeyRound size={14} />
                         </button>
                         <button
                           className="w-8 h-8 rounded-lg text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
@@ -1463,6 +1610,11 @@ const ManageInterviews = () => {
           setMainSection(nextSec);
           setActiveSubTab(updated.status);
         }}
+      />
+
+      <ResetCandidatePasswordModal
+        candidate={resetPasswordCandidate}
+        onClose={() => setResetPasswordCandidate(null)}
       />
     </div>
   );

@@ -81,6 +81,68 @@ const getStageForStatus = (status) => {
   return 'Daily Candidates Update';
 };
 
+const uploadedDocSchema = new mongoose.Schema(
+  {
+    fileName: { type: String, trim: true, maxlength: 255 },
+    fileUrl: { type: String, trim: true, maxlength: 500 },
+    mimeType: { type: String, trim: true, maxlength: 100 },
+    fileSize: { type: Number, min: 0 },
+    uploadedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+const preJoiningDataSchema = new mongoose.Schema(
+  {
+    // Step 1: Personal, Medical & Emergency Contact Info
+    firstName: { type: String, trim: true, maxlength: 100 },
+    lastName: { type: String, trim: true, maxlength: 100 },
+    candidateName: { type: String, trim: true, maxlength: 200 },
+    email: { type: String, trim: true, lowercase: true, maxlength: 254 },
+    phoneNumber: { type: String, trim: true, maxlength: 30 },
+    candidateDOB: { type: String, trim: true, maxlength: 30 },
+    currentAddress: { type: String, trim: true, maxlength: 1000 },
+    sameAsCurrent: { type: Boolean, default: false },
+    permanentAddress: { type: String, trim: true, maxlength: 1000 },
+    citizenship: { type: String, trim: true, maxlength: 100, default: 'India' },
+    religion: { type: String, trim: true, maxlength: 100 },
+    bloodGroup: { type: String, trim: true, maxlength: 20 },
+    hasMedicalCondition: { type: String, enum: ['Yes', 'No'], default: 'No' },
+    requiresEmergencyTreatment: { type: String, enum: ['Yes', 'No'], default: 'No' },
+    emergencyContactName: { type: String, trim: true, maxlength: 150 },
+    emergencyContactRelation: { type: String, trim: true, maxlength: 80 },
+    emergencyContactPhone: { type: String, trim: true, maxlength: 30 },
+
+    // Step 2: Position, Shift & Experience Terms
+    positionApplyingFor: { type: String, trim: true, maxlength: 150 },
+    preferredJoiningDate: { type: String, trim: true, maxlength: 30 },
+    branch: { type: String, trim: true, maxlength: 100 },
+    isFirstJob: { type: String, enum: ['Yes', 'No'], default: 'No' },
+    preferredShift: { type: String, trim: true, maxlength: 80 },
+    workUnderPressure: { type: String, enum: ['Yes', 'No'], default: 'Yes' },
+    experienceInUsCanada: { type: String, enum: ['Yes', 'No'], default: 'No' },
+    whyInterested: { type: String, trim: true, maxlength: 2000 },
+    fresherTermsChecked: { type: Map, of: Boolean, default: {} },
+    experiencedTermsChecked: { type: Map, of: Boolean, default: {} },
+
+    // Step 3: Documents, Terms & 12 Company Policies
+    noPreviousDoc: { type: Boolean, default: false },
+    previousCompanyDoc: { type: uploadedDocSchema, default: null },
+    typeOfExit: { type: String, trim: true, maxlength: 100 },
+    lastWorkingDate: { type: String, trim: true, maxlength: 30 },
+    reasonForExit: { type: String, trim: true, maxlength: 1000 },
+    aadhaarFrontDoc: { type: uploadedDocSchema, default: null },
+    aadhaarBackDoc: { type: uploadedDocSchema, default: null },
+    panDoc: { type: uploadedDocSchema, default: null },
+    termsAccepted: { type: Boolean, default: false },
+    policiesAccepted: { type: Boolean, default: false },
+    acceptedPoliciesCount: { type: Number, min: 0, max: 12, default: 0 },
+    acceptedPolicyIds: { type: [Number], default: [] },
+    submittedAt: { type: Date },
+  },
+  { _id: false }
+);
+
 const recruitmentManagementSchema = new mongoose.Schema(
   {
     // Candidate Identity
@@ -134,6 +196,7 @@ const recruitmentManagementSchema = new mongoose.Schema(
     secondRoundBy: { type: String, trim: true, maxlength: 120 },
     replyStatus: { type: String, trim: true, maxlength: 80 },
     joiningDateProvided: { type: Date },
+    joiningTimeProvided: { type: String, trim: true, maxlength: 20 },
     candidateJoinedOn: { type: Date },
     trainingStatus: { type: String, trim: true, maxlength: 120 },
     trainingStartDate: { type: Date, index: true },
@@ -151,6 +214,12 @@ const recruitmentManagementSchema = new mongoose.Schema(
     incentiveStructure: { type: String, trim: true, maxlength: 500 },
     firstMailStatus: { type: String, trim: true, maxlength: 80 },
     finalMailStatus: { type: String, trim: true, maxlength: 80 },
+
+    // Pre-Joining Onboarding Form Fields
+    preJoiningStatus: { type: String, enum: ['pending', 'mail_sent', 'completed'], default: 'pending', index: true },
+    preJoiningSentAt: { type: Date },
+    preJoiningCompletedAt: { type: Date },
+    preJoiningData: { type: preJoiningDataSchema, default: () => ({}) },
 
     // Audit & Notes
     remarks: { type: String, trim: true, maxlength: 2000 },

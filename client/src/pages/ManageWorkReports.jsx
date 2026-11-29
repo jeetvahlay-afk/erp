@@ -6,10 +6,13 @@ import {
   Clock,
   FileCheck2,
   ListTodo,
+  Plus,
   Users,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api, { asArray, getApiError } from '../lib/api';
+import { feedback } from '../lib/feedback';
+import { useAuth } from '../context/AuthContext';
 import {
   Avatar,
   EmptyState,
@@ -18,14 +21,26 @@ import {
   formatNumber,
   LoadingState,
   MetricCard,
+  Modal,
   PageHeader,
   SearchInput,
   StatusBadge,
   TableShell,
+  ToolbarButton,
 } from '../components/ui/EnterpriseUI';
+
+const EMPTY_TASK_FORM = {
+  assignee: '',
+  title: '',
+  description: '',
+  priority: 'medium',
+  dueDate: '',
+};
 
 const ManageWorkReports = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isDepartmentScoped = user?.dataScope === 'department' && Boolean(user?.department);
   const [employees, setEmployees] = useState([]);
   const [reports, setReports] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -33,6 +48,10 @@ const ManageWorkReports = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignTargetLocked, setAssignTargetLocked] = useState(false);
+  const [assigning, setAssigning] = useState(false);
+  const [assignForm, setAssignForm] = useState(EMPTY_TASK_FORM);
 
   const load = async () => {
     try {
@@ -41,13 +60,55 @@ const ManageWorkReports = () => {
         api.get('/api/work-reports'),
         api.get('/api/tasks?scope=all'),
       ]);
-      setEmployees(asArray(usersResponse.data));
+      const allUsers = asArray(usersResponse.data);
+      const scopedUsers = isDepartmentScoped
+        ? allUsers.filter((item) => item.department === user.department)
+        : allUsers;
+      setEmployees(scopedUsers);
       setReports(asArray(reportsResponse.data));
       setTasks(asArray(tasksResponse.data));
     } catch (e) {
       setError(getApiError(e, 'Unable to load employees, work reports, and tasks'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openAssignModal = (assigneeId = '') => {
+    setAssignTargetLocked(Boolean(assigneeId));
+    setAssignForm({
+      ...EMPTY_TASK_FORM,
+      assignee: assigneeId || (employees[0]?._id || ''),
+    });
+    setAssignModalOpen(true);
+  };
+
+  const handleAssignTask = async (e) => {
+    e.preventDefault();
+    if (!assignForm.assignee) {
+      feedback.error('Please select an employee.');
+      return;
+    }
+    if (!assignForm.title.trim()) {
+      feedback.error('Task title is required.');
+      return;
+    }
+    setAssigning(true);
+    try {
+      await api.post('/api/tasks', {
+        ...assignForm,
+        title: assignForm.title.trim(),
+        description: assignForm.description.trim(),
+        isManagementTask: true,
+      });
+      feedback.success('Management task assigned to employee.');
+      setAssignModalOpen(false);
+      setAssignForm(EMPTY_TASK_FORM);
+      load();
+    } catch (err) {
+      feedback.error(getApiError(err, 'Unable to assign task'));
+    } finally {
+      setAssigning(false);
     }
   };
 
@@ -102,6 +163,11 @@ const ManageWorkReports = () => {
       <PageHeader
         title="Work Report Management"
         breadcrumbs={['HR Management', 'Work Reports & Tasks']}
+        actions={
+          <ToolbarButton primary icon={Plus} onClick={() => openAssignModal()}>
+            Assign Task
+          </ToolbarButton>
+        }
       />
 
       {/* 2. Metric KPI Cards */}
@@ -252,8 +318,20 @@ const ManageWorkReports = () => {
                         <span className="text-slate-400">No reports yet</span>
                       )}
                     </td>
-                    <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right text-slate-400 group-hover:text-blue-600 transition-colors">
-                      <ChevronRight size={16} className="inline-block" />
+                    <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openAssignModal(employee._id);
+                          }}
+                          className="px-2.5 py-1 text-[11px] font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
+                        >
+                          + Assign Task
+                        </button>
+                        <ChevronRight size={16} className="inline-block text-slate-400 group-hover:text-blue-600 transition-colors" />
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -272,6 +350,7 @@ const ManageWorkReports = () => {
                 <tr className="border-b border-slate-100 bg-white text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   <th className="py-2.5 pl-4 sm:pl-5 pr-2.5">TASK TITLE</th>
                   <th className="py-2.5 px-2.5">ASSIGNEE</th>
+                  <th className="py-2.5 px-2.5">ASSIGNED BY</th>
                   <th className="py-2.5 px-2.5">PRIORITY</th>
                   <th className="py-2.5 px-2.5">STATUS</th>
                   <th className="py-2.5 px-2.5">DUE DATE</th>
@@ -283,9 +362,16 @@ const ManageWorkReports = () => {
                   <tr key={task._id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-2.5 pl-4 sm:pl-5 pr-2.5">
                       <div>
-                        <strong className="block text-slate-900 font-bold leading-tight">
-                          {task.title}
-                        </strong>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <strong className="text-slate-900 font-bold leading-tight">
+                            {task.title}
+                          </strong>
+                          {(task.isManagementTask || (task.assignedBy && task.assignee && String(task.assignedBy._id || task.assignedBy) !== String(task.assignee._id || task.assignee))) && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              Management Task
+                            </span>
+                          )}
+                        </div>
                         {task.description && (
                           <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
                             {task.description}
@@ -295,11 +381,14 @@ const ManageWorkReports = () => {
                     </td>
                     <td className="py-2.5 px-2.5">
                       <div className="flex items-center gap-2">
-                        <Avatar user={task.assignee} size="xs" />
+                        <Avatar user={task.assignee} size="sm" />
                         <span className="font-medium text-slate-800">
                           {task.assignee?.name || 'Unassigned'}
                         </span>
                       </div>
+                    </td>
+                    <td className="py-2.5 px-2.5 text-slate-600 font-medium">
+                      {task.assignedBy?.name || 'Self'}
                     </td>
                     <td className="py-2.5 px-2.5">
                       <span
@@ -364,6 +453,108 @@ const ManageWorkReports = () => {
           )
         )}
       </TableShell>
+
+      <Modal
+        open={assignModalOpen}
+        title="Assign Management Task"
+        subtitle="Assign a task to an employee. It will appear in their My Tasks list as a Management Task."
+        onClose={() => setAssignModalOpen(false)}
+        footer={
+          <>
+            <ToolbarButton onClick={() => setAssignModalOpen(false)}>Cancel</ToolbarButton>
+            <ToolbarButton primary disabled={assigning} onClick={handleAssignTask}>
+              {assigning ? 'Assigning…' : 'Assign Task'}
+            </ToolbarButton>
+          </>
+        }
+      >
+        <form onSubmit={handleAssignTask} className="space-y-3.5 text-xs">
+          {assignTargetLocked ? (
+            (() => {
+              const targetEmp = employees.find((emp) => emp._id === assignForm.assignee);
+              return (
+                <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <Avatar user={targetEmp} size="sm" />
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                      Assigning To
+                    </span>
+                    <span className="text-xs font-bold text-slate-900 truncate block">
+                      {targetEmp?.name || 'Selected Employee'} ({targetEmp?.employeeId || targetEmp?.department || 'Staff'})
+                    </span>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Assign To Employee <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={assignForm.assignee}
+                onChange={(e) => setAssignForm((cur) => ({ ...cur, assignee: e.target.value }))}
+                className="w-full bg-slate-50 border border-slate-200/90 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500 cursor-pointer"
+              >
+                <option value="">Select an employee…</option>
+                {employees.map((emp) => (
+                  <option key={emp._id} value={emp._id}>
+                    {emp.name} ({emp.employeeId || emp.department || 'Staff'})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Task Title <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              placeholder="Enter task title..."
+              value={assignForm.title}
+              onChange={(e) => setAssignForm((cur) => ({ ...cur, title: e.target.value }))}
+              className="w-full bg-slate-50 border border-slate-200/90 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">Description</label>
+            <textarea
+              rows={3}
+              placeholder="Optional instructions or deliverables..."
+              value={assignForm.description}
+              onChange={(e) => setAssignForm((cur) => ({ ...cur, description: e.target.value }))}
+              className="w-full bg-slate-50 border border-slate-200/90 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Priority</label>
+              <select
+                value={assignForm.priority}
+                onChange={(e) => setAssignForm((cur) => ({ ...cur, priority: e.target.value }))}
+                className="w-full bg-slate-50 border border-slate-200/90 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-500 cursor-pointer"
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Due Date</label>
+              <input
+                type="date"
+                value={assignForm.dueDate}
+                onChange={(e) => setAssignForm((cur) => ({ ...cur, dueDate: e.target.value }))}
+                className="w-full bg-slate-50 border border-slate-200/90 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

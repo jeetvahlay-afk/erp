@@ -15,7 +15,6 @@ import {
   Eye,
   FileCheck,
   FileText,
-  GraduationCap,
   Lock,
   Mail,
   MessageCircle,
@@ -742,19 +741,179 @@ const InterviewDetails = () => {
             )}
           </div>
 
-          {/* Card 3: Academic Background & Candidate Qualification */}
+          {/* Card 3: Personal Information */}
           <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-3.5">
             <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <span className="grid size-7 place-items-center rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-                <GraduationCap size={16} />
+              <span className="grid size-7 place-items-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+                <FileText size={16} />
               </span>
               <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                Qualifications & Academic Details
+                Personal Information
+              </h3>
+            </div>
+
+            <div className="space-y-3 text-xs divide-y divide-slate-100 dark:divide-slate-800">
+              {/* Quick Contact Actions: Call, WhatsApp, Email */}
+              <div className="grid grid-cols-3 gap-2 pb-1">
+                {cleanPhone ? (
+                  <a
+                    href={`tel:${cleanPhone}`}
+                    className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-blue-50/70 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-bold text-xs transition border border-blue-200/80 dark:border-blue-900/60 shadow-2xs active:scale-95"
+                    title="Call candidate"
+                  >
+                    <PhoneCall size={16} className="mb-1 text-blue-600" />
+                    <span>Call</span>
+                  </a>
+                ) : (
+                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 text-slate-400 opacity-50">
+                    <Phone size={16} className="mb-1" />
+                    <span>Call</span>
+                  </div>
+                )}
+
+                {cleanPhone ? (
+                  <a
+                    href={`https://wa.me/${cleanPhone}?text=${encodeURIComponent(
+                      `Hello ${interview.candidateName}, this is regarding your application for the ${interview.candidatePost || 'role'} at Vahlay Consulting.`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-emerald-50/70 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold text-xs transition border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs active:scale-95"
+                    title="Message on WhatsApp"
+                  >
+                    <MessageCircle size={16} className="mb-1 fill-emerald-500 text-white" />
+                    <span>WhatsApp</span>
+                  </a>
+                ) : (
+                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 text-slate-400 opacity-50">
+                    <MessageCircle size={16} className="mb-1" />
+                    <span>WhatsApp</span>
+                  </div>
+                )}
+
+                {interview.email ? (
+                  <a
+                    href={`mailto:${interview.email}?subject=${encodeURIComponent(
+                      `Interview Update: ${interview.candidateName} (${interview.candidateCode || 'Candidate'})`
+                    )}`}
+                    className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-violet-50/70 hover:bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 font-bold text-xs transition border border-violet-200/80 dark:border-violet-900/60 shadow-2xs active:scale-95"
+                    title="Send Email"
+                  >
+                    <Mail size={16} className="mb-1 text-violet-600" />
+                    <span>Email</span>
+                  </a>
+                ) : (
+                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 text-slate-400 opacity-50">
+                    <Mail size={16} className="mb-1" />
+                    <span>Email</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Email Address */}
+              <div className="flex items-center justify-between pt-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Email</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[190px]">{interview.email || '—'}</span>
+                  {interview.email && (
+                    <button
+                      type="button"
+                      onClick={copyEmail}
+                      title="Copy email"
+                      className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer"
+                    >
+                      {copiedEmail ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Phone Number */}
+              <div className="flex items-center justify-between pt-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Phone Number</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-slate-900 dark:text-white">{interview.phoneNumber || '—'}</span>
+                  {interview.phoneNumber && (
+                    <button
+                      type="button"
+                      onClick={copyPhone}
+                      title="Copy phone"
+                      className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer"
+                    >
+                      {copiedPhone ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Gender & Marital Status */}
+              <div className="flex items-center justify-between pt-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Gender & Status</span>
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  {[interview.gender, interview.maritalStatus].filter(Boolean).join(' • ') || '—'}
+                </span>
+              </div>
+
+              {/* Current Location */}
+              <div className="flex items-center justify-between pt-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Location</span>
+                <span className="font-bold text-slate-900 dark:text-white">{interview.currentLocation || interview.branch || '—'}</span>
+              </div>
+
+              {/* Full Address */}
+              <div className="flex items-start justify-between pt-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Address</span>
+                <span className="font-semibold text-slate-900 dark:text-white text-right max-w-[200px]">
+                  {interview.address || '—'}
+                </span>
+              </div>
+
+              {/* Branch */}
+              <div className="flex items-center justify-between pt-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Branch</span>
+                <span className="font-bold text-slate-900 dark:text-white">{interview.branch || 'Ahmedabad Drive'}</span>
+              </div>
+
+              {/* Registered On */}
+              <div className="flex items-center justify-between pt-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Registered Date</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-300">
+                  {formatDate(interview.entryDate || interview.createdAt)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 4: Professional Details */}
+          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-3.5">
+            <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <span className="grid size-7 place-items-center rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400">
+                <Briefcase size={16} />
+              </span>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                Professional Details
               </h3>
             </div>
 
             <div className="space-y-3 text-xs divide-y divide-slate-100 dark:divide-slate-800">
               <div className="flex items-center justify-between pt-1">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Applied Position</span>
+                <span className="font-bold text-blue-600 dark:text-blue-400">{interview.candidatePost || 'Fullstack Developer'}</span>
+              </div>
+
+              <div className="flex items-center justify-between pt-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Department</span>
+                <span className="font-bold text-slate-900 dark:text-white">{interview.department || 'Technology'}</span>
+              </div>
+
+              <div className="flex items-center justify-between pt-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Experience Level</span>
+                <span className="font-bold text-slate-900 dark:text-white">
+                  {interview.experience || 'Fresher'} {interview.experienceType ? `(${interview.experienceType})` : ''}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between pt-2.5">
                 <span className="text-slate-500 dark:text-slate-400 font-medium">Degree / Course</span>
                 <span className="font-bold text-slate-900 dark:text-white">{interview.course || '—'}</span>
               </div>
@@ -767,124 +926,21 @@ const InterviewDetails = () => {
               </div>
 
               <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Experience Level</span>
-                <span className="font-bold text-slate-900 dark:text-white">
-                  {interview.experience || 'Fresher'} {interview.experienceType ? `(${interview.experienceType})` : ''}
-                </span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Reference</span>
+                <span className="font-semibold text-slate-900 dark:text-white">{interview.candidateReference || interview.reference || 'Direct'}</span>
               </div>
 
               <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Current Location</span>
-                <span className="font-bold text-slate-900 dark:text-white">{interview.currentLocation || '—'}</span>
-              </div>
-
-              <div className="flex items-start justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Full Address</span>
-                <span className="font-semibold text-slate-900 dark:text-white text-right max-w-[200px]">
-                  {interview.address || '—'}
-                </span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Pipeline Stage</span>
+                <span className="font-bold text-slate-900 dark:text-white">{interview.stage || 'Daily Candidates'}</span>
               </div>
 
               <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Gender & Status</span>
-                <span className="font-semibold text-slate-900 dark:text-white">
-                  {[interview.gender, interview.maritalStatus].filter(Boolean).join(' • ') || '—'}
-                </span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Current Status</span>
+                <StatusBadge tone={getStatusTone(interview.status)}>
+                  {interview.status}
+                </StatusBadge>
               </div>
-            </div>
-          </div>
-
-          {/* Card 4: Recruiter Quick Connect */}
-          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-3">
-            <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <span>Recruiter Quick Connect</span>
-              <span className="text-[10px] text-slate-400 font-normal">Direct Outreach</span>
-            </h3>
-
-            <div className="grid grid-cols-3 gap-2">
-              {cleanPhone ? (
-                <a
-                  href={`tel:${cleanPhone}`}
-                  className="flex flex-col items-center justify-center p-3 rounded-2xl bg-blue-50/70 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-bold text-xs transition border border-blue-200/80 dark:border-blue-900/60 shadow-2xs active:scale-95"
-                  title="Call candidate"
-                >
-                  <PhoneCall size={18} className="mb-1 text-blue-600" />
-                  <span>Call</span>
-                </a>
-              ) : (
-                <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-50 text-slate-400 opacity-50">
-                  <Phone size={18} className="mb-1" />
-                  <span>Call</span>
-                </div>
-              )}
-
-              {cleanPhone ? (
-                <a
-                  href={`https://wa.me/${cleanPhone}?text=${encodeURIComponent(
-                    `Hello ${interview.candidateName}, this is regarding your application for the ${interview.candidatePost || 'role'} at Vahlay Consulting.`
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex flex-col items-center justify-center p-3 rounded-2xl bg-emerald-50/70 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold text-xs transition border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs active:scale-95"
-                  title="Message on WhatsApp"
-                >
-                  <MessageCircle size={18} className="mb-1 fill-emerald-500 text-white" />
-                  <span>WhatsApp</span>
-                </a>
-              ) : (
-                <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-50 text-slate-400 opacity-50">
-                  <MessageCircle size={18} className="mb-1" />
-                  <span>WhatsApp</span>
-                </div>
-              )}
-
-              {interview.email ? (
-                <a
-                  href={`mailto:${interview.email}?subject=${encodeURIComponent(
-                    `Interview Update: ${interview.candidateName} (${interview.candidateCode || 'Candidate'})`
-                  )}`}
-                  className="flex flex-col items-center justify-center p-3 rounded-2xl bg-violet-50/70 hover:bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 font-bold text-xs transition border border-violet-200/80 dark:border-violet-900/60 shadow-2xs active:scale-95"
-                  title="Send Email"
-                >
-                  <Mail size={18} className="mb-1 text-violet-600" />
-                  <span>Email</span>
-                </a>
-              ) : (
-                <div className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-50 text-slate-400 opacity-50">
-                  <Mail size={18} className="mb-1" />
-                  <span>Email</span>
-                </div>
-              )}
-            </div>
-
-            {/* Quick Copy Contact Bar */}
-            <div className="pt-2 space-y-1 text-xs text-slate-500">
-              <div className="flex items-center justify-between">
-                <span className="truncate">{interview.email || 'No email'}</span>
-                {interview.email && (
-                  <button
-                    type="button"
-                    onClick={copyEmail}
-                    className="hover:text-blue-600 p-1 cursor-pointer flex items-center gap-1 font-semibold text-[11px]"
-                  >
-                    {copiedEmail ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
-                    <span>{copiedEmail ? 'Copied' : 'Copy'}</span>
-                  </button>
-                )}
-              </div>
-              {interview.phoneNumber && (
-                <div className="flex items-center justify-between">
-                  <span className="truncate">{interview.phoneNumber}</span>
-                  <button
-                    type="button"
-                    onClick={copyPhone}
-                    className="hover:text-blue-600 p-1 cursor-pointer flex items-center gap-1 font-semibold text-[11px]"
-                  >
-                    {copiedPhone ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
-                    <span>{copiedPhone ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         </div>

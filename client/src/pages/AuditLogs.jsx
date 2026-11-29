@@ -5,6 +5,8 @@ import {
   Fingerprint,
   KeyRound,
   RefreshCw,
+  RotateCcw,
+  Search,
   ShieldCheck,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
@@ -12,7 +14,6 @@ import { downloadCsv } from '../lib/export';
 import {
   EmptyState,
   ErrorState,
-  formatDate,
   LoadingState,
   MetricCard,
   PageHeader,
@@ -21,6 +22,24 @@ import {
   TableShell,
   ToolbarButton,
 } from '../components/ui/EnterpriseUI';
+
+const formatDdMmYyyyTime = (value) => {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}-${mm}-${yyyy}, ${hh}:${min}`;
+};
+
+const isValidPickerDate = (val) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(val || ''))) return false;
+  const year = Number(val.slice(0, 4));
+  return year >= 2000 && year <= 2100;
+};
 
 const actionTone = (action = '') => {
   if (action.includes('login') || action.includes('auth')) return 'info';
@@ -33,11 +52,18 @@ const actionTone = (action = '') => {
 const AuditLogs = () => {
   const [state, setState] = useState({ items: [], pagination: null, loading: true, error: '' });
   const [page, setPage] = useState(1);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [search, setSearch] = useState('');
 
   const load = async () => {
     setState((current) => ({ ...current, loading: true, error: '' }));
     try {
-      const { data } = await api.get(`/api/audit-logs?page=${page}&limit=50`);
+      const params = new URLSearchParams({ page: String(page), limit: '50' });
+      if (isValidPickerDate(from)) params.set('from', from);
+      if (isValidPickerDate(to)) params.set('to', to);
+      if (search.trim()) params.set('search', search.trim());
+      const { data } = await api.get(`/api/audit-logs?${params.toString()}`);
       setState({ items: asArray(data), pagination: data.pagination, loading: false, error: '' });
     } catch (error) {
       setState((current) => ({
@@ -50,7 +76,14 @@ const AuditLogs = () => {
 
   useEffect(() => {
     load();
-  }, [page]);
+  }, [page, from, to, search]);
+
+  const resetFilters = () => {
+    setFrom('');
+    setTo('');
+    setSearch('');
+    setPage(1);
+  };
 
   if (state.loading && state.items.length === 0) return <LoadingState label="Loading audit trail…" />;
   if (state.error && state.items.length === 0) return <ErrorState message={state.error} retry={load} />;
@@ -118,7 +151,61 @@ const AuditLogs = () => {
       <TableShell
         title="Security & System Activity"
         summary="Append-only audit record of sensitive and administrative workforce actions"
-        tools={false}
+        toolbar={
+          <>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">From:</span>
+              <input
+                type="date"
+                min="2000-01-01"
+                max="2100-12-31"
+                value={from}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                  setPage(1);
+                }}
+                className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">To:</span>
+              <input
+                type="date"
+                min="2000-01-01"
+                max="2100-12-31"
+                value={to}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                  setPage(1);
+                }}
+                className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+              />
+            </div>
+            <div className="relative">
+              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search action, target, req..."
+                className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none w-44 sm:w-52"
+              />
+            </div>
+            {(from || to || search) && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl px-3 py-1.5 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RotateCcw size={13} />
+                <span>Reset</span>
+              </button>
+            )}
+          </>
+        }
         footer={
           <div className="flex items-center justify-between w-full">
             <span className="text-xs text-slate-500">
@@ -150,7 +237,7 @@ const AuditLogs = () => {
                   <td className="py-2.5 pl-4 sm:pl-5 pr-2.5 text-slate-600 whitespace-nowrap">
                     <div className="flex items-center gap-2">
                       <Clock size={13} className="text-slate-400" />
-                      <span>{formatDate(item.createdAt, { hour: '2-digit', minute: '2-digit' })}</span>
+                      <span>{formatDdMmYyyyTime(item.createdAt)}</span>
                     </div>
                   </td>
                   <td className="py-2.5 px-2.5">

@@ -3,8 +3,11 @@ const mongoose = require('mongoose');
 const breakSchema = new mongoose.Schema({
   id: { type: String, required: true, trim: true },
   breakType: { type: String, required: true, trim: true, maxlength: 120 },
-  fromTime: { type: String, required: true, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
-  toTime: { type: String, required: true, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
+  shiftId: { type: String, trim: true, default: '' },
+  shiftName: { type: String, trim: true, default: '' },
+  duration: { type: Number, min: 1, max: 240 },
+  fromTime: { type: String, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
+  toTime: { type: String, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
 }, { _id: false });
 
 const dailyScheduleSchema = new mongoose.Schema({

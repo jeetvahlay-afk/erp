@@ -117,28 +117,10 @@ const sendAgreementDispatchEmail = async ({ agreement, signingUrl }) => {
               </table>
 
               <!-- Action Call to Action Button -->
-              <div style="text-align: center; margin: 28px 0 24px 0;">
+              <div style="text-align: center; margin: 28px 0 12px 0;">
                 <a href="${targetUrl}" target="_blank" style="display: inline-block; background-color: #2563eb; color: #ffffff; font-size: 14px; font-weight: 700; text-decoration: none; padding: 14px 32px; border-radius: 8px; box-shadow: 0 2px 4px rgba(37, 99, 235, 0.3);">
-                  👉 Review &amp; Digitally Sign Document
+                  Review &amp; Digitally Sign Document
                 </a>
-              </div>
-
-              <!-- Direct Link Box -->
-              <div style="background-color: #f1f5f9; border: 1px dashed #cbd5e1; border-radius: 6px; padding: 12px; margin: 20px 0 20px 0;">
-                <p style="color: #64748b; font-size: 11px; margin: 0 0 6px 0; font-weight: 600;">
-                  If the button does not open directly, copy and paste this link in your browser:
-                </p>
-                <p style="color: #0284c7; font-size: 11px; margin: 0; word-break: break-all; font-family: monospace;">
-                  ${targetUrl}
-                </p>
-              </div>
-
-              <!-- Security Notice -->
-              <div style="border-left: 3px solid #dc2626; padding-left: 12px; margin-top: 24px;">
-                <p style="color: #64748b; font-size: 11px; margin: 0; line-height: 1.5;">
-                  <strong>Digital Signature Compliance:</strong> This document is protected by digital audit logging.
-                  Once signed, your digital signature, timestamp, and IP address will be legally bound to this record.
-                </p>
               </div>
             </td>
           </tr>
@@ -170,13 +152,13 @@ DOCUMENT DETAILS:
 Please click the secure link below to review and complete your digital signature:
 ${targetUrl}
 
-This document is protected by digital audit logging.
 Vahlay Consulting Inc. · Human Resources & Corporate Governance
 `;
 
   try {
     const result = await sendSystemEmail({
       to: recipientEmail,
+      routeKey: 'agreements',
       subject,
       text,
       html,
@@ -263,10 +245,6 @@ const sendAgreementSignedConfirmationToRecipient = async ({ agreement }) => {
                         <td style="padding: 5px 0; color: #64748b;">Signed Timestamp:</td>
                         <td style="padding: 5px 0; color: #0f172a; font-weight: 600;">${signedDateStr}</td>
                       </tr>
-                      <tr>
-                        <td style="padding: 5px 0; color: #64748b;">Verified IP:</td>
-                        <td style="padding: 5px 0; color: #0f172a; font-family: monospace;">${agreement.signedIp || 'Recorded'}</td>
-                      </tr>
                     </table>
                   </td>
                 </tr>
@@ -292,6 +270,7 @@ const sendAgreementSignedConfirmationToRecipient = async ({ agreement }) => {
   try {
     const result = await sendSystemEmail({
       to: recipientEmail,
+      routeKey: 'agreements',
       subject,
       text: `Dear ${candidateName},\n\nYour ${docTitle} has been successfully executed on ${signedDateStr}.\nView executed document: ${targetUrl}`,
       html,
@@ -365,10 +344,6 @@ const sendAgreementSignedAlertToHR = async ({ agreement }) => {
                         <td style="padding: 5px 0; color: #64748b;">Signed At:</td>
                         <td style="padding: 5px 0; color: #0f172a;">${signedDateStr}</td>
                       </tr>
-                      <tr>
-                        <td style="padding: 5px 0; color: #64748b;">IP Address:</td>
-                        <td style="padding: 5px 0; color: #0f172a; font-family: monospace;">${agreement.signedIp || 'Logged'}</td>
-                      </tr>
                     </table>
                   </td>
                 </tr>
@@ -394,6 +369,7 @@ const sendAgreementSignedAlertToHR = async ({ agreement }) => {
   try {
     const result = await sendSystemEmail({
       to: adminEmail,
+      routeKey: 'agreements',
       subject,
       text: `[Agreement Executed]\n\nRecipient: ${candidateName} (${agreement.candidateEmail})\nDocument: ${docTitle}\nBranch: ${office}\nSigned At: ${signedDateStr}\n\nReview in TeamHub ERP: ${erpVaultUrl}`,
       html,
@@ -405,8 +381,149 @@ const sendAgreementSignedAlertToHR = async ({ agreement }) => {
   }
 };
 
+/**
+ * SEND WAY: Dispatches an official pre-joining information form notification to candidate via SMTP
+ */
+const sendPreJoiningDispatchEmail = async ({ candidate, formUrl }) => {
+  const recipientEmail = String(candidate?.email || '').trim().toLowerCase();
+  if (!recipientEmail || !recipientEmail.includes('@')) {
+    logger.warn('Skipping pre-joining email: no valid recipient email provided', {
+      candidateId: candidate?._id,
+      recipientEmail,
+    });
+    return { ok: false, error: 'Recipient email is missing or invalid' };
+  }
+
+  const candidateName = candidate.candidateName || 'Valued Candidate';
+  const jobTitle = candidate.candidatePost || candidate.positionAppliedFor || 'Selected Associate';
+  const department = candidate.department || 'Operations';
+  const officeLocation = candidate.branch || 'Ahmedabad';
+  const targetUrl = formUrl || `${env.appBaseUrl}/pre-joining/${candidate._id}`;
+
+  const subject = `Action Required: Candidate Pre-Joining Information Form — Vahlay Consulting Inc.`;
+
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${subject}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9; padding: 32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+          ${getBrandEmailHeader('Candidate Onboarding & Dossier Setup', 'Pre-Joining Verification')}
+          
+          <tr>
+            <td style="padding: 32px 32px 24px 32px;">
+              <h2 style="color: #0f172a; font-size: 18px; font-weight: 700; margin: 0 0 16px 0;">
+                Dear ${candidateName},
+              </h2>
+              
+              <p style="color: #334155; font-size: 14px; line-height: 1.6; margin: 0 0 16px 0;">
+                Congratulations on your selection with <strong>Vahlay Consulting Inc.</strong>
+              </p>
+
+              <p style="color: #334155; font-size: 14px; line-height: 1.6; margin: 0 0 20px 0;">
+                Before we can issue your official employment agreements, policies, and appointment documentation, please complete our secure digital <strong>Pre-Joining Information Form</strong>. This enables our HR Directorate to verify your personal details, emergency contacts, statutory numbers, and bank account parameters for payroll configuration.
+              </p>
+
+              <!-- Candidate Parameters Summary Box -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin: 0 0 24px 0;">
+                <tr>
+                  <td style="padding: 16px 20px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 13px;">
+                      <tr>
+                        <td style="padding: 6px 0; color: #64748b; width: 140px; font-weight: 500;">Candidate:</td>
+                        <td style="padding: 6px 0; color: #0f172a; font-weight: 700;">${candidateName}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 6px 0; color: #64748b; font-weight: 500;">Email:</td>
+                        <td style="padding: 6px 0; color: #0f172a; font-weight: 600;">${recipientEmail}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 6px 0; color: #64748b; font-weight: 500;">Designation / Post:</td>
+                        <td style="padding: 6px 0; color: #0f172a; font-weight: 600;">${jobTitle}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 6px 0; color: #64748b; font-weight: 500;">Department:</td>
+                        <td style="padding: 6px 0; color: #0f172a; font-weight: 600;">${department}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 6px 0; color: #64748b; font-weight: 500;">Branch Office:</td>
+                        <td style="padding: 6px 0; color: #0f172a; font-weight: 600;">${officeLocation} Office</td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Action Call to Action Button -->
+              <div style="text-align: center; margin: 28px 0 12px 0;">
+                <a href="${targetUrl}" target="_blank" style="display: inline-block; background-color: #2563eb; color: #ffffff; font-size: 14px; font-weight: 700; text-decoration: none; padding: 14px 32px; border-radius: 8px; box-shadow: 0 2px 4px rgba(37, 99, 235, 0.3);">
+                  Complete Pre-Joining Form
+                </a>
+              </div>
+            </td>
+          </tr>
+
+          ${getBrandEmailFooter()}
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+`;
+
+  const text = `
+VAHLAY CONSULTING INC. — CANDIDATE PRE-JOINING NOTIFICATION
+Action Required: Candidate Pre-Joining Information Form
+
+Dear ${candidateName},
+
+Congratulations on your selection with Vahlay Consulting Inc.
+
+Before we can issue your official employment agreements, please complete our secure digital Pre-Joining Information Form:
+${targetUrl}
+
+CANDIDATE DETAILS:
+- Candidate: ${candidateName} (${recipientEmail})
+- Role: ${jobTitle}
+- Department: ${department}
+- Office: ${officeLocation} Office
+
+Vahlay Consulting Inc. · Human Resources & Corporate Governance
+`;
+
+  try {
+    const result = await sendSystemEmail({
+      to: recipientEmail,
+      routeKey: 'agreements',
+      subject,
+      text,
+      html,
+    });
+    logger.info(`Pre-joining dispatch email sent via SMTP to ${recipientEmail}`, {
+      candidateId: candidate._id,
+      messageId: result?.messageId,
+    });
+    return { ok: true, messageId: result?.messageId };
+  } catch (err) {
+    logger.error(`Failed to send pre-joining email via SMTP to ${recipientEmail}`, {
+      candidateId: candidate._id,
+      error: err.message,
+    });
+    return { ok: false, error: err.message };
+  }
+};
+
 module.exports = {
   sendAgreementDispatchEmail,
   sendAgreementSignedConfirmationToRecipient,
   sendAgreementSignedAlertToHR,
+  sendPreJoiningDispatchEmail,
 };

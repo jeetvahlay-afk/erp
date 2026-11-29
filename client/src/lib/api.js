@@ -115,8 +115,13 @@ export const unwrapApiEnvelope = (response) => {
 api.interceptors.response.use(
   unwrapApiEnvelope,
   (error) => {
-    const isAuthRequest = error.config?.url?.includes('/api/auth/login');
-    if (error.response?.status === 401 && !isAuthRequest) {
+    const requestUrl = error.config?.url || '';
+    const isNonSession401 =
+      requestUrl.includes('/api/auth/login')
+      || requestUrl.includes('/api/auth/verify')
+      || requestUrl.includes('/api/auth/break-passkey')
+      || requestUrl.includes('/api/breaks/');
+    if (error.response?.status === 401 && !isNonSession401) {
       clearSession();
       window.dispatchEvent(new CustomEvent('teamhub:session-expired'));
     }

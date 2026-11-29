@@ -18,7 +18,12 @@ const AssessmentIntro = () => {
         setLoading(true);
         const res = await axios.get(`/api/assessment/${candidateCode}/intro`);
         const raw = res.data?.data;
-        setData((raw && raw.assessmentTitle) ? raw : (raw?.data || raw));
+        const resultData = (raw && raw.assessmentTitle) ? raw : (raw?.data || raw);
+        if (resultData?.status === 'Completed') {
+          navigate(`/assessment/${candidateCode}/complete`, { replace: true });
+          return;
+        }
+        setData(resultData);
       } catch (err) {
         setError(err.response?.data?.message || 'Failed to load assessment information.');
       } finally {
@@ -44,8 +49,11 @@ const AssessmentIntro = () => {
     } catch (err) {
       console.warn('Fullscreen request blocked or unsupported:', err);
     }
-    const isCompleted = data?.status === 'Completed';
-    navigate(`/assessment/${candidateCode}/exam${isCompleted ? '?retake=true' : ''}`);
+    if (data?.status === 'Completed') {
+      navigate(`/assessment/${candidateCode}/complete`, { replace: true });
+      return;
+    }
+    navigate(`/assessment/${candidateCode}/exam`);
   };
 
   if (loading) {

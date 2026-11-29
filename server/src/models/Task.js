@@ -5,6 +5,7 @@ const taskSchema = new mongoose.Schema({
   description: { type: String, trim: true, maxlength: 3000, default: '' },
   assignee: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   assignedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  isManagementTask: { type: Boolean, default: false, index: true },
   status: { type: String, enum: ['pending', 'in progress', 'completed'], default: 'pending', index: true },
   priority: { type: String, enum: ['low', 'medium', 'high'], default: 'medium', index: true },
   dueDate: { type: Date, default: null, index: true },

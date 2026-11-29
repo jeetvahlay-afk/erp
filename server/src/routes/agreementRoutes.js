@@ -13,6 +13,11 @@ const {
   deleteAgreement,
   uploadAgreementDoc,
   getAgreementStats,
+  loginPublicPreJoining,
+  requirePreJoiningAuth,
+  getPublicPreJoiningCandidate,
+  submitPublicPreJoiningForm,
+  sendPreJoiningEmailHandler,
 } = require('../controllers/agreementController');
 const { protect, authorizeAccess } = require('../middleware/authMiddleware');
 const AppError = require('../utils/AppError');
@@ -45,12 +50,23 @@ const upload = multer({
   },
 });
 
-// Public routes for candidate online viewing and signing
+// Public routes for candidate online viewing and signing & pre-joining dossier
 router.get('/public/:id', getPublicAgreement);
 router.post('/public/:id/sign', signAgreement);
+router.post('/pre-joining/public/login', loginPublicPreJoining);
+router.get('/pre-joining/public/:id', getPublicPreJoiningCandidate);
+router.post('/pre-joining/public/upload', requirePreJoiningAuth, upload.single('file'), uploadAgreementDoc);
+router.post('/pre-joining/public', submitPublicPreJoiningForm);
+router.post('/pre-joining/public/:id', submitPublicPreJoiningForm);
 
 // Protected routes for administration and recruitment management
 router.use(protect);
+
+router.post(
+  '/pre-joining/:candidateId/send-email',
+  authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.write', 'recruitment.create'] }),
+  sendPreJoiningEmailHandler
+);
 
 router.get(
   '/stats',

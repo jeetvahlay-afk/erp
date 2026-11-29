@@ -158,6 +158,19 @@ const EmployeeDetails = () => {
   const avatarInputRef = useRef(null);
 
   const handleProbationDecision = async (decision, durationMonths = 1, reason = '') => {
+    const labelMap = {
+      official: `convert ${employee?.name || 'this candidate'} to an Official Employee`,
+      extend: `extend ${employee?.name || 'this candidate'}'s probation by ${durationMonths} month(s)`,
+      terminate: `reject ${employee?.name || 'this candidate'} and mark them Ineligible`,
+    };
+    const accepted = await feedback.confirm(`Do you want to ${labelMap[decision] || 'proceed'}?`, {
+      title: 'Confirm Action',
+      confirmLabel: 'Yes',
+      cancelLabel: 'No',
+      tone: decision === 'terminate' ? 'danger' : 'warning',
+    });
+    if (!accepted) return;
+
     setProbationDeciding(true);
     try {
       const res = await api.post(`/api/users/${employee._id}/probation-decision`, {
@@ -168,8 +181,10 @@ const EmployeeDetails = () => {
       feedback.success(res.data?.message || 'Decision recorded successfully');
       setEmployee(res.data?.user || {
         ...employee,
+        isActive: decision === 'terminate' ? false : employee.isActive,
         employmentType: decision === 'official' ? 'Full Time' : employee.employmentType,
-        probationStatus: decision === 'official' ? 'Completed' : 'Extended',
+        probationStatus:
+          decision === 'official' ? 'Completed' : decision === 'terminate' ? 'Terminated' : 'Extended',
       });
       load();
     } catch (err) {
@@ -413,7 +428,7 @@ const EmployeeDetails = () => {
                   setOffboardForm({
                     exitDate: new Date().toISOString().slice(0, 10),
                     reason: '',
-                    separationType: 'Resigned',
+                    separationType: isProbation ? 'Ineligible' : 'Resigned',
                   });
                   setOffboardOpen(true);
                 }}
@@ -452,7 +467,7 @@ const EmployeeDetails = () => {
       />
 
       {/* 3-Month Probation Milestone Decision Prompt Banner */}
-      {isProbation && daysInProbation >= 90 && (
+      {isProbation && employee?.isActive !== false && employee?.probationStatus !== 'Terminated' && daysInProbation >= 90 && (
         <div className="mb-4 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border-2 border-amber-400 dark:border-amber-600 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -467,7 +482,7 @@ const EmployeeDetails = () => {
               this <span className="text-amber-600 dark:text-amber-400 font-bold">{employee.name}</span> candidate completed 3 months of the probation period do you want to convert him/her into the official employee or not
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               disabled={probationDeciding}
@@ -484,6 +499,14 @@ const EmployeeDetails = () => {
               className="px-3.5 py-2.5 rounded-xl border border-amber-300 dark:border-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-xs font-semibold transition cursor-pointer"
             >
               Extend Probation
+            </button>
+            <button
+              type="button"
+              disabled={probationDeciding}
+              onClick={() => handleProbationDecision('terminate')}
+              className="px-3.5 py-2.5 rounded-xl border border-rose-300 dark:border-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-semibold transition cursor-pointer"
+            >
+              Reject / Ineligible
             </button>
           </div>
         </div>
@@ -855,7 +878,7 @@ const EmployeeDetails = () => {
                     setOffboardForm({
                       exitDate: new Date().toISOString().slice(0, 10),
                       reason: '',
-                      separationType: 'Resigned',
+                      separationType: isProbation ? 'Ineligible' : 'Resigned',
                     });
                     setOffboardOpen(true);
                   }}
@@ -1556,10 +1579,10 @@ const EmployeeDetails = () => {
         </div>
       </div>
 
-      {/* Deactivate Employee Modal */}
+      {/* Deactivate Employee / Trainee Modal */}
       <Modal
         open={offboardOpen}
-        title="Deactivate Employee"
+        title={isProbation ? 'Deactivate Trainee' : 'Deactivate Employee'}
         subtitle={`Mark ${employee?.name} as inactive/separated from the organization.`}
         onClose={() => !offboarding && setOffboardOpen(false)}
         size="sm"
@@ -1587,23 +1610,26 @@ const EmployeeDetails = () => {
         <div className="space-y-4 text-xs">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Separation Type / Deactivation Type
+              {isProbation ? 'Trainee / Candidate Stage' : 'Separation Type / Deactivation Type'}
             </label>
             <select
               value={offboardForm.separationType}
               onChange={(e) => setOffboardForm({ ...offboardForm, separationType: e.target.value })}
               className="w-full px-3.5 py-2 border border-slate-200/90 rounded-xl text-xs bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             >
-              {[
-                'Resigned',
-                'Terminated',
-                'Absconded',
-                'Retired',
-                'Contract Ended',
-                'Personal Reasons',
-                'Performance Issue',
-                'Other',
-              ].map((t) => (
+              {(isProbation
+                ? ['Ineligible', 'Left', 'Discontinued']
+                : [
+                    'Resigned',
+                    'Terminated',
+                    'Absconded',
+                    'Retired',
+                    'Contract Ended',
+                    'Personal Reasons',
+                    'Performance Issue',
+                    'Other',
+                  ]
+              ).map((t) => (
                 <option key={t} value={t}>
                   {t}
                 </option>

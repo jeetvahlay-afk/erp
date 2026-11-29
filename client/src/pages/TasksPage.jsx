@@ -7,6 +7,7 @@ import {
   ListTodo,
   Plus,
   Sparkles,
+  UserCheck,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
@@ -109,6 +110,12 @@ const TasksPage = ({ view = 'my' }) => {
 
   const taskCard = (task) => {
     const overdue = isOverdue(task);
+    const isManagement = Boolean(
+      task.isManagementTask ||
+        (task.assignedBy &&
+          task.assignee &&
+          String(task.assignedBy._id || task.assignedBy) !== String(task.assignee._id || task.assignee))
+    );
     return (
       <article
         key={task._id}
@@ -124,22 +131,36 @@ const TasksPage = ({ view = 'my' }) => {
         } ${draggingId === task._id ? 'opacity-40 scale-95' : ''}`}
       >
         <div className="flex items-center justify-between gap-2 mb-2">
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-              priorityBadges[task.priority] || priorityBadges.medium
-            }`}
-          >
-            {task.priority}
-          </span>
-          <GripVertical size={14} className="text-slate-300 hover:text-slate-500" />
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                priorityBadges[task.priority] || priorityBadges.medium
+              }`}
+            >
+              {task.priority}
+            </span>
+            {isManagement && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/80">
+                Management Task
+              </span>
+            )}
+          </div>
+          <GripVertical size={14} className="text-slate-300 hover:text-slate-500 shrink-0" />
         </div>
 
         <h4 className="text-xs font-bold text-slate-900 leading-snug mb-1">{task.title}</h4>
 
         {task.description && (
-          <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed mb-3 font-normal">
+          <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed mb-2.5 font-normal">
             {task.description}
           </p>
+        )}
+
+        {isManagement && (
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-indigo-700 bg-indigo-50/60 border border-indigo-100 rounded-lg px-2 py-1 mb-2.5">
+            <UserCheck size={12} className="shrink-0" />
+            <span className="truncate">Assigned by {task.assignedBy?.name || 'Management'}</span>
+          </div>
         )}
 
         <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 text-[11px]">

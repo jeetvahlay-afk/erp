@@ -129,6 +129,16 @@ const ManageProfileRequests = () => {
 
   const submitDecision = async () => {
     if (!decisionModal.request) return;
+    const accepted = await feedback.confirm(
+      `Do you want to ${decisionModal.status} this profile update request?`,
+      {
+        title: 'Confirm Action',
+        confirmLabel: 'Yes',
+        cancelLabel: 'No',
+        tone: decisionModal.status === 'rejected' ? 'danger' : 'warning',
+      }
+    );
+    if (!accepted) return;
     setDecisionModal((prev) => ({ ...prev, submitting: true }));
     try {
       const { data } = await api.put(`/api/profile-requests/${decisionModal.request._id}`, {

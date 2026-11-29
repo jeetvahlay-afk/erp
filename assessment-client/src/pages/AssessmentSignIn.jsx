@@ -42,7 +42,10 @@ const AssessmentSignIn = () => {
         payload.data?.candidateCode;
 
       if (candidateCode) {
-        // Step 3 complete -> proceed to Step 4: Declaration
+        if (candidate?.status === 'Completed' || payload.data?.status === 'Completed') {
+          navigate(`/assessment/${candidateCode}/complete`, { replace: true });
+          return;
+        }
         navigate(`/assessment/${candidateCode}/intro`);
       } else {
         setError('Unable to load candidate assessment record.');
@@ -79,12 +82,9 @@ const AssessmentSignIn = () => {
               style={{ color: 'var(--erp-primary, #2563eb)' }}
               className="text-xs font-bold uppercase tracking-wider mb-2"
             >
-              STEP 3 OF 6 · ASSESSMENT DESK SIGN IN
+            SIGN IN
             </div>
             <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Assessment Desk Sign In</h1>
-            <p className="text-xs text-gray-500 mt-1">
-              Sign in with your registered Gmail address and password to start your assessment
-            </p>
           </div>
 
           {verifiedSuccessMessage && (
@@ -103,13 +103,13 @@ const AssessmentSignIn = () => {
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
               <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
-                Gmail Address, Candidate Code, or Phone
+                Gmail Address
               </label>
               <input
                 type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter email, candidate code, or phone number"
+                placeholder="Enter your mail"
                 required
                 className="w-full px-3.5 py-2.5 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--erp-primary,#2563eb)]/20 focus:border-[var(--erp-primary,#2563eb)] transition"
               />

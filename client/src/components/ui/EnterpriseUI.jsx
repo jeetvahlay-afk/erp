@@ -15,8 +15,9 @@ import {
 } from 'lucide-react';
 import { downloadCsv, downloadExcel } from '../../lib/export';
 import WaveLoader from '../common/WaveLoader';
+import { MetricCardSkeleton, PageSkeleton, Skeleton, TableSkeleton } from '../common/Skeleton';
 
-export { WaveLoader };
+export { MetricCardSkeleton, PageSkeleton, Skeleton, TableSkeleton, WaveLoader };
 
 export const formatNumber = (value = 0) => new Intl.NumberFormat('en-IN').format(Number(value || 0));
 export const formatCurrency = (value = 0, currency = 'INR') => new Intl.NumberFormat('en-IN', {
@@ -84,9 +85,8 @@ export const MetricCard = ({ label, value, helper, icon: Icon, tone = 'blue', tr
     <Wrapper
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`bg-white dark:bg-[#111827] rounded-xl p-3.5 sm:p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center gap-3 text-left transition-all ${
-        onClick ? 'hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer' : ''
-      } ${className}`.trim()}
+      className={`bg-white dark:bg-[#111827] rounded-xl p-3.5 sm:p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center gap-3 text-left transition-all ${onClick ? 'hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer' : ''
+        } ${className}`.trim()}
       aria-label={`${label}: ${value}`}
     >
       {Icon && (
@@ -114,6 +114,7 @@ export const MetricCard = ({ label, value, helper, icon: Icon, tone = 'blue', tr
 };
 
 export const Avatar = ({ user, size = 'md', className = '' }) => {
+  const [imgFailed, setImgFailed] = useState(false);
   const name = user?.name || user?.candidateName || 'User';
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
   const sizeClasses = {
@@ -124,9 +125,17 @@ export const Avatar = ({ user, size = 'md', className = '' }) => {
   };
   const currentSize = sizeClasses[size] || sizeClasses.md;
 
-  if (user?.profileImage) {
+  if (user?.profileImage && !imgFailed) {
     const source = /^(https?:|data:|blob:|\/)/.test(user.profileImage) ? user.profileImage : `/api/users/${user._id}/avatar`;
-    return <img src={source} alt={name} className={`rounded-full object-cover ring-1 ring-slate-200 shrink-0 ${currentSize} ${className}`} />;
+    return (
+      <img
+        src={source}
+        alt={name}
+        loading="lazy"
+        onError={() => setImgFailed(true)}
+        className={`rounded-full object-cover ring-1 ring-slate-200 shrink-0 ${currentSize} ${className}`}
+      />
+    );
   }
   return (
     <span className={`rounded-full bg-slate-900 text-white font-bold flex items-center justify-center ring-1 ring-slate-200 shrink-0 ${currentSize} ${className}`} aria-hidden="true">
@@ -167,9 +176,17 @@ export const StatusBadge = ({ children, tone }) => {
   );
 };
 
-export const LoadingState = ({ label = 'Loading live data…', size = 'md' }) => (
-  <div className="flex flex-col items-center justify-center p-10 text-slate-400">
-    <WaveLoader label={label} size={size} />
+export const LoadingState = ({ label = 'Loading…', size = 'md' }) => (
+  <div
+    className={`w-full flex items-center justify-center ${size === 'sm' ? 'py-6' : 'py-14'}`}
+    role="status"
+    aria-live="polite"
+    aria-label={label}
+  >
+    <div className="flex items-center gap-2.5 text-slate-500 dark:text-slate-400">
+      <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      <span className="text-xs font-medium">{label}</span>
+    </div>
   </div>
 );
 
@@ -333,28 +350,60 @@ export const LineChart = ({ data = [], valueKey = 'value', labelKey = 'label', h
   );
 };
 
-export const SearchInput = ({ value, onChange, placeholder = 'Search...', className = '' }) => (
-  <div className={`relative flex-1 max-w-md ${className}`}>
-    <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-    <input
-      type="text"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      placeholder={placeholder}
-      className="w-full bg-slate-50/70 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl pl-9 pr-8 py-2 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
-    />
-    {value && (
-      <button
-        type="button"
-        onClick={() => onChange('')}
-        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1 cursor-pointer"
-        aria-label="Clear search"
-      >
-        <X size={13} />
-      </button>
-    )}
-  </div>
-);
+export const SearchInput = ({
+  value,
+  onChange,
+  placeholder = 'Search...',
+  className = '',
+  debounceMs = 250,
+}) => {
+  const [localValue, setLocalValue] = useState(value || '');
+
+  // Keep localValue in sync if parent value changes externally (e.g. resetFilters)
+  useEffect(() => {
+    setLocalValue(value || '');
+  }, [value]);
+
+  // Debounce propagation of onChange to parent
+  useEffect(() => {
+    if (debounceMs <= 0) {
+      onChange?.(localValue);
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      if (localValue !== value) {
+        onChange?.(localValue);
+      }
+    }, debounceMs);
+    return () => clearTimeout(timer);
+  }, [localValue, debounceMs, onChange, value]);
+
+  return (
+    <div className={`relative flex-1 max-w-md ${className}`}>
+      <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+      <input
+        type="text"
+        value={localValue}
+        onChange={(event) => setLocalValue(event.target.value)}
+        placeholder={placeholder}
+        className="w-full bg-slate-50/70 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl pl-9 pr-8 py-2 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+      />
+      {localValue && (
+        <button
+          type="button"
+          onClick={() => {
+            setLocalValue('');
+            onChange?.('');
+          }}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1 cursor-pointer"
+          aria-label="Clear search"
+        >
+          <X size={13} />
+        </button>
+      )}
+    </div>
+  );
+};
 
 export const TableShell = ({
   title, summary, toolbar, children, footer, className = '', tools = false,
@@ -522,13 +571,12 @@ export const Modal = ({
 export const ToolbarButton = ({ icon: Icon, children, primary = false, danger = false, className = '', ...props }) => (
   <button
     type="button"
-    className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer shadow-2xs ${
-      primary
-        ? 'bg-[#2563eb] hover:bg-blue-700 text-white'
-        : danger
+    className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer shadow-2xs ${primary
+      ? 'bg-[#2563eb] hover:bg-blue-700 text-white'
+      : danger
         ? 'bg-rose-600 hover:bg-rose-700 text-white'
         : 'bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700'
-    } ${className}`.trim()}
+      } ${className}`.trim()}
     {...props}
   >
     {Icon && <Icon size={15} />}

@@ -174,11 +174,30 @@ const getMe = asyncHandler(async (req, res) => {
 
 const verifyCredentials = asyncHandler(async (req, res) => {
   const password = validators.requiredString(req.body.password, 'password', { max: 128 });
-  const user = await User.findById(req.user._id).select('+password');
-  if (!user || !(await user.matchPassword(password))) {
-    throw new AppError('Invalid password', 401, 'INVALID_CREDENTIALS');
+  const user = await User.findById(req.user._id).select('+password +breakPasskey');
+  const validPasskey = user ? await user.matchBreakPasskey(password) : false;
+  const validPassword = user ? await user.matchPassword(password) : false;
+  if (!user || (!validPasskey && !validPassword)) {
+    throw new AppError('Invalid break passkey or password', 401, 'INVALID_CREDENTIALS');
   }
   res.json({ success: true });
+});
+
+const updateBreakPasskey = asyncHandler(async (req, res) => {
+  const oldPasskey = validators.requiredString(req.body?.oldPasskey, 'oldPasskey', { max: 20 });
+  const newPasskey = validators.requiredString(req.body?.newPasskey, 'newPasskey', { min: 4, max: 20 });
+  const user = await User.findById(req.user._id).select('+breakPasskey');
+  if (!user) throw new AppError('User account not found', 404, 'USER_NOT_FOUND');
+
+  const isOldValid = await user.matchBreakPasskey(oldPasskey);
+  if (!isOldValid) {
+    throw new AppError('Old PIN is incorrect', 401, 'INVALID_CREDENTIALS');
+  }
+
+  user.breakPasskey = newPasskey;
+  await user.save({ validateBeforeSave: false });
+  await writeAuditLog(req, 'auth.break_passkey_updated', 'User', user._id);
+  res.json({ message: 'Break passkey updated successfully.' });
 });
 
 const logoutUser = asyncHandler(async (req, res) => {
@@ -198,7 +217,7 @@ const forgotPassword = asyncHandler(async (req, res) => {
     await User.updateOne({ _id: user._id }, { $set: { passwordResetTokenHash: crypto.createHash('sha256').update(token).digest('hex'), passwordResetExpiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
     try {
       const link = new URL('/reset-password', env.appBaseUrl); link.searchParams.set('token', token);
-      await sendSystemEmail({ to: user.email, subject: '[TeamHub ERP] Reset your password', text: `A password reset was requested for your TeamHub ERP account.\n\nReset your password within 30 minutes: ${link}\n\nIf you did not request this, ignore this email.` });
+      await sendSystemEmail({ to: user.email, routeKey: 'system', subject: '[TeamHub ERP] Reset your password', text: `A password reset was requested for your TeamHub ERP account.\n\nReset your password within 30 minutes: ${link}\n\nIf you did not request this, ignore this email.` });
     } catch (error) {
       logger.error('Password reset email delivery failed', { userId: user._id, error: error.message });
     }
@@ -221,4 +240,4 @@ const resetPassword = asyncHandler(async (req, res) => {
   res.json({ message: 'Password reset successfully. You can now sign in.' });
 });
 
-module.exports = { registerUser, loginUser, getMe, verifyCredentials, logoutUser, forgotPassword, resetPassword };
+module.exports = { registerUser, loginUser, getMe, verifyCredentials, updateBreakPasskey, logoutUser, forgotPassword, resetPassword };

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import axios from '../api/client';
-import { CheckCircle2, ArrowRight, Home } from 'lucide-react';
+import { CheckCircle2, ArrowRight, AlertCircle } from 'lucide-react';
 import { AssessmentPortalHeader, AssessmentWatermark } from './AssessmentPortalHeader';
 
 const AssessmentComplete = () => {
@@ -22,20 +22,22 @@ const AssessmentComplete = () => {
         const res = await axios.get(`/api/assessment/${candidateCode}/result`);
         setCandidate(res.data?.data);
       } catch (err) {
-        console.warn('Could not fetch assessment details:', err);
+        console.warn('Could not fetch candidate details:', err);
       } finally {
         setLoading(false);
       }
     };
 
-    if (candidateCode && !stateData.fullName) {
+    if (candidateCode) {
       fetchCandidate();
     }
-  }, [candidateCode, stateData.fullName]);
+  }, [candidateCode]);
 
   const fullName = stateData.fullName || candidate?.fullName || '';
   const email = stateData.email || candidate?.email || '';
   const driveLocation = stateData.driveLocation || candidate?.driveLocation || 'Ahmedabad';
+  const positionAppliedFor = stateData.positionAppliedFor || candidate?.positionAppliedFor || '';
+  const isCompleted = candidate?.status === 'Completed';
 
   return (
     <div className="relative min-h-screen bg-[#fafafa] flex flex-col font-sans text-gray-800">
@@ -45,62 +47,79 @@ const AssessmentComplete = () => {
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-12">
         <div
           style={{ borderTopColor: 'var(--erp-primary, #2563eb)' }}
-          className="w-full max-w-2xl bg-white rounded-2xl shadow-sm border border-gray-100 border-t-4 p-8 sm:p-14 text-center"
+          className="w-full max-w-xl bg-white rounded-2xl shadow-sm border border-gray-100 border-t-4 p-8 sm:p-12 text-center"
         >
-          
-          {/* Header Tag - Exact match of Image 5 */}
-          <div
-            style={{ color: 'var(--erp-primary, #2563eb)' }}
-            className="text-xs font-bold uppercase tracking-wider mb-3"
-          >
-            GMAIL VERIFIED
+          <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-4 border border-emerald-100">
+            <CheckCircle2 className="w-8 h-8" />
           </div>
 
-          {/* Heading - Exact match of Image 5 */}
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 tracking-tight mb-4">
-            Registration complete
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight mb-2">
+            {isCompleted ? 'Assessment Completed' : 'Registration Complete'}
           </h1>
 
-          {/* Subtitle - Exact match of Image 5 */}
-          <p className="text-sm sm:text-base text-gray-600 max-w-lg mx-auto leading-relaxed mb-8">
-            Use your registered Gmail address and password to sign in at the assessment desk.
-          </p>
-
-          {/* Candidate ID Box */}
-          {candidateCode && (
-            <div className="inline-block bg-gray-50 border border-gray-200 rounded-xl px-8 py-5 mb-8 shadow-2xs">
-              <span className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
-                Candidate Assessment ID
-              </span>
-              <span
-                style={{ color: 'var(--erp-primary, #2563eb)' }}
-                className="font-mono text-xl sm:text-2xl font-bold tracking-wider select-all"
-              >
-                {candidateCode}
-              </span>
-              {fullName && (
-                <span className="block text-xs text-gray-600 mt-1 font-medium">
-                  {fullName} {email ? `(${email})` : ''}
-                </span>
-              )}
+          {stateData.autoSubmittedReason === 'tab_switch_prohibited' || stateData.autoSubmittedReason === 'tab_switch_exceeded' ? (
+            <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs text-left flex items-start space-x-3">
+              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <strong className="block font-bold mb-0.5">Assessment Automatically Submitted</strong>
+                <span>Tab switching or navigating away from the examination window is strictly prohibited. Your assessment was locked and submitted with your current recorded answers.</span>
+              </div>
             </div>
+          ) : stateData.autoSubmittedReason === 'time_expired' ? (
+            <div className="mb-6 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs">
+              Assessment submitted automatically as the time limit expired.
+            </div>
+          ) : (
+            <p className="text-xs sm:text-sm text-gray-600 mb-6 leading-relaxed max-w-md mx-auto">
+              {isCompleted
+                ? 'Your assessment has been submitted and recorded.'
+                : 'Your details have been verified. Please proceed to the Assessment Desk to sign in and begin.'}
+            </p>
           )}
 
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-            <button
-              onClick={() => navigate('/assessment/signin', { state: { email, candidateCode } })}
-              style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-              className="w-full sm:w-auto px-7 py-3 rounded-xl text-white font-semibold text-xs shadow-sm transition hover:opacity-90 flex items-center justify-center space-x-2 cursor-pointer"
-            >
-              <span>Go to Assessment Desk</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => navigate('/assessment/register')}
-              className="w-full sm:w-auto px-6 py-3 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-semibold text-xs transition cursor-pointer"
-            >
-              Back to Registration
-            </button>
+          {/* Candidate Details Card */}
+          <div className="bg-gray-50 border border-gray-200/80 rounded-xl p-5 mb-8 text-left space-y-3">
+            {fullName && (
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-gray-500 font-medium">Candidate Name:</span>
+                <span className="font-semibold text-gray-900">{fullName}</span>
+              </div>
+            )}
+            {email && (
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-gray-500 font-medium">Email Address:</span>
+                <span className="font-medium text-gray-800">{email}</span>
+              </div>
+            )}
+            {positionAppliedFor && (
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-gray-500 font-medium">Applied Position:</span>
+                <span className="font-medium text-gray-800">{positionAppliedFor}</span>
+              </div>
+            )}
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-gray-500 font-medium">Drive Location:</span>
+              <span className="font-medium text-gray-800">{driveLocation}</span>
+            </div>
+          </div>
+
+          {/* Action button */}
+          <div className="flex items-center justify-center">
+            {isCompleted ? (
+              <p className="text-xs text-gray-500 font-medium">
+                Your submission has been recorded. You may close this window.
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('/assessment/signin', { state: { email, candidateCode } })}
+                style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                className="w-full sm:w-auto px-7 py-3 rounded-xl text-white font-semibold text-xs shadow-sm transition hover:opacity-90 flex items-center justify-center space-x-2 cursor-pointer"
+              >
+                <span>Go to Assessment Desk</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </main>

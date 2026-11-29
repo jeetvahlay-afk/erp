@@ -1,4 +1,5 @@
 const Interview = require('../models/Interview');
+const Settings = require('../models/Settings');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
@@ -9,7 +10,7 @@ const { convertCandidateToProbationEmployee } = require('../services/trainingMil
 const FIELDS = [
   'entryDate', 'candidateName', 'stage', 'status', 'candidateReference', 'candidateCode', 'reference', 'branch', 'interviewDate',
   'candidatePost', 'interviewTime', 'phoneNumber', 'firstRoundBy', 'secondRoundBy', 'candidateDOB',
-  'email', 'replyStatus', 'joiningDateProvided', 'candidateJoinedOn', 'trainingStatus',
+  'email', 'replyStatus', 'joiningDateProvided', 'joiningTimeProvided', 'candidateJoinedOn', 'trainingStatus',
   'gender', 'maritalStatus', 'address', 'experience', 'experienceType', 'candidateType', 'cvUrl', 'interviewScore',
   'assessmentScore', 'remarks', 'comments', 'salaryStructure', 'incentiveStructure', 'firstMailStatus', 'finalMailStatus',
   'stageNotes', 'convertedUserId', 'probationStartDate', 'probationDurationMonths', 'probation3MonthNotified', 'probation3MonthDecision',
@@ -212,6 +213,31 @@ const uploadCandidateCv = asyncHandler(async (req, res) => {
   });
 });
 
+const getJoiningSchedules = asyncHandler(async (_req, res) => {
+  const doc = await Settings.findOne({ type: 'joining-schedules' }).lean();
+  res.json(Array.isArray(doc?.config) ? doc.config : []);
+});
+
+const saveJoiningSchedules = asyncHandler(async (req, res) => {
+  const list = Array.isArray(req.body?.schedules) ? req.body.schedules : [];
+  const cleaned = list
+    .filter((item) => item && item.date && item.time)
+    .slice(0, 50)
+    .map((item) => ({
+      id: String(item.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
+      date: String(item.date).trim().slice(0, 20),
+      time: String(item.time).trim().slice(0, 20),
+    }));
+
+  await Settings.findOneAndUpdate(
+    { type: 'joining-schedules' },
+    { $set: { config: cleaned, updatedBy: req.user._id } },
+    { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
+  );
+  await writeAuditLog(req, 'recruitment.joining_schedules_updated', 'Settings', undefined, { count: cleaned.length });
+  res.json(cleaned);
+});
+
 module.exports = {
   getInterviews,
   getInterviewById,
@@ -220,4 +246,6 @@ module.exports = {
   deleteInterview,
   decideProbation,
   uploadCandidateCv,
+  getJoiningSchedules,
+  saveJoiningSchedules,
 };

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   Calendar,
@@ -6,6 +7,7 @@ import {
   Copy,
   Download,
   Edit3,
+  ExternalLink,
   FileText,
   Lock,
   Mail,
@@ -136,6 +138,7 @@ const CandidateDetailsModal = ({
   onDelete,
   onUpdate,
 }) => {
+  const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
   const [movingRound, setMovingRound] = useState(false);
@@ -408,8 +411,22 @@ const CandidateDetailsModal = ({
           </div>
         </div>
 
-        {/* Action Buttons: Edit, Delete, Close */}
+        {/* Action Buttons: Dossier, Edit, Delete, Close */}
         <div className="flex items-center gap-2 self-end sm:self-center">
+          {candidate?._id && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onClose) onClose();
+                navigate(`/interview/${candidate._id}`);
+              }}
+              className="border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-semibold px-3 py-1.5 rounded-lg text-xs shadow-2xs flex items-center gap-1.5 transition cursor-pointer"
+              title="Open Full Talent Dossier"
+            >
+              <ExternalLink size={13} className="text-blue-500" />
+              <span>Full Dossier</span>
+            </button>
+          )}
           {onEdit && (
             <button
               type="button"

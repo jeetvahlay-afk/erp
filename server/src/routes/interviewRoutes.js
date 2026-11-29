@@ -12,6 +12,8 @@ const {
   deleteInterview,
   decideProbation,
   uploadCandidateCv,
+  getJoiningSchedules,
+  saveJoiningSchedules,
 } = require('../controllers/interviewController');
 const { protect, authorizeAccess } = require('../middleware/authMiddleware');
 
@@ -55,6 +57,8 @@ const roles = ['admin', 'super admin', 'recruiter', 'hr'];
 router.use(protect);
 router.get('/', authorizeAccess({ roles, permissions: ['recruitment.read'] }), getInterviews);
 router.get('/candidates', authorizeAccess({ roles, permissions: ['recruitment.read'] }), getInterviews);
+router.get('/joining-schedules', authorizeAccess({ roles, permissions: ['recruitment.read'] }), getJoiningSchedules);
+router.put('/joining-schedules', authorizeAccess({ roles, permissions: ['recruitment.write', 'recruitment.create'] }), saveJoiningSchedules);
 router.get('/:id', authorizeAccess({ roles, permissions: ['recruitment.read'] }), getInterviewById);
 router.post(
   '/upload-cv',

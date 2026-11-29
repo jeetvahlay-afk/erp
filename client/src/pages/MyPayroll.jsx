@@ -403,6 +403,7 @@ const MyPayroll = () => {
         <SalarySlipModal
           open={Boolean(slipRecord)}
           onClose={() => setSlipRecord(null)}
+          readOnly
           employee={
             slipRecord.user && typeof slipRecord.user === 'object'
               ? { ...authUser, ...slipRecord.user }
@@ -410,18 +411,28 @@ const MyPayroll = () => {
           }
           structure={{
             month: slipRecord.month,
+            empPan: slipRecord.empPan || slipRecord.user?.pan,
+            empNameOverride: slipRecord.empNameOverride,
+            empDesignationOverride: slipRecord.empDesignationOverride,
+            attendance: slipRecord.attendance,
             baseSalary: slipRecord.baseSalary || 0,
+            da: slipRecord.allowances?.da || 0,
             hra: slipRecord.allowances?.housing || 0,
+            conveyance: slipRecord.allowances?.conveyance || 0,
             transportAllowance: slipRecord.allowances?.transport || 0,
-            securityAllowance: 0,
-            otherAllowances:
-              (slipRecord.allowances?.bonus || 0) + (slipRecord.allowances?.other || 0),
+            medical: slipRecord.allowances?.medical || 0,
+            securityAllowance: slipRecord.allowances?.security || 0,
+            special: slipRecord.allowances?.special || 0,
+            otherAllowances: slipRecord.allowances?.other || 0,
+            bonus: slipRecord.allowances?.bonus || 0,
             pfDeduction: slipRecord.deductions?.pf || 0,
+            ptDeduction: slipRecord.deductions?.pt || 0,
             taxDeduction: slipRecord.deductions?.tax || 0,
             securityDeposit: slipRecord.deductions?.securityDeposit || 0,
+            unpaidLeave: slipRecord.deductions?.unpaidLeave || 0,
+            advance: slipRecord.deductions?.advance || 0,
             otherDeductions:
               (slipRecord.deductions?.insurance || 0) +
-              (slipRecord.deductions?.unpaidLeave || 0) +
               (slipRecord.deductions?.other || 0),
           }}
         />

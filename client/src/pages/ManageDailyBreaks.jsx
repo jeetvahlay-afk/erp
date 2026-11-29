@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Coffee,
   Edit2,
@@ -28,6 +30,12 @@ import {
 } from '../components/ui/EnterpriseUI';
 
 const today = new Date().toLocaleDateString('en-CA');
+const shiftIsoDate = (isoDate, deltaDays) => {
+  const base = new Date(`${isoDate || today}T00:00:00`);
+  if (Number.isNaN(base.getTime())) return today;
+  base.setDate(base.getDate() + deltaDays);
+  return base.toLocaleDateString('en-CA');
+};
 const emptyBreak = () => ({ id: crypto.randomUUID(), breakType: '', fromTime: '', toTime: '' });
 const displayTime = (value) =>
   value
@@ -38,8 +46,16 @@ const displayTime = (value) =>
       })
     : '—';
 
+const isValidPickerDate = (val) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(val || ''))) return false;
+  const year = Number(val.slice(0, 4));
+  return year >= 2000 && year <= 2100;
+};
+
 const ManageDailyBreaks = () => {
   const [selectedDate, setSelectedDate] = useState(today);
+  const [dateInput, setDateInput] = useState(today);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [breaks, setBreaks] = useState([]);
   const [isCustom, setIsCustom] = useState(false);
   const [requests, setRequests] = useState([]);
@@ -48,8 +64,15 @@ const ManageDailyBreaks = () => {
   const [editing, setEditing] = useState(null);
   const [state, setState] = useState({ loading: true, error: '', saving: false, processing: '' });
 
+  const selectDate = (nextDate) => {
+    setDateInput(nextDate);
+    if (isValidPickerDate(nextDate)) {
+      setSelectedDate(nextDate);
+    }
+  };
+
   const load = async () => {
-    setState((current) => ({ ...current, loading: true, error: '' }));
+    setState((current) => ({ ...current, loading: !hasLoaded, error: '' }));
     try {
       const [scheduleResponse, requestResponse] = await Promise.all([
         api.get(`/api/daily-breaks?date=${selectedDate}`),
@@ -58,6 +81,7 @@ const ManageDailyBreaks = () => {
       setBreaks(asArray(scheduleResponse.data.breaks));
       setIsCustom(Boolean(scheduleResponse.data.isCustom));
       setRequests(asArray(requestResponse.data));
+      setHasLoaded(true);
       setState({ loading: false, error: '', saving: false, processing: '' });
     } catch (error) {
       setState({
@@ -132,6 +156,13 @@ const ManageDailyBreaks = () => {
   };
 
   const decide = async (request, status) => {
+    const accepted = await feedback.confirm(`Do you want to ${status.toLowerCase()} this break request?`, {
+      title: 'Confirm Action',
+      confirmLabel: 'Yes',
+      cancelLabel: 'No',
+      tone: status === 'Rejected' ? 'danger' : 'warning',
+    });
+    if (!accepted) return;
     setState((current) => ({ ...current, processing: request._id }));
     try {
       await api.put(`/api/break-requests/${request._id}`, { status });
@@ -174,7 +205,7 @@ const ManageDailyBreaks = () => {
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   }, [requests, requestTab, requestHistoryFilter]);
 
-  if (state.loading) return <LoadingState label="Loading daily break administration…" />;
+  if (!hasLoaded && state.loading) return <LoadingState label="Loading daily break administration…" />;
   if (state.error) return <ErrorState message={state.error} retry={load} />;
 
   return (
@@ -183,13 +214,39 @@ const ManageDailyBreaks = () => {
         title="Daily Break Administration"
         breadcrumbs={['Administration', 'Daily Breaks']}
         actions={
-          <div className="flex items-center gap-3">
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer"
-            />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xs overflow-hidden">
+              <button
+                type="button"
+                onClick={() => selectDate(shiftIsoDate(selectedDate, -1))}
+                title="Previous Day"
+                className="px-2.5 py-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 border-r border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <input
+                type="date"
+                min="2000-01-01"
+                max="2100-12-31"
+                value={dateInput}
+                onChange={(e) => selectDate(e.target.value)}
+                onBlur={() => {
+                  if (!isValidPickerDate(dateInput)) setDateInput(selectedDate);
+                }}
+                className="px-2.5 py-1.5 bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+              />
+              <button
+                type="button"
+                onClick={() => selectDate(shiftIsoDate(selectedDate, 1))}
+                title="Next Day"
+                className="px-2.5 py-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 border-l border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+            {selectedDate !== today && (
+              <ToolbarButton onClick={() => selectDate(today)}>Today</ToolbarButton>
+            )}
             <ToolbarButton icon={RefreshCw} disabled={!isCustom || state.saving} onClick={revert}>
               Use Global Plan
             </ToolbarButton>
@@ -242,7 +299,11 @@ const ManageDailyBreaks = () => {
                         <p className="text-xs font-semibold text-slate-900">{item.breakType}</p>
                         <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
                           <Clock3 size={11} />
-                          {displayTime(item.fromTime)} – {displayTime(item.toTime)}
+                          {item.fromTime && item.toTime
+                            ? `${displayTime(item.fromTime)} – ${displayTime(item.toTime)}`
+                            : item.duration
+                              ? `${item.duration} min (${item.shiftName || 'All Shifts'})`
+                              : '—'}
                         </p>
                       </div>
                     </div>

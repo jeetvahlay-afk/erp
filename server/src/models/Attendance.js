@@ -41,8 +41,6 @@ attendanceSchema.pre('validate', function calculateHours() {
 
     if (this.isLatePenalty) {
       this.status = 'Half Day';
-    } else if (this.totalHours < 7) {
-      this.status = 'Half Day';
     } else if (this.isLateCheckIn) {
       this.status = 'Late';
     } else {
