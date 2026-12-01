@@ -3,6 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
+  --breakpoint-xs: 30rem;
   --font-sans: var(--erp-font-family, 'Plus Jakarta Sans', system-ui, sans-serif);
   --color-primary: var(--erp-primary, #2563eb);
   --color-primary-hover: color-mix(in srgb, var(--erp-primary, #2563eb) 85%, black);

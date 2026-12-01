@@ -11,6 +11,33 @@ const Settings = require('../models/Settings');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const { startOfLogicalShiftDay, createFromIST, getISTComponents, isIsoDate, isIsoMonth } = require('../utils/date');
+const { resolveShiftDetails } = require('./attendanceController');
+const {
+  EXCLUDED_DEPARTMENT_TARGET_ROLES,
+  departmentMatch,
+  isDepartmentScopedUser,
+  isSelfScopedUser,
+  isRestrictedScopeUser,
+  buildDepartmentUserQuery,
+  getDepartmentScopedUserIds,
+} = require('../utils/departmentScope');
+
+const applyScopeArgToUserFilter = (userFilter, scopeArg) => {
+  if (!scopeArg) return null;
+  if (typeof scopeArg === 'object' && scopeArg.selfUserId) {
+    userFilter._id = scopeArg.selfUserId;
+    return userFilter;
+  }
+  userFilter.department = departmentMatch(scopeArg);
+  userFilter.role = { $nin: EXCLUDED_DEPARTMENT_TARGET_ROLES };
+  return userFilter;
+};
+
+const toDashboardScopeArg = (reqUser) => {
+  if (isSelfScopedUser(reqUser)) return { selfUserId: reqUser._id };
+  if (isDepartmentScopedUser(reqUser)) return reqUser.department || '__UNASSIGNED_DEPT__';
+  return null;
+};
 
 const parseDashboardDate = (dateParam) => {
   if (dateParam && isIsoDate(dateParam)) {
@@ -45,7 +72,10 @@ const addDays = (value, amount) => {
   date.setDate(date.getDate() + amount);
   return date;
 };
-const isoMonth = (date = new Date()) => date.toISOString().slice(0, 7);
+const isoMonth = (date = new Date()) => {
+  const { year, month } = getISTComponents(date);
+  return `${year}-${String(month).padStart(2, '0')}`;
+};
 const sum = (values) => values.reduce((total, value) => total + Number(value || 0), 0);
 const round = (value, digits = 1) => Number(Number(value || 0).toFixed(digits));
 const percentage = (value, total) => (total > 0 ? round((value / total) * 100, 1) : 0);
@@ -76,9 +106,9 @@ const getLeavePolicy = async () => {
   };
 };
 
-const getDepartmentDistribution = (department = null) => {
+const getDepartmentDistribution = (scopeArg = null) => {
   const match = { deletedAt: null, isActive: true };
-  if (department) match.department = department;
+  applyScopeArgToUserFilter(match, scopeArg);
   return User.aggregate([
     { $match: match },
     { $group: { _id: { $ifNull: ['$department', 'Unassigned'] }, count: { $sum: 1 } } },
@@ -87,14 +117,14 @@ const getDepartmentDistribution = (department = null) => {
   ]);
 };
 
-const getWeeklyAttendance = async (department = null) => {
+const getWeeklyAttendance = async (scopeArg = null) => {
   const today = startOfDay();
   const from = addDays(today, -6);
   const userFilter = { deletedAt: null, isActive: true };
-  if (department) userFilter.department = department;
+  applyScopeArgToUserFilter(userFilter, scopeArg);
 
   const [scopedUserIds, activeEmployees] = await Promise.all([
-    department ? User.find(userFilter).distinct('_id') : null,
+    scopeArg ? User.find(userFilter).distinct('_id') : null,
     User.countDocuments(userFilter),
   ]);
 
@@ -132,14 +162,14 @@ const getWeeklyAttendance = async (department = null) => {
   });
 };
 
-const getMonthlyAttendance = async (department = null) => {
+const getMonthlyAttendance = async (scopeArg = null) => {
   const today = startOfDay();
   const mStart = startOfMonth(today);
   const userFilter = { deletedAt: null, isActive: true };
-  if (department) userFilter.department = department;
+  applyScopeArgToUserFilter(userFilter, scopeArg);
 
   const [scopedUserIds, activeEmployees] = await Promise.all([
-    department ? User.find(userFilter).distinct('_id') : null,
+    scopeArg ? User.find(userFilter).distinct('_id') : null,
     User.countDocuments(userFilter),
   ]);
 
@@ -202,38 +232,57 @@ const getMonthlyAttendance = async (department = null) => {
   });
 };
 
-const getPayrollTrend = async (department = null) => {
-  const monthStart = startOfMonth();
-  const months = Array.from({ length: 6 }, (_, index) => {
-    const date = new Date(monthStart.getFullYear(), monthStart.getMonth() - (5 - index), 1);
-    return { key: isoMonth(date), label: date.toLocaleDateString('en-US', { month: 'short' }) };
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const getPayrollTrend = async (scopeArg = null, { referenceDate = new Date(), monthsCount = 6 } = {}) => {
+  const { year: baseYear, month: baseMonth } = getISTComponents(referenceDate); // month is 1..12
+  const count = Math.max(1, Math.min(24, Number(monthsCount) || 6));
+  const months = Array.from({ length: count }, (_, index) => {
+    const offset = count - 1 - index;
+    const totalMonths = baseYear * 12 + (baseMonth - 1) - offset;
+    const y = Math.floor(totalMonths / 12);
+    const mZeroBased = ((totalMonths % 12) + 12) % 12;
+    return {
+      key: `${y}-${String(mZeroBased + 1).padStart(2, '0')}`,
+      label: SHORT_MONTHS[mZeroBased],
+    };
   });
   const match = { month: { $in: months.map((month) => month.key) } };
-  if (department) {
-    const deptUserIds = await User.find({ department, deletedAt: null }).distinct('_id');
-    match.user = { $in: deptUserIds };
+  if (scopeArg) {
+    const userFilter = applyScopeArgToUserFilter({ deletedAt: null }, scopeArg);
+    const scopedUserIds = await User.find(userFilter).distinct('_id');
+    match.user = { $in: scopedUserIds };
   }
   const rows = await Payroll.aggregate([
     { $match: match },
-    { $group: { _id: '$month', gross: { $sum: '$baseSalary' }, net: { $sum: '$netSalary' }, count: { $sum: 1 } } },
+    { $group: { _id: '$month', gross: { $sum: { $ifNull: ['$grossSalary', '$baseSalary'] } }, net: { $sum: '$netSalary' }, count: { $sum: 1 } } },
   ]);
   const byMonth = new Map(rows.map((row) => [row._id, row]));
   return months.map((month) => ({ ...month, ...(byMonth.get(month.key) || { gross: 0, net: 0, count: 0 }) }));
 };
 
-const getRecruitmentFunnel = async () => {
+const getRecruitmentFunnel = async (scopeArg = null) => {
   // Query all active recruitment candidates
-  const interviews = await Interview.find({ deletedAt: null })
+  const interviewFilter = { deletedAt: null };
+  if (scopeArg && typeof scopeArg === 'object' && scopeArg.selfUserId) {
+    interviewFilter.convertedUserId = scopeArg.selfUserId;
+  } else if (scopeArg) {
+    const deptRegex = departmentMatch(scopeArg);
+    interviewFilter.department = deptRegex || '__NONE__';
+  }
+  const interviews = await Interview.find(interviewFilter)
     .select('status stage trainingStatus email candidateCode')
     .lean();
 
   let assessmentCandidates = [];
-  try {
-    assessmentCandidates = await AssessmentCandidate.find()
-      .select('status colorCategory isVerified email candidateCode')
-      .lean();
-  } catch {
-    // silently continue if collection is empty
+  if (!scopeArg) {
+    try {
+      assessmentCandidates = await AssessmentCandidate.find()
+        .select('status colorCategory isVerified email candidateCode')
+        .lean();
+    } catch {
+      // silently continue if collection is empty
+    }
   }
 
   const interviewEmails = new Set(
@@ -344,57 +393,66 @@ const adminDashboard = async (query = {}, reqUser = null) => {
   const month = query.month && isIsoMonth(query.month) ? query.month : isoMonth(validDate);
   const monthStart = startOfMonth(validDate);
 
-  const isDeptScoped = reqUser?.dataScope === 'department' && reqUser.department;
-  const userFilter = { deletedAt: null };
-  if (isDeptScoped) userFilter.department = reqUser.department;
+  const isRestricted = isRestrictedScopeUser(reqUser);
+  const isSelfScoped = isSelfScopedUser(reqUser);
+  const userFilter = buildDepartmentUserQuery(reqUser, { deletedAt: null });
 
   const [scopedUserIds] = await Promise.all([
-    isDeptScoped ? User.find(userFilter).distinct('_id') : null,
+    isRestricted ? User.find(userFilter).distinct('_id') : null,
   ]);
 
   const attPresentQuery = { date: today, status: { $in: ['Present', 'Late', 'Half Day'] } };
   const attLateQuery = { date: today, $or: [{ status: 'Late' }, { isLateCheckIn: true }] };
   const leavePendingQuery = { status: 'Pending' };
   const payrollQuery = { month };
-  if (isDeptScoped) {
+  if (isRestricted) {
     attPresentQuery.user = { $in: scopedUserIds };
     attLateQuery.user = { $in: scopedUserIds };
     leavePendingQuery.user = { $in: scopedUserIds };
     payrollQuery.user = { $in: scopedUserIds };
   }
 
+  const interviewScope = isSelfScoped
+    ? { convertedUserId: reqUser._id }
+    : isRestricted
+      ? { department: departmentMatch(reqUser.department) || '__NONE__' }
+      : {};
+  const scopedDeptArg = toDashboardScopeArg(reqUser);
+
   const [
     totalEmployees, activeEmployees, inactiveEmployees, newJoiners, departments,
     presentToday, lateToday, pendingLeaves, payrollRows, upcomingInterviews,
-    distribution, weeklyAttendance, monthlyAttendance, payrollTrend, pendingApprovalRows, recentCandidates,
+    distribution, weeklyAttendance, monthlyAttendance, payrollTrend12, pendingApprovalRows, recentCandidates,
     recruitment, lateRows,
   ] = await Promise.all([
     User.countDocuments(userFilter),
     User.countDocuments({ ...userFilter, isActive: true }),
     User.countDocuments({ ...userFilter, isActive: false }),
     User.countDocuments({ ...userFilter, createdAt: { $gte: monthStart } }),
-    isDeptScoped ? 1 : Department.countDocuments({ isActive: true }),
+    isRestricted ? (reqUser.department ? 1 : 0) : Department.countDocuments({ isActive: true }),
     Attendance.countDocuments(attPresentQuery),
     Attendance.countDocuments(attLateQuery),
     Leave.countDocuments(leavePendingQuery),
     Payroll.find(payrollQuery).select('netSalary paymentStatus').lean(),
     Interview.countDocuments({
+      ...interviewScope,
       interviewDate: { $gte: startOfDay(validDate) },
       status: { $nin: ['Rejected', 'Joined', 'Completed', 'Left', 'Ineligible', 'Discontinued'] },
     }),
-    getDepartmentDistribution(isDeptScoped ? reqUser.department : null),
-    getWeeklyAttendance(isDeptScoped ? reqUser.department : null),
-    getMonthlyAttendance(isDeptScoped ? reqUser.department : null),
-    getPayrollTrend(isDeptScoped ? reqUser.department : null),
+    getDepartmentDistribution(scopedDeptArg),
+    getWeeklyAttendance(scopedDeptArg),
+    getMonthlyAttendance(scopedDeptArg),
+    getPayrollTrend(scopedDeptArg, { referenceDate: validDate, monthsCount: 12 }),
     Leave.find(leavePendingQuery).populate('user', 'name employeeId department profileImage').sort({ createdAt: 1 }).limit(5).lean(),
-    Interview.find().sort({ entryDate: -1, createdAt: -1 }).limit(5).lean(),
-    getRecruitmentFunnel(),
+    Interview.find(interviewScope).sort({ entryDate: -1, createdAt: -1 }).limit(5).lean(),
+    getRecruitmentFunnel(scopedDeptArg),
     Attendance.find(attLateQuery)
       .populate('user', 'name department employeeId profileImage')
       .sort({ loginTime: 1 })
       .limit(10)
       .lean(),
   ]);
+  const payrollTrend = payrollTrend12.slice(-6);
   const payrollNet = sum(payrollRows.map((row) => row.netSalary));
   const paidCount = payrollRows.filter((row) => row.paymentStatus === 'paid').length;
   return {
@@ -402,7 +460,7 @@ const adminDashboard = async (query = {}, reqUser = null) => {
     selectedDate: validDate.toISOString().slice(0, 10),
     selectedMonth: month,
     kpis: { totalEmployees, activeEmployees, inactiveEmployees, newJoiners, departments, presentToday, lateToday, absentToday: Math.max(0, activeEmployees - presentToday), pendingLeaves, upcomingInterviews, payrollNet, payrollCount: payrollRows.length, paidCount },
-    distribution, weeklyAttendance, monthlyAttendance, payrollTrend,
+    distribution, weeklyAttendance, monthlyAttendance, payrollTrend, payrollTrend12,
     pendingApprovals: pendingApprovalRows,
     recentCandidates,
     recruitment,
@@ -412,8 +470,16 @@ const adminDashboard = async (query = {}, reqUser = null) => {
 
 const employeeDashboard = async (user, query = {}) => {
   const validDate = parseDashboardDate(query.date);
-  const now = validDate;
-  const today = query.date && isIsoDate(query.date) ? startOfLogicalShiftDay(query.date) : startOfLogicalShiftDay(validDate);
+  const now = new Date();
+  const istNow = getISTComponents(now);
+  const todayIstIso = istNow
+    ? `${istNow.year}-${String(istNow.month + 1).padStart(2, '0')}-${String(istNow.date).padStart(2, '0')}`
+    : '';
+  const isViewingLiveToday = !query.date || !isIsoDate(query.date) || query.date === todayIstIso;
+  const shiftDetails = isViewingLiveToday ? await resolveShiftDetails(user, now) : null;
+  const today = shiftDetails
+    ? shiftDetails.logicalDate
+    : startOfLogicalShiftDay(query.date);
   const weekStart = addDays(startOfDay(validDate), -6);
   const monthStart = startOfMonth(validDate);
   const yearStart = startOfYear(validDate);
@@ -481,24 +547,31 @@ const hrDashboard = async (query = {}, reqUser = null) => {
   const month = query.month && isIsoMonth(query.month) ? query.month : isoMonth(validDate);
   const monthStart = startOfMonth(validDate);
 
-  const isDeptScoped = reqUser?.dataScope === 'department' && reqUser.department;
-  const userFilter = { deletedAt: null };
-  if (isDeptScoped) userFilter.department = reqUser.department;
+  const isRestricted = isRestrictedScopeUser(reqUser);
+  const isSelfScoped = isSelfScopedUser(reqUser);
+  const userFilter = buildDepartmentUserQuery(reqUser, { deletedAt: null });
 
   const [scopedUserIds] = await Promise.all([
-    isDeptScoped ? User.find(userFilter).distinct('_id') : null,
+    isRestricted ? User.find(userFilter).distinct('_id') : null,
   ]);
 
   const attPresentQuery = { date: today, status: { $in: ['Present', 'Late', 'Half Day'] } };
   const attLateQuery = { date: today, $or: [{ status: 'Late' }, { isLateCheckIn: true }] };
   const leavePendingQuery = { status: 'Pending' };
   const payrollMatch = { month };
-  if (isDeptScoped) {
+  if (isRestricted) {
     attPresentQuery.user = { $in: scopedUserIds };
     attLateQuery.user = { $in: scopedUserIds };
     leavePendingQuery.user = { $in: scopedUserIds };
     payrollMatch.user = { $in: scopedUserIds };
   }
+
+  const interviewScope = isSelfScoped
+    ? { convertedUserId: reqUser._id }
+    : isRestricted
+      ? { department: departmentMatch(reqUser.department) || '__NONE__' }
+      : {};
+  const scopedDeptArg = toDashboardScopeArg(reqUser);
 
   const [
     totalEmployees, activeEmployees, newJoiners, lateToday, attendanceToday,
@@ -511,11 +584,12 @@ const hrDashboard = async (query = {}, reqUser = null) => {
     Attendance.countDocuments(attLateQuery),
     Attendance.countDocuments(attPresentQuery),
     Payroll.aggregate([{ $match: payrollMatch }, { $group: { _id: null, net: { $sum: '$netSalary' }, count: { $sum: 1 } } }]),
-    getDepartmentDistribution(isDeptScoped ? reqUser.department : null),
-    getWeeklyAttendance(isDeptScoped ? reqUser.department : null),
-    getMonthlyAttendance(isDeptScoped ? reqUser.department : null),
+    getDepartmentDistribution(scopedDeptArg),
+    getWeeklyAttendance(scopedDeptArg),
+    getMonthlyAttendance(scopedDeptArg),
     Leave.find(leavePendingQuery).populate('user', 'name employeeId department profileImage').sort({ createdAt: 1 }).limit(6).lean(),
     Interview.find({
+      ...interviewScope,
       interviewDate: { $gte: startOfDay(validDate) },
       status: { $nin: ['Rejected', 'Joined', 'Completed', 'Left', 'Ineligible', 'Discontinued'] },
     })
@@ -528,7 +602,7 @@ const hrDashboard = async (query = {}, reqUser = null) => {
       .sort({ loginTime: 1 })
       .limit(10)
       .lean(),
-    getRecruitmentFunnel(),
+    getRecruitmentFunnel(scopedDeptArg),
   ]);
   return {
     view: 'hr', generatedAt: new Date(),
@@ -541,15 +615,15 @@ const hrDashboard = async (query = {}, reqUser = null) => {
 
 const payrollDashboard = async (query = {}, reqUser = null) => {
   const month = isoMonth();
-  const isDeptScoped = reqUser?.dataScope === 'department' && reqUser.department;
+  const isRestricted = isRestrictedScopeUser(reqUser);
   const match = { month };
-  if (isDeptScoped) {
-    const deptUserIds = await User.find({ department: reqUser.department, deletedAt: null }).distinct('_id');
+  if (isRestricted) {
+    const deptUserIds = await getDepartmentScopedUserIds(reqUser);
     match.user = { $in: deptUserIds };
   }
   const [records, trend] = await Promise.all([
     Payroll.find(match).populate('user', 'name employeeId department designation').lean(),
-    getPayrollTrend(isDeptScoped ? reqUser.department : null),
+    getPayrollTrend(toDashboardScopeArg(reqUser)),
   ]);
   const gross = sum(records.map((row) => row.baseSalary + sum(Object.values(row.allowances || {}))));
   const deductions = sum(records.map((row) => sum(Object.values(row.deductions || {}))));
@@ -581,11 +655,19 @@ const payrollDashboard = async (query = {}, reqUser = null) => {
   };
 };
 
-const recruitmentDashboard = async () => {
+const recruitmentDashboard = async (_query = {}, reqUser = null) => {
+  const isRestricted = isRestrictedScopeUser(reqUser);
+  const isSelfScoped = isSelfScopedUser(reqUser);
+  const interviewScope = isSelfScoped
+    ? { convertedUserId: reqUser._id }
+    : isRestricted
+      ? { department: departmentMatch(reqUser.department) || '__NONE__' }
+      : {};
   const [funnel, candidates, upcoming, byPost] = await Promise.all([
-    getRecruitmentFunnel(),
-    Interview.find().sort({ entryDate: -1, createdAt: -1 }).limit(8).lean(),
+    getRecruitmentFunnel(toDashboardScopeArg(reqUser)),
+    Interview.find(interviewScope).sort({ entryDate: -1, createdAt: -1 }).limit(8).lean(),
     Interview.find({
+      ...interviewScope,
       interviewDate: { $gte: startOfDay() },
       status: { $nin: ['Rejected', 'Joined', 'Completed', 'Left', 'Ineligible', 'Discontinued'] },
     })
@@ -594,6 +676,7 @@ const recruitmentDashboard = async () => {
       .limit(6)
       .lean(),
     Interview.aggregate([
+      ...(isRestricted ? [{ $match: interviewScope }] : []),
       { $group: { _id: { $ifNull: ['$candidatePost', 'Unspecified'] }, applicants: { $sum: 1 }, hired: { $sum: { $cond: [{ $eq: ['$status', 'Joined'] }, 1, 0] } } } },
       { $sort: { applicants: -1 } }, { $limit: 8 },
       { $project: { _id: 0, label: '$_id', applicants: 1, hired: 1 } },
@@ -613,13 +696,12 @@ const attendanceDashboard = async (query = {}, reqUser = null) => {
   const monthStart = startOfMonth(today);
   const now = new Date();
 
-  const isDeptScoped = reqUser?.dataScope === 'department' && reqUser.department;
-  const userFilter = { deletedAt: null, isActive: true };
-  if (isDeptScoped) userFilter.department = reqUser.department;
+  const isRestricted = isRestrictedScopeUser(reqUser);
+  const userFilter = buildDepartmentUserQuery(reqUser, { deletedAt: null, isActive: true });
 
   const [activeEmployees, scopedUserIds] = await Promise.all([
     User.countDocuments(userFilter),
-    isDeptScoped ? User.find(userFilter).distinct('_id') : null,
+    isRestricted ? User.find(userFilter).distinct('_id') : null,
   ]);
 
   const todayQuery = { date: today };
@@ -627,7 +709,7 @@ const attendanceDashboard = async (query = {}, reqUser = null) => {
   const lateQuery = { date: today, $or: [{ status: 'Late' }, { isLateCheckIn: true }] };
   const breakQuery = { startTime: { $gte: today } };
 
-  if (isDeptScoped) {
+  if (isRestricted) {
     todayQuery.user = { $in: scopedUserIds };
     monthlyQuery.user = { $in: scopedUserIds };
     lateQuery.user = { $in: scopedUserIds };
@@ -637,7 +719,7 @@ const attendanceDashboard = async (query = {}, reqUser = null) => {
   const [todayRows, monthlyRows, weekly, lateEmployees, breaks] = await Promise.all([
     Attendance.find(todayQuery).populate('user', 'name employeeId department profileImage').sort({ loginTime: 1 }).lean(),
     Attendance.find(monthlyQuery).lean(),
-    getWeeklyAttendance(isDeptScoped ? reqUser.department : null),
+    getWeeklyAttendance(toDashboardScopeArg(reqUser)),
     Attendance.find(lateQuery).populate('user', 'name employeeId department profileImage').sort({ loginTime: 1 }).limit(10).lean(),
     BreakLog.find(breakQuery).lean(),
   ]);

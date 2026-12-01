@@ -7,6 +7,7 @@ import {
   Mail,
   Play,
   Printer,
+  Sparkles,
   Trash2,
   Wallet,
   WalletCards,
@@ -104,7 +105,7 @@ const ManagePayrolls = () => {
 
   const generate = async () => {
     const accepted = await feedback.confirm(
-      `Generate payroll calculations for ${activeRunMonth} across active employees?`,
+      `Generate payroll calculations for ${activeRunMonth} across active employees (50/10/20/10/5/5 CTC split & LOP proration for approved unpaid leaves)?`,
       {
         title: 'Run Payroll',
         confirmLabel: 'Generate',
@@ -113,7 +114,10 @@ const ManagePayrolls = () => {
     );
     if (!accepted) return;
     try {
-      const { data } = await api.post('/api/payroll/generate', { month: activeRunMonth });
+      const { data } = await api.post('/api/payroll/generate', {
+        month: activeRunMonth,
+        applyApprovedLeaves: true,
+      });
       feedback.success(data.message || `Payroll generated for ${activeRunMonth}`);
       load();
     } catch (requestError) {
@@ -190,29 +194,40 @@ const ManagePayrolls = () => {
       return;
     }
     const rows = filtered.map((r) => {
-      const allowancesTotal = Object.values(r.allowances || {}).reduce((s, v) => s + Number(v || 0), 0);
-      const deductionsTotal = Object.values(r.deductions || {}).reduce((s, v) => s + Number(v || 0), 0);
+      const da = Number(r.allowances?.da || 0);
+      const hra = Number(r.allowances?.housing || 0);
+      const conveyance = Number(r.allowances?.conveyance || 0);
+      const medical = Number(r.allowances?.medical || 0);
+      const special = Number(r.allowances?.special || 0);
+      const gross = r.grossSalary || ((r.baseSalary || 0) + da + hra + conveyance + medical + special);
+      const pf = Number(r.deductions?.pf || 0);
+      const pt = Number(r.deductions?.pt || 0);
+      const tds = Number(r.deductions?.tax || 0);
+      const advance = Number(r.deductions?.advance || 0);
+      const deductionsTotal = pf + pt + tds + advance;
       return {
         'Employee Name': r.empNameOverride || r.user?.name || '',
         Email: r.user?.email || '',
         Designation: r.empDesignationOverride || r.user?.designation || '',
+        'Office Location': r.empOfficeLocation || r.user?.officeLocation || '',
         PAN: r.empPan || r.user?.pan || '',
         Period: r.month,
-        'Basic Salary': r.baseSalary || 0,
-        DA: r.allowances?.da || 0,
-        HRA: r.allowances?.housing || 0,
-        Conveyance: r.allowances?.conveyance || r.allowances?.transport || 0,
-        Medical: r.allowances?.medical || 0,
-        Special: r.allowances?.special || r.allowances?.other || 0,
-        Gross: (r.baseSalary || 0) + allowancesTotal,
-        PF: r.deductions?.pf || 0,
-        PT: r.deductions?.pt || 0,
-        TDS: r.deductions?.tax || 0,
-        Advance: r.deductions?.advance || 0,
+        'Basic Payment': r.baseSalary || 0,
+        DA: da,
+        HRA: hra,
+        Conveyance: conveyance,
+        Medical: medical,
+        'Night / Special': special,
+        'Total Gross': gross,
+        PF: pf,
+        PT: pt,
+        TDS: tds,
+        Advance: advance,
         'Total Deductions': deductionsTotal,
         'Net Pay': r.netSalary || 0,
         'Net Pay Words': r.netPayInWords || '',
         'Salary Days': r.attendance?.salaryDays ?? 30,
+        'Days Present': r.attendance?.presentDays ?? 30,
         'LOP Days': r.attendance?.lopDays ?? 0,
         'Email Status': r.emailed ? 'Emailed' : 'Not Emailed',
         'Generated Date': r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN') : '',
@@ -275,7 +290,14 @@ const ManagePayrolls = () => {
       </div>
 
       <TableShell
-        title="Generated Salary Slip Archive"
+        title={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span>Generated Salary Slip Archive</span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+              <Sparkles size={9} /> Updated · 6 Earnings · PF/PT/TDS/Advance
+            </span>
+          </span>
+        }
         summary={`${filtered.length} matching salary slips`}
         toolbar={
           <>
@@ -350,6 +372,8 @@ const ManagePayrolls = () => {
                   (sum, value) => sum + Number(value || 0),
                   0
                 );
+                const gross = record.grossSalary || ((record.baseSalary || 0) + allowances);
+                const hasLop = Number(record.attendance?.lopDays || 0) > 0;
                 const isExpanded = expandedId === record._id;
                 return (
                   <Fragment key={record._id}>
@@ -358,17 +382,24 @@ const ManagePayrolls = () => {
                         <div className="flex items-center gap-3">
                           <Avatar user={record.user} size="sm" />
                           <div>
-                            <strong className="block text-slate-900 dark:text-white font-bold leading-tight">
-                              {record.empNameOverride || record.user?.name}
-                            </strong>
+                            <div className="flex items-center gap-1.5">
+                              <strong className="block text-slate-900 dark:text-white font-bold leading-tight">
+                                {record.empNameOverride || record.user?.name}
+                              </strong>
+                              {hasLop && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[9px] font-bold">
+                                  LOP {record.attendance.lopDays}d
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
-                              {record.user?.employeeId} · {record.user?.department || 'General'}
+                              {record.user?.employeeId} · {record.empOfficeLocation || record.user?.department || 'General'}
                             </span>
                           </div>
                         </div>
                       </td>
                       <td className="py-2.5 px-2.5 font-semibold text-slate-700 dark:text-slate-200">{record.month}</td>
-                      <td className="py-2.5 px-2.5 font-mono text-slate-700">{formatCurrency((record.baseSalary || 0) + allowances)}</td>
+                      <td className="py-2.5 px-2.5 font-mono text-slate-700">{formatCurrency(gross)}</td>
                       <td className="py-2.5 px-2.5 font-mono text-rose-600 font-medium">-{formatCurrency(deductions)}</td>
                       <td className="py-2.5 px-2.5 font-mono font-bold text-emerald-700">{formatCurrency(record.netSalary)}</td>
                       <td className="py-2.5 px-2.5">
@@ -443,30 +474,23 @@ const ManagePayrolls = () => {
                           <div className="bg-white p-4 rounded-xl border border-slate-200/80 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-slate-600">
                             <div className="space-y-1.5">
                               <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block mb-2">
-                                Earnings Breakdown
+                                Earnings Breakdown (6 Core Components)
                               </span>
-                              <div className="flex justify-between"><span>Basic Salary:</span><strong>{formatCurrency(record.baseSalary)}</strong></div>
-                              {Object.entries(record.allowances || {}).map(([key, val]) => (
-                                Number(val || 0) > 0 && (
-                                  <div key={key} className="flex justify-between">
-                                    <span className="capitalize">{key}:</span>
-                                    <strong className="text-emerald-600">+{formatCurrency(val)}</strong>
-                                  </div>
-                                )
-                              ))}
+                              <div className="flex justify-between"><span>Basic Payment:</span><strong>{formatCurrency(record.baseSalary)}</strong></div>
+                              <div className="flex justify-between"><span>Dearness Allowance (DA):</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.da || 0)}</strong></div>
+                              <div className="flex justify-between"><span>House Rent Allowance (HRA):</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.housing || 0)}</strong></div>
+                              <div className="flex justify-between"><span>Conveyance Allowance:</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.conveyance || 0)}</strong></div>
+                              <div className="flex justify-between"><span>Medical Allowance:</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.medical || 0)}</strong></div>
+                              <div className="flex justify-between"><span>Night / Special Allowance:</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.special || 0)}</strong></div>
                             </div>
                             <div className="space-y-1.5">
                               <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider block mb-2">
-                                Deductions Breakdown
+                                Deductions &amp; Advance Breakdown
                               </span>
-                              {Object.entries(record.deductions || {}).map(([key, val]) => (
-                                Number(val || 0) > 0 && (
-                                  <div key={key} className="flex justify-between">
-                                    <span className="capitalize">{key}:</span>
-                                    <strong className="text-rose-600">−{formatCurrency(val)}</strong>
-                                  </div>
-                                )
-                              ))}
+                              <div className="flex justify-between"><span>Contribution to PF:</span><strong className="text-rose-600">−{formatCurrency(record.deductions?.pf || 0)}</strong></div>
+                              <div className="flex justify-between"><span>Profession Tax (PT):</span><strong className="text-rose-600">−{formatCurrency(record.deductions?.pt || 0)}</strong></div>
+                              <div className="flex justify-between"><span>TDS / Income Tax:</span><strong className="text-rose-600">−{formatCurrency(record.deductions?.tax || 0)}</strong></div>
+                              <div className="flex justify-between"><span>Salary Advance Adjusted:</span><strong className="text-rose-600">−{formatCurrency(record.deductions?.advance || 0)}</strong></div>
                             </div>
                           </div>
                         </td>
@@ -546,28 +570,28 @@ const ManagePayrolls = () => {
           onSaved={load}
           structure={{
             payrollId: slipRecord._id,
+            alreadyProrated: true,
+            monthlyCtc: slipRecord.monthlyCtc,
+            ctcType: slipRecord.ctcType || 'monthly',
+            ctcSource: slipRecord.ctcSource || 'structure',
+            unprorated: slipRecord.unprorated,
+            prorateFactor: slipRecord.prorateFactor ?? 1,
             month: slipRecord.month,
             empPan: slipRecord.empPan || slipRecord.user?.pan,
             empNameOverride: slipRecord.empNameOverride,
             empDesignationOverride: slipRecord.empDesignationOverride,
+            empOfficeLocation: slipRecord.empOfficeLocation || slipRecord.user?.officeLocation,
             attendance: slipRecord.attendance,
             baseSalary: slipRecord.baseSalary || 0,
             da: slipRecord.allowances?.da || 0,
             hra: slipRecord.allowances?.housing || 0,
             conveyance: slipRecord.allowances?.conveyance || 0,
-            transportAllowance: slipRecord.allowances?.transport || 0,
             medical: slipRecord.allowances?.medical || 0,
-            securityAllowance: slipRecord.allowances?.security || 0,
             special: slipRecord.allowances?.special || 0,
-            otherAllowances: slipRecord.allowances?.other || 0,
-            bonus: slipRecord.allowances?.bonus || 0,
             pfDeduction: slipRecord.deductions?.pf || 0,
             ptDeduction: slipRecord.deductions?.pt || 0,
             taxDeduction: slipRecord.deductions?.tax || 0,
-            securityDeposit: slipRecord.deductions?.securityDeposit || 0,
-            unpaidLeave: slipRecord.deductions?.unpaidLeave || 0,
             advance: slipRecord.deductions?.advance || 0,
-            otherDeductions: (slipRecord.deductions?.insurance || 0) + (slipRecord.deductions?.other || 0),
           }}
         />
       )}

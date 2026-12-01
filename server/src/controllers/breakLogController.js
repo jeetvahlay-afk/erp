@@ -9,6 +9,7 @@ const validators = require('../validation/validators');
 const { logicalShiftWindow, startOfLogicalShiftDay } = require('../utils/date');
 const { writeAuditLog } = require('../services/auditService');
 const { dispatchNotifications } = require('../services/notificationService');
+const { isRestrictedScopeUser, isTargetUserInDepartmentScope } = require('../utils/departmentScope');
 
 const startBreak = asyncHandler(async (req, res) => {
   const ongoing = await BreakLog.findOne({ user: req.user._id, status: 'Ongoing' });
@@ -123,18 +124,18 @@ const getUserBreaks = asyncHandler(async (req, res) => {
   let targetUserId = req.params.userId;
   let targetUserDoc = null;
   if (!mongoose.isValidObjectId(targetUserId)) {
-    targetUserDoc = await User.findOne({ employeeId: targetUserId, deletedAt: null }).select('_id department');
+    targetUserDoc = await User.findOne({ employeeId: targetUserId, deletedAt: null }).select('_id department role');
     if (targetUserDoc) {
       targetUserId = targetUserDoc._id;
     } else {
       return res.json([]);
     }
-  } else if (req.user?.dataScope === 'department' && req.user.department) {
-    targetUserDoc = await User.findById(targetUserId).select('department');
+  } else if (isRestrictedScopeUser(req.user)) {
+    targetUserDoc = await User.findById(targetUserId).select('department role');
   }
 
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    if (!targetUserDoc || targetUserDoc.department !== req.user.department) {
+  if (isRestrictedScopeUser(req.user)) {
+    if (!isTargetUserInDepartmentScope(req.user, targetUserDoc)) {
       return res.json([]);
     }
   }

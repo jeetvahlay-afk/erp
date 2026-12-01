@@ -6,6 +6,11 @@ const validators = require('../validation/validators');
 const { PROFILE_EDITABLE_FIELDS } = require('../constants/security');
 const { writeAuditLog } = require('../services/auditService');
 const { dispatchNotifications, dispatchToActiveRoles } = require('../services/notificationService');
+const {
+  isRestrictedScopeUser,
+  getDepartmentScopedUserIds,
+  isTargetUserInDepartmentScope,
+} = require('../utils/departmentScope');
 
 const createProfileRequest = asyncHandler(async (req, res) => {
   const field = validators.enumValue(req.body.field, PROFILE_EDITABLE_FIELDS, 'field');
@@ -40,8 +45,8 @@ const getMyProfileRequests = asyncHandler(async (req, res) => {
 
 const getAllProfileRequests = asyncHandler(async (req, res) => {
   const query = {};
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    const deptUserIds = await User.find({ department: req.user.department, deletedAt: null }).distinct('_id');
+  if (isRestrictedScopeUser(req.user)) {
+    const deptUserIds = await getDepartmentScopedUserIds(req.user);
     query.user = { $in: deptUserIds };
   }
   const requests = await ProfileRequest.find(query)
@@ -59,9 +64,9 @@ const updateProfileRequestStatus = asyncHandler(async (req, res) => {
   if (!request) throw new AppError('Request not found', 404, 'REQUEST_NOT_FOUND');
   if (request.status !== 'pending') throw new AppError('Request has already been processed', 409, 'REQUEST_ALREADY_PROCESSED');
 
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    const targetUser = await User.findById(request.user).select('department');
-    if (!targetUser || targetUser.department !== req.user.department) {
+  if (isRestrictedScopeUser(req.user)) {
+    const targetUser = await User.findById(request.user).select('department role');
+    if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
       throw new AppError('You can only review profile requests for employees in your department', 403, 'FORBIDDEN');
     }
   }

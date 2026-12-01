@@ -5,6 +5,12 @@ const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
 const { writeAuditLog } = require('../services/auditService');
 const { dispatchNotifications, dispatchToActiveRoles } = require('../services/notificationService');
+const {
+  isRestrictedScopeUser,
+  getDepartmentScopedUserIds,
+  isTargetUserInDepartmentScope,
+  notifyDepartmentHeads,
+} = require('../utils/departmentScope');
 
 const requestBreak = asyncHandler(async (req, res) => {
   const reason = validators.requiredString(req.body.reason, 'reason', { min: 3, max: 500 });
@@ -14,14 +20,24 @@ const requestBreak = asyncHandler(async (req, res) => {
 
   const request = await BreakRequest.create({ user: req.user._id, reason, requestedDuration });
   await writeAuditLog(req, 'break_request.created', 'BreakRequest', request._id, { requestedDuration });
-  await dispatchToActiveRoles(['admin', 'super admin'], {
+  const breakNotification = {
     title: 'Break approval requested',
     message: `${req.user.name} requested an additional ${requestedDuration}-minute break.`,
     type: 'action',
     link: '/manage-breaks',
     createdBy: req.user._id,
-    metadata: { breakRequestId: request._id },
-  });
+    metadata: { breakRequestId: request._id, department: req.user.department || '' },
+  };
+  await Promise.all([
+    dispatchToActiveRoles(['admin', 'super admin'], breakNotification),
+    notifyDepartmentHeads({
+      department: req.user.department,
+      excludeUserId: req.user._id,
+      requiredPermission: 'settings.read',
+      requiredRoute: '/manage-breaks',
+      ...breakNotification,
+    }),
+  ]);
   res.status(201).json(request);
 });
 
@@ -32,12 +48,12 @@ const getMyRequests = asyncHandler(async (req, res) => {
 
 const getAllRequests = asyncHandler(async (req, res) => {
   const query = {};
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    const deptUserIds = await User.find({ department: req.user.department, deletedAt: null }).distinct('_id');
+  if (isRestrictedScopeUser(req.user)) {
+    const deptUserIds = await getDepartmentScopedUserIds(req.user);
     query.user = { $in: deptUserIds };
   }
   const requests = await BreakRequest.find(query)
-    .populate('user', 'name email employeeId department')
+    .populate('user', 'name email employeeId department role')
     .populate('reviewedBy', 'name employeeId')
     .sort({ createdAt: -1 })
     .lean();
@@ -53,9 +69,9 @@ const updateRequestStatus = asyncHandler(async (req, res) => {
   if (!request) throw new AppError('Request not found', 404, 'REQUEST_NOT_FOUND');
   if (request.status !== 'Pending') throw new AppError('Request has already been processed', 409, 'REQUEST_ALREADY_PROCESSED');
 
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    const targetUser = await User.findById(request.user).select('department');
-    if (!targetUser || targetUser.department !== req.user.department) {
+  if (isRestrictedScopeUser(req.user)) {
+    const targetUser = await User.findById(request.user).select('department role');
+    if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
       throw new AppError('You can only review break requests for employees in your department', 403, 'FORBIDDEN');
     }
   }

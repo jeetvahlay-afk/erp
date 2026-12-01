@@ -370,8 +370,9 @@ const AttendanceDetail = () => {
             </span>
           </div>
 
-          <div className="p-3.5 sm:p-4">
-            {/* Weekday Labels */}
+          <div className="p-3.5 sm:p-4 overflow-x-auto">
+            <div className="min-w-[490px]">
+              {/* Weekday Labels */}
             <div className="grid grid-cols-7 gap-2 mb-2 text-center text-xs font-bold text-slate-400 uppercase tracking-wider">
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
                 <span key={day} className="py-1">
@@ -398,7 +399,7 @@ const AttendanceDetail = () => {
                     key={day}
                     style={firstDayCol ? { gridColumnStart: firstDayCol } : undefined}
                     onClick={() => setSelectedDate(day)}
-                    className={`p-3 min-h-[85px] rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
+                    className={`p-2 sm:p-3 min-h-[72px] sm:min-h-[85px] rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
                       isSelected
                         ? 'ring-2 ring-blue-600 border-blue-600 bg-blue-50/40 shadow-xs'
                         : completed
@@ -432,13 +433,14 @@ const AttendanceDetail = () => {
                   </button>
                 );
               })}
+              </div>
             </div>
           </div>
         </div>
 
         {/* Right: Selected Day Timeline & Activity */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden space-y-5 p-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden space-y-5 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-slate-900">{formatDate(`${selectedDate}T12:00:00`)}</h2>
@@ -494,7 +496,7 @@ const AttendanceDetail = () => {
           </div>
 
           {/* 4 Summary Pills */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
               <span className="text-xs text-slate-500 font-medium flex items-center gap-1.5">
                 <LogIn size={13} className="text-emerald-600" /> Punch In

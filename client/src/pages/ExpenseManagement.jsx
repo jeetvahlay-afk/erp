@@ -1252,7 +1252,7 @@ const ExpenseManagement = () => {
                 </select>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                   <div className="text-[10px] font-bold uppercase text-slate-400">Monthly Rent</div>
                   <div className="text-sm font-bold mt-0.5">
@@ -1415,7 +1415,7 @@ const ExpenseManagement = () => {
   return (
     <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-10">
       <PageHeader
-        title={`${activeStream.label} (${summary.count} Records)`}
+        title={activeStream.label}
         breadcrumbs={['Expense Management', activeStream.label]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -1671,7 +1671,7 @@ const ExpenseManagement = () => {
           </div>
 
           <div style={cardStyle} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Recorded Transactions ({expenses.length})
               </h3>

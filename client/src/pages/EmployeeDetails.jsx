@@ -22,7 +22,6 @@ import {
   IdCard,
   Info,
   LayoutGrid,
-  Mail,
   Moon,
   Phone,
   Power,
@@ -400,9 +399,14 @@ const EmployeeDetails = () => {
 
   const isProbation = employee?.employmentType === 'Probation' || employee?.probationStatus === 'In Probation';
   const probationStart = employee?.probationStartDate || employee?.joiningDate;
-  const daysInProbation = probationStart
+  const totalProbationDays = Math.max(30, (Number(employee?.probationDurationMonths) || 3) * 30);
+  const trainingDaysCounted = Number(
+    employee?.probationTrainingDays ?? (employee?.probationCandidateId ? 8 : 0)
+  );
+  const daysSinceProbationStart = probationStart
     ? Math.max(0, Math.floor((now - new Date(probationStart).getTime()) / (24 * 60 * 60 * 1000)))
     : 0;
+  const daysInProbation = daysSinceProbationStart + trainingDaysCounted;
 
   return (
     <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-4.5 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-10">
@@ -467,7 +471,7 @@ const EmployeeDetails = () => {
       />
 
       {/* 3-Month Probation Milestone Decision Prompt Banner */}
-      {isProbation && employee?.isActive !== false && employee?.probationStatus !== 'Terminated' && daysInProbation >= 90 && (
+      {isProbation && employee?.isActive !== false && employee?.probationStatus !== 'Terminated' && daysInProbation >= totalProbationDays && (
         <div className="mb-4 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border-2 border-amber-400 dark:border-amber-600 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -613,18 +617,18 @@ const EmployeeDetails = () => {
                   <div className="mt-3.5 p-3 rounded-xl bg-amber-500/10 border border-amber-300/80 dark:border-amber-700/60 text-left">
                     <div className="flex items-center justify-between text-xs font-bold text-amber-900 dark:text-amber-200">
                       <span>Probation Progress</span>
-                      <span>{daysInProbation} / 90 Days</span>
+                      <span>{daysInProbation} / {totalProbationDays} Days</span>
                     </div>
                     <div className="w-full bg-amber-200 dark:bg-amber-950 rounded-full h-1.5 mt-2 overflow-hidden">
                       <div
                         className="bg-amber-500 h-1.5 rounded-full transition-all duration-500"
-                        style={{ width: `${Math.min(100, Math.round((daysInProbation / 90) * 100))}%` }}
+                        style={{ width: `${Math.min(100, Math.round((daysInProbation / totalProbationDays) * 100))}%` }}
                       />
                     </div>
                     <span className="block text-[11px] text-amber-700 dark:text-amber-400 mt-1.5">
-                      {daysInProbation >= 90
+                      {daysInProbation >= totalProbationDays
                         ? '3 months completed! Ready for official employee conversion.'
-                        : `${Math.max(0, 90 - daysInProbation)} days remaining in 3-month probation.`}
+                        : `${Math.max(0, totalProbationDays - daysInProbation)} days remaining in 3-month probation.${trainingDaysCounted > 0 ? ` (Includes ${trainingDaysCounted} training days)` : ''}`}
                     </span>
                   </div>
                 )}
@@ -700,27 +704,15 @@ const EmployeeDetails = () => {
                 </div>
               </div>
 
-              {/* Action Buttons: Call & Send Email */}
-              <div className="grid grid-cols-2 gap-2.5 mt-4 pt-2">
+              {/* Action Button: Call */}
+              <div className="mt-4 pt-2">
                 <button
                   type="button"
                   onClick={() => employee.phone && (window.location.href = `tel:${employee.phone}`)}
-                  className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200/90 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200/90 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                 >
                   <Phone size={14} className="text-slate-500" />
                   <span>Call</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (employee.email) {
-                      navigate(`/mail/compose?to=${encodeURIComponent(employee.email)}`);
-                    }
-                  }}
-                  className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
-                >
-                  <Mail size={14} />
-                  <span>Send Email</span>
                 </button>
               </div>
             </div>

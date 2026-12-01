@@ -18,7 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import useLiveData from '../hooks/useLiveData';
 import useThrottledCallback from '../hooks/useThrottle';
 import DashboardDateSelector from '../components/DashboardDateSelector';
-import api, { getApiError } from '../lib/api';
+import { getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import { ErrorState, LoadingState } from '../components/ui/EnterpriseUI';
 
@@ -42,7 +42,7 @@ const formatElapsed = (seconds = 0) => {
 };
 
 const EmployeeDashboard = () => {
-  const { user } = useAuth();
+  const { user, attendanceStatus, punch: authPunch } = useAuth();
   const navigate = useNavigate();
   const [selectedDate, setSelectedDate] = useState(() => {
     const d = new Date();
@@ -85,7 +85,7 @@ const EmployeeDashboard = () => {
     try {
       setIsPunching(true);
       const action = isPunchedIn ? 'out' : 'in';
-      await api.post('/api/attendance/punch', { action });
+      await authPunch(action);
       feedback.success(isPunchedIn ? 'Punched out successfully' : 'Punched in successfully');
       refresh();
     } catch (requestError) {
@@ -121,18 +121,28 @@ const EmployeeDashboard = () => {
   const workedHoursDecimal = productiveToday / 3600;
   const progressPercent = Math.min(100, Math.round((workedHoursDecimal / targetHours) * 100));
 
-  const totalLeaves = leaves.balance ?? 13;
-  const takenLeaves = leaves.taken ?? 0;
-  const pendingLeaves = leaves.pending ?? 0;
-  const breakMinutes = attendance?.today?.totalBreakMinutes || 0;
+  const leaveSummary = data?.leaveSummary || leaves;
+  const totalLeaves = leaveSummary?.total ?? leaves?.balance ?? 0;
+  const takenLeaves = leaveSummary?.used ?? leaves?.taken ?? 0;
+  const pendingLeaves = leaveSummary?.pending ?? leaves?.pending ?? 0;
+  const breakMinutes = attendance?.today?.totalBreakMinutes ?? attendance?.breakMinutesToday ?? 0;
+  const isEarlyCheckout = Boolean(
+    attendance?.today?.isEarlyCheckout ??
+    (attendanceStatus?.isEarlyCheckout ||
+      (isShiftCompleted &&
+        ((attendance?.today?.totalHours ?? productiveToday / 3600) < 7 ||
+          attendance?.today?.status === 'Half Day')))
+  );
+  const recentRecords = Array.isArray(attendance?.records) ? attendance.records.slice(0, 5) : [];
 
   const initials = employee?.name
     ? employee.name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
     : 'EM';
 
-  const joinedDate = employee?.createdAt
-    ? new Date(employee.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-    : '23 Oct 2026';
+  const joinSource = employee?.joiningDate || employee?.createdAt;
+  const joinedDate = joinSource
+    ? new Date(joinSource).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+    : '—';
 
   const checkInTime = attendance?.today?.loginTime ? formatTime12(attendance.today.loginTime) : '—';
   const checkOutTime = attendance?.today?.logoutTime ? formatTime12(attendance.today.logoutTime) : '—';
@@ -143,7 +153,7 @@ const EmployeeDashboard = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Hello, {employee?.name || 'Super Admin'} 👋
+            Hello, {employee?.name || 'Employee'} 👋
           </h1>
         </div>
 
@@ -180,7 +190,7 @@ const EmployeeDashboard = () => {
           <div>
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Hours This Week</span>
             <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-0.5 tracking-tight">
-              {Number(attendance?.totalHoursWeek || 6.36).toFixed(2)}h
+              {Number(attendance?.totalHoursWeek ?? 0).toFixed(2)}h
             </div>
             <span className="text-[11px] text-slate-400 font-medium block mt-0.5">45h weekly scheduled</span>
           </div>
@@ -193,7 +203,7 @@ const EmployeeDashboard = () => {
           <div>
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">Hours This Month</span>
             <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-0.5 tracking-tight">
-              {Number(attendance?.totalHoursMonth || 6.36).toFixed(2)}h
+              {Number(attendance?.totalHoursMonth ?? 0).toFixed(2)}h
             </div>
             <span className="text-[11px] text-emerald-600 font-medium block mt-0.5">Current pay period</span>
           </div>
@@ -345,37 +355,51 @@ const EmployeeDashboard = () => {
             </div>
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              <div className="py-2.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex flex-col items-center justify-center shrink-0">
-                    <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight">03</span>
-                    <span className="text-[9px] text-slate-500 uppercase leading-none">Nov</span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-slate-900 dark:text-white block text-xs sm:text-sm">02:53 PM – 07:12 PM</span>
-                    <span className="text-[11px] text-slate-500 block">4.31 working hours recorded</span>
-                  </div>
-                </div>
-                <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold px-2 py-0.5 rounded-full">
-                  Present
-                </span>
-              </div>
+              {recentRecords.length > 0 ? (
+                recentRecords.map((rec) => {
+                  const recDate = rec.date || rec.loginTime ? new Date(rec.date || rec.loginTime) : null;
+                  const dayNum = recDate && !Number.isNaN(recDate.getTime())
+                    ? String(recDate.getDate()).padStart(2, '0')
+                    : '—';
+                  const monthLabel = recDate && !Number.isNaN(recDate.getTime())
+                    ? recDate.toLocaleDateString('en-US', { month: 'short' })
+                    : '';
+                  const checkIn = rec.loginTime ? formatTime12(rec.loginTime) : '—';
+                  const checkOut = rec.logoutTime ? formatTime12(rec.logoutTime) : 'Active';
+                  const statusTone =
+                    rec.status === 'Present'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-900/60'
+                      : rec.status === 'Late'
+                      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-900/60'
+                      : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900/60';
 
-              <div className="py-2.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex flex-col items-center justify-center shrink-0">
-                    <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight">22</span>
-                    <span className="text-[9px] text-slate-500 uppercase leading-none">Oct</span>
-                  </div>
-                  <div>
-                    <span className="font-semibold text-slate-900 dark:text-white block text-xs sm:text-sm">04:49 AM – 05:10 AM</span>
-                    <span className="text-[11px] text-slate-500 block">0.35 working hours recorded</span>
-                  </div>
+                  return (
+                    <div key={rec._id || `${dayNum}-${monthLabel}-${checkIn}`} className="py-2.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex flex-col items-center justify-center shrink-0">
+                          <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight">{dayNum}</span>
+                          <span className="text-[9px] text-slate-500 uppercase leading-none">{monthLabel}</span>
+                        </div>
+                        <div>
+                          <span className="font-semibold text-slate-900 dark:text-white block text-xs sm:text-sm">
+                            {rec.loginTime ? `${checkIn} – ${checkOut}` : 'No punch recorded'}
+                          </span>
+                          <span className="text-[11px] text-slate-500 block">
+                            {Number(rec.totalHours || 0).toFixed(2)} working hours recorded
+                          </span>
+                        </div>
+                      </div>
+                      <span className={`border text-[11px] font-semibold px-2 py-0.5 rounded-full ${statusTone}`}>
+                        {rec.status || 'Recorded'}
+                      </span>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="py-6 text-center text-xs text-slate-400">
+                  No attendance records found yet.
                 </div>
-                <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold px-2 py-0.5 rounded-full">
-                  Present
-                </span>
-              </div>
+              )}
             </div>
           </div>
         </div>
@@ -389,10 +413,10 @@ const EmployeeDashboard = () => {
             </div>
 
             <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
-              {employee?.name || 'System Super Admin'}
+              {employee?.name || 'Employee'}
             </h3>
             <span className="text-xs text-slate-500 block mt-0.5">
-              {employee?.designation || employee?.role || 'Super Admin'}
+              {employee?.designation || employee?.role || 'Staff'}
             </span>
 
             <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
@@ -406,7 +430,7 @@ const EmployeeDashboard = () => {
                   <IdCard size={13} className="text-slate-400" />
                   Employee ID
                 </span>
-                <span className="font-semibold text-slate-900 dark:text-white">{employee?.employeeId || 'Vah0001'}</span>
+                <span className="font-semibold text-slate-900 dark:text-white">{employee?.employeeId || '—'}</span>
               </div>
 
               <div className="flex items-center justify-between">
@@ -423,7 +447,7 @@ const EmployeeDashboard = () => {
                   Email
                 </span>
                 <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[160px]" title={employee?.email}>
-                  {employee?.email || 'superadmin@erp.local'}
+                  {employee?.email || '—'}
                 </span>
               </div>
 

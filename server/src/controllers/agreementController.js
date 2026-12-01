@@ -12,6 +12,7 @@ const User = require('../models/User');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
+const { sendStoredFile } = require('../models/shared/storedFileSchema');
 const { writeAuditLog } = require('../services/auditService');
 const { dispatchNotifications, dispatchToActiveRoles } = require('../services/notificationService');
 const { addEmailJob } = require('../queues/emailQueue');
@@ -21,8 +22,59 @@ const {
   sendAgreementSignedAlertToHR,
   sendPreJoiningDispatchEmail,
 } = require('../services/agreementMailService');
+const {
+  isDepartmentScopedUser,
+  isSelfScopedUser,
+  departmentMatch,
+  isSameDepartment,
+  isTargetUserInDepartmentScope,
+} = require('../utils/departmentScope');
+
+const agreementDepartmentFilter = (reqUser) => {
+  if (isSelfScopedUser(reqUser)) {
+    return reqUser?._id ? { employee: reqUser._id } : { _id: null };
+  }
+  if (!isDepartmentScopedUser(reqUser)) return {};
+  const deptRegex = departmentMatch(reqUser.department);
+  if (!deptRegex) return { _id: null };
+  return {
+    $or: [
+      { department: deptRegex },
+      { 'fields.department': deptRegex },
+    ],
+  };
+};
+
+const assertAgreementInDepartmentScope = (reqUser, agreement) => {
+  if (isSelfScopedUser(reqUser)) {
+    const empId = agreement?.employee?._id || agreement?.employee;
+    if (!empId || String(empId) !== String(reqUser._id)) {
+      throw new AppError('You can only access your own agreements', 403, 'FORBIDDEN');
+    }
+    return;
+  }
+  if (!isDepartmentScopedUser(reqUser)) return;
+  const dept = agreement?.department || agreement?.fields?.department || agreement?.employee?.department;
+  if (!isSameDepartment(dept, reqUser.department)) {
+    throw new AppError('You can only access agreements for your assigned department', 403, 'FORBIDDEN');
+  }
+};
 
 const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const PREJOINING_DOC_FIELDS = new Set(['aadhaarFrontDoc', 'aadhaarBackDoc', 'panDoc', 'previousCompanyDoc']);
+
+const stripAgreementBinaryFields = (ag) => {
+  const obj = ag && typeof ag.toObject === 'function' ? ag.toObject() : { ...(ag || {}) };
+  if (Array.isArray(obj.uploadedDocuments)) {
+    obj.uploadedDocuments = obj.uploadedDocuments.map((doc) => {
+      const clean = doc && typeof doc.toObject === 'function' ? doc.toObject() : { ...(doc || {}) };
+      delete clean.data;
+      return clean;
+    });
+  }
+  return obj;
+};
 
 const getAllAgreements = asyncHandler(async (req, res) => {
   const { candidateId, employeeId, recipientType, status, templateId, search } = req.query;
@@ -105,14 +157,8 @@ const getAllAgreements = asyncHandler(async (req, res) => {
     query.templateId = templateId;
   }
 
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    const deptRegex = new RegExp(`^${escapeRegex(req.user.department)}$`, 'i');
-    andClauses.push({
-      $or: [
-        { department: deptRegex },
-        { 'fields.department': deptRegex },
-      ],
-    });
+  if (isDepartmentScopedUser(req.user) || isSelfScopedUser(req.user)) {
+    andClauses.push(agreementDepartmentFilter(req.user));
   }
 
   if (search) {
@@ -150,6 +196,7 @@ const getAgreementById = asyncHandler(async (req, res) => {
   if (!agreement) {
     throw new AppError('Agreement not found', 404, 'AGREEMENT_NOT_FOUND');
   }
+  assertAgreementInDepartmentScope(req.user, agreement);
 
   res.json(agreement);
 });
@@ -223,7 +270,7 @@ const createOrUpdateAgreement = asyncHandler(async (req, res) => {
   // Check if updating an existing agreement by ID directly (e.g. PUT /api/agreements/:id)
   let agreement = null;
   if (req.params.id && validators.isObjectId(req.params.id)) {
-    agreement = await Agreement.findById(req.params.id);
+    agreement = await Agreement.findById(req.params.id).select('+uploadedDocuments.data');
   }
 
   const effectiveTemplateId = templateId || agreement?.templateId;
@@ -281,7 +328,22 @@ const createOrUpdateAgreement = asyncHandler(async (req, res) => {
     agreement?.department ||
     resolvedCandidate?.department ||
     resolvedEmployee?.department ||
-    'General';
+    (isDepartmentScopedUser(req.user) ? req.user.department : 'General');
+
+  if (isSelfScopedUser(req.user)) {
+    throw new AppError('Employee-scoped roles cannot modify company agreements', 403, 'FORBIDDEN');
+  }
+  if (isDepartmentScopedUser(req.user)) {
+    if (resolvedEmployee && !isTargetUserInDepartmentScope(req.user, resolvedEmployee)) {
+      throw new AppError('You can only manage agreements for employees in your department', 403, 'FORBIDDEN');
+    }
+    if (resolvedCandidate && resolvedCandidate.department && !isSameDepartment(resolvedCandidate.department, req.user.department)) {
+      throw new AppError('You can only manage agreements for candidates in your department', 403, 'FORBIDDEN');
+    }
+    if (!isSameDepartment(cleanDept, req.user.department)) {
+      throw new AppError('You can only manage agreements in your assigned department', 403, 'FORBIDDEN');
+    }
+  }
 
   const cleanLoc =
     officeLocation ||
@@ -296,12 +358,12 @@ const createOrUpdateAgreement = asyncHandler(async (req, res) => {
       agreement = await Agreement.findOne({
         candidate: resolvedCandidate._id,
         templateId: effectiveTemplateId,
-      });
+      }).select('+uploadedDocuments.data');
     } else if (resolvedEmployee) {
       agreement = await Agreement.findOne({
         employee: resolvedEmployee._id,
         templateId: effectiveTemplateId,
-      });
+      }).select('+uploadedDocuments.data');
     }
   }
 
@@ -322,7 +384,21 @@ const createOrUpdateAgreement = asyncHandler(async (req, res) => {
     if (documentContent !== undefined) agreement.documentContent = documentContent;
     if (fields) agreement.fields = fields;
     agreement.recipientType = recipientType;
-    if (uploadedDocuments !== undefined) agreement.uploadedDocuments = uploadedDocuments;
+    if (uploadedDocuments !== undefined) {
+      const existingDataById = new Map(
+        (agreement.uploadedDocuments || [])
+          .filter((d) => d && d.id && d.data)
+          .map((d) => [String(d.id), d.data])
+      );
+      agreement.uploadedDocuments = (Array.isArray(uploadedDocuments) ? uploadedDocuments : []).map((doc) => {
+        const clean = { ...(doc || {}) };
+        delete clean.pendingFile;
+        if (!clean.data && clean.id && existingDataById.has(String(clean.id))) {
+          clean.data = existingDataById.get(String(clean.id));
+        }
+        return clean;
+      });
+    }
 
     if (resetSigning || req.body.resetStatus === 'pending') {
       agreement.status = 'pending';
@@ -372,7 +448,11 @@ const createOrUpdateAgreement = asyncHandler(async (req, res) => {
       templateContent: templateContent || '',
       documentContent: documentContent || '',
       fields: fields || {},
-      uploadedDocuments: uploadedDocuments || [],
+      uploadedDocuments: (Array.isArray(uploadedDocuments) ? uploadedDocuments : []).map((doc) => {
+        const clean = { ...(doc || {}) };
+        delete clean.pendingFile;
+        return clean;
+      }),
       status: status || 'pending',
       signingToken,
       managerSignatureImage: managerSignatureImage || '',
@@ -432,7 +512,7 @@ const createOrUpdateAgreement = asyncHandler(async (req, res) => {
 
   res.status(200).json({
     message: agreement.status === 'draft' ? 'Agreement draft saved' : 'Agreement dispatched for candidate signature',
-    agreement,
+    agreement: stripAgreementBinaryFields(agreement),
     signingUrl,
     emailSent,
     emailError,
@@ -541,6 +621,7 @@ const resendAgreementEmail = asyncHandler(async (req, res) => {
   if (!agreement) {
     throw new AppError('Agreement not found', 404, 'AGREEMENT_NOT_FOUND');
   }
+  assertAgreementInDepartmentScope(req.user, agreement);
 
   const cleanEmail = String(agreement.candidateEmail || '').trim();
   if (!cleanEmail) {
@@ -592,6 +673,7 @@ const deleteAgreement = asyncHandler(async (req, res) => {
   if (!agreement) {
     throw new AppError('Agreement not found', 404, 'AGREEMENT_NOT_FOUND');
   }
+  assertAgreementInDepartmentScope(req.user, agreement);
 
   await agreement.deleteOne();
 
@@ -604,7 +686,7 @@ const deleteAgreement = asyncHandler(async (req, res) => {
 });
 
 const uploadAgreementDoc = asyncHandler(async (req, res) => {
-  if (!req.file) {
+  if (!req.file || !req.file.buffer) {
     throw new AppError('No file uploaded', 400, 'FILE_REQUIRED');
   }
 
@@ -615,29 +697,188 @@ const uploadAgreementDoc = asyncHandler(async (req, res) => {
     return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
   };
 
-  const relativeUrl = `/uploads/documents/agreements/${req.file.filename}`;
+  // Pre-joining portal upload: saves directly onto RecruitmentManagement.preJoiningData[fieldName]
+  if (req.preJoiningAuth?.sub) {
+    const candidateId = validators.objectId(req.preJoiningAuth.sub, 'candidateId');
+    const fieldName = String(req.body?.fieldName || req.query?.fieldName || '').trim();
+    if (!PREJOINING_DOC_FIELDS.has(fieldName)) {
+      throw new AppError('Valid pre-joining document fieldName is required', 400, 'INVALID_FIELD_NAME');
+    }
 
-  res.status(201).json({
-    id: crypto.randomUUID(),
+    const fileUrl = `/api/agreements/pre-joining/doc/${candidateId}/${fieldName}`;
+    const storedSubDoc = {
+      fileName: req.file.originalname,
+      fileUrl,
+      mimeType: req.file.mimetype,
+      fileSize: req.file.size,
+      data: req.file.buffer,
+      uploadedAt: new Date(),
+    };
+
+    const updated = await RecruitmentManagement.findByIdAndUpdate(
+      candidateId,
+      { $set: { [`preJoiningData.${fieldName}`]: storedSubDoc } },
+      { returnDocument: 'after' }
+    );
+    if (!updated) {
+      throw new AppError('Candidate record not found', 404, 'CANDIDATE_NOT_FOUND');
+    }
+
+    return res.status(201).json({
+      id: fieldName,
+      name: req.file.originalname,
+      fileName: req.file.originalname,
+      title: req.file.originalname,
+      mimeType: req.file.mimetype,
+      size: formatSize(req.file.size),
+      bytes: req.file.size,
+      fileSize: req.file.size,
+      fileUrl,
+      url: fileUrl,
+      downloadUrl: fileUrl,
+      uploadedAt: storedSubDoc.uploadedAt.toISOString(),
+    });
+  }
+
+  // Agreement Studio upload: saves directly onto Agreement.uploadedDocuments
+  const agreementId = req.body?.agreementId || req.query?.agreementId;
+  validators.objectId(agreementId, 'agreementId');
+  const agreement = await Agreement.findById(agreementId);
+  if (!agreement) {
+    throw new AppError('Agreement record not found', 404, 'AGREEMENT_NOT_FOUND');
+  }
+  assertAgreementInDepartmentScope(req.user, agreement);
+
+  const docId = crypto.randomUUID();
+  const docPublicUrl = `/api/agreements/public/${agreement._id}/documents/${docId}`;
+  const docEntry = {
+    id: docId,
     name: req.file.originalname,
     fileName: req.file.originalname,
     title: req.file.originalname,
     size: formatSize(req.file.size),
     bytes: req.file.size,
     fileSize: req.file.size,
-    fileUrl: relativeUrl,
-    url: relativeUrl,
-    downloadUrl: relativeUrl,
-    uploadedAt: new Date().toISOString(),
+    mimeType: req.file.mimetype,
+    url: docPublicUrl,
+    fileUrl: docPublicUrl,
+    downloadUrl: docPublicUrl,
+    data: req.file.buffer,
+    uploadedAt: new Date(),
+  };
+
+  agreement.uploadedDocuments = [...(agreement.uploadedDocuments || []), docEntry];
+  agreement.updatedBy = req.user?._id;
+  await agreement.save();
+
+  res.status(201).json({
+    id: docId,
+    name: docEntry.name,
+    fileName: docEntry.fileName,
+    title: docEntry.title,
+    mimeType: docEntry.mimeType,
+    size: docEntry.size,
+    bytes: docEntry.bytes,
+    fileSize: docEntry.fileSize,
+    fileUrl: docEntry.fileUrl,
+    url: docEntry.url,
+    downloadUrl: docEntry.downloadUrl,
+    uploadedAt: docEntry.uploadedAt.toISOString(),
   });
 });
 
+const findAndSendAgreementDoc = async (agreementQuery, docId, res) => {
+  const agreement = await Agreement.findOne(agreementQuery).select('+uploadedDocuments.data').lean();
+  if (!agreement) {
+    throw new AppError('Agreement not found', 404, 'AGREEMENT_NOT_FOUND');
+  }
+  const doc = (agreement.uploadedDocuments || []).find((d) => String(d.id || d._id) === String(docId));
+  if (!doc || !doc.data) {
+    throw new AppError('Attached document not found in database', 404, 'DOCUMENT_NOT_FOUND');
+  }
+  if (!sendStoredFile(res, { data: doc.data, mimeType: doc.mimeType, originalName: doc.fileName || doc.name }, { fallbackName: 'agreement-document' })) {
+    throw new AppError('Attached document data is unavailable', 404, 'FILE_NOT_FOUND');
+  }
+};
+
+const downloadAgreementDoc = asyncHandler(async (req, res) => {
+  validators.objectId(req.params.id, 'agreementId');
+  const scopeMeta = await Agreement.findById(req.params.id)
+    .populate('employee', 'department')
+    .select('department fields employee')
+    .lean();
+  if (!scopeMeta) throw new AppError('Agreement not found', 404, 'AGREEMENT_NOT_FOUND');
+  assertAgreementInDepartmentScope(req.user, scopeMeta);
+  await findAndSendAgreementDoc({ _id: req.params.id }, req.params.docId, res);
+});
+
+const downloadPublicAgreementDoc = asyncHandler(async (req, res) => {
+  const identifier = String(req.params.id || '').trim();
+  const query = validators.isObjectId(identifier) ? { _id: identifier } : { signingToken: identifier };
+  await findAndSendAgreementDoc(query, req.params.docId, res);
+});
+
+const downloadPreJoiningDoc = asyncHandler(async (req, res, next) => {
+  const { candidateId, fieldName } = req.params;
+  validators.objectId(candidateId, 'candidateId');
+  if (!PREJOINING_DOC_FIELDS.has(fieldName)) {
+    throw new AppError('Invalid document field name', 400, 'INVALID_FIELD_NAME');
+  }
+
+  let authorized = false;
+  const authHeader = String(req.headers?.authorization || '');
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const queryToken = String(req.query?.token || '').trim();
+  if (bearerToken || queryToken) {
+    try {
+      const payload = verifyPreJoiningToken(req, candidateId);
+      if (payload?.sub) authorized = true;
+    } catch {
+      // Fall through to standard ERP user session verification
+    }
+  }
+
+  if (!authorized) {
+    const { protect, authorizeAccess } = require('../middleware/authMiddleware');
+    await new Promise((resolve, reject) => {
+      protect(req, res, (err) => (err ? reject(err) : resolve()));
+    });
+    await new Promise((resolve, reject) => {
+      authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.read'] })(
+        req,
+        res,
+        (err) => (err ? reject(err) : resolve())
+      );
+    });
+  }
+
+  const candidate = await RecruitmentManagement.findById(candidateId)
+    .select(`+preJoiningData.${fieldName}.data preJoiningData.${fieldName} department`)
+    .lean();
+  if (!candidate) {
+    throw new AppError('Candidate record not found', 404, 'CANDIDATE_NOT_FOUND');
+  }
+  if (req.user && (isSelfScopedUser(req.user) || (isDepartmentScopedUser(req.user) && candidate.department && !isSameDepartment(candidate.department, req.user.department)))) {
+    throw new AppError('You do not have permission to view this candidate document', 403, 'FORBIDDEN');
+  }
+
+  const doc = candidate.preJoiningData?.[fieldName];
+  if (!doc || !doc.data) {
+    throw new AppError('Pre-joining document not found in database', 404, 'DOCUMENT_NOT_FOUND');
+  }
+  if (!sendStoredFile(res, { data: doc.data, mimeType: doc.mimeType, originalName: doc.fileName }, { fallbackName: fieldName })) {
+    throw new AppError('Pre-joining document data is unavailable', 404, 'FILE_NOT_FOUND');
+  }
+  if (next) return undefined;
+});
+
 const getAgreementStats = asyncHandler(async (req, res) => {
+  const scopeFilter = agreementDepartmentFilter(req.user);
   const [total, signed, pending, draft] = await Promise.all([
-    Agreement.countDocuments({}),
-    Agreement.countDocuments({ status: 'signed' }),
-    Agreement.countDocuments({ status: 'pending' }),
-    Agreement.countDocuments({ status: 'draft' }),
+    Agreement.countDocuments(scopeFilter),
+    Agreement.countDocuments({ ...scopeFilter, status: 'signed' }),
+    Agreement.countDocuments({ ...scopeFilter, status: 'pending' }),
+    Agreement.countDocuments({ ...scopeFilter, status: 'draft' }),
   ]);
 
   res.json({
@@ -788,17 +1029,19 @@ const getPublicPreJoiningCandidate = asyncHandler(async (req, res) => {
   res.json(buildPreJoiningCandidatePayload(candidate));
 });
 
-const sanitizeUploadedDoc = (doc) => {
+const sanitizeUploadedDoc = (doc, existingDoc = null) => {
   if (!doc || typeof doc !== 'object') return null;
   const fileUrl = String(doc.fileUrl || '').trim();
   const fileName = String(doc.fileName || '').trim();
   if (!fileUrl && !fileName) return null;
+  const existingData = existingDoc?.data || null;
   return {
     fileName,
     fileUrl,
-    mimeType: String(doc.mimeType || '').trim(),
-    fileSize: Number.isFinite(Number(doc.fileSize)) ? Number(doc.fileSize) : 0,
-    uploadedAt: doc.uploadedAt ? new Date(doc.uploadedAt) : new Date(),
+    mimeType: String(doc.mimeType || existingDoc?.mimeType || '').trim(),
+    fileSize: Number.isFinite(Number(doc.fileSize)) ? Number(doc.fileSize) : (existingDoc?.fileSize || 0),
+    ...(existingData ? { data: existingData } : {}),
+    uploadedAt: doc.uploadedAt ? new Date(doc.uploadedAt) : (existingDoc?.uploadedAt || new Date()),
   };
 };
 
@@ -848,10 +1091,11 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
     acceptedPolicyIds,
   } = req.body;
 
+  const docDataSelect = '+preJoiningData.aadhaarFrontDoc.data +preJoiningData.aadhaarBackDoc.data +preJoiningData.panDoc.data +preJoiningData.previousCompanyDoc.data';
   let candidate = null;
   if (resolvedCandidateId) {
     validators.objectId(resolvedCandidateId, 'candidateId');
-    candidate = await RecruitmentManagement.findById(resolvedCandidateId);
+    candidate = await RecruitmentManagement.findById(resolvedCandidateId).select(docDataSelect);
     if (!candidate) {
       throw new AppError('Candidate record not found', 404, 'CANDIDATE_NOT_FOUND');
     }
@@ -865,7 +1109,7 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
       throw new AppError('Candidate full name is required', 400, 'NAME_REQUIRED');
     }
 
-    candidate = await RecruitmentManagement.findOne({ email: cleanEmail });
+    candidate = await RecruitmentManagement.findOne({ email: cleanEmail }).select(docDataSelect);
     if (!candidate) {
       candidate = new RecruitmentManagement({
         candidateName: fallbackName,
@@ -876,6 +1120,8 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
       });
     }
   }
+
+  const existingPre = candidate.preJoiningData || {};
 
   const resolvedName =
     [firstName, lastName].filter(Boolean).join(' ').trim() ||
@@ -924,13 +1170,13 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
     fresherTermsChecked: fresherTermsChecked && typeof fresherTermsChecked === 'object' ? fresherTermsChecked : {},
     experiencedTermsChecked: experiencedTermsChecked && typeof experiencedTermsChecked === 'object' ? experiencedTermsChecked : {},
     noPreviousDoc: Boolean(noPreviousDoc),
-    previousCompanyDoc: noPreviousDoc ? null : sanitizeUploadedDoc(previousCompanyDoc),
+    previousCompanyDoc: noPreviousDoc ? null : sanitizeUploadedDoc(previousCompanyDoc, existingPre.previousCompanyDoc),
     typeOfExit: String(typeOfExit || '').trim(),
     lastWorkingDate: String(lastWorkingDate || '').trim(),
     reasonForExit: String(reasonForExit || '').trim(),
-    aadhaarFrontDoc: sanitizeUploadedDoc(aadhaarFrontDoc),
-    aadhaarBackDoc: sanitizeUploadedDoc(aadhaarBackDoc),
-    panDoc: sanitizeUploadedDoc(panDoc),
+    aadhaarFrontDoc: sanitizeUploadedDoc(aadhaarFrontDoc, existingPre.aadhaarFrontDoc),
+    aadhaarBackDoc: sanitizeUploadedDoc(aadhaarBackDoc, existingPre.aadhaarBackDoc),
+    panDoc: sanitizeUploadedDoc(panDoc, existingPre.panDoc),
     termsAccepted: Boolean(termsAccepted),
     policiesAccepted: Boolean(policiesAccepted) || resolvedPolicyCount >= 12,
     acceptedPoliciesCount: resolvedPolicyCount,
@@ -996,6 +1242,9 @@ const sendPreJoiningEmailHandler = asyncHandler(async (req, res) => {
   if (!candidate) {
     throw new AppError('Candidate not found', 404, 'CANDIDATE_NOT_FOUND');
   }
+  if (isSelfScopedUser(req.user) || (isDepartmentScopedUser(req.user) && !isSameDepartment(candidate.department, req.user.department))) {
+    throw new AppError('You do not have permission to send pre-joining emails for this candidate', 403, 'FORBIDDEN');
+  }
 
   const cleanEmail = String(candidate.email || '').trim();
   if (!cleanEmail || !cleanEmail.includes('@')) {
@@ -1041,6 +1290,9 @@ module.exports = {
   resendAgreementEmail,
   deleteAgreement,
   uploadAgreementDoc,
+  downloadAgreementDoc,
+  downloadPublicAgreementDoc,
+  downloadPreJoiningDoc,
   getAgreementStats,
   loginPublicPreJoining,
   requirePreJoiningAuth,

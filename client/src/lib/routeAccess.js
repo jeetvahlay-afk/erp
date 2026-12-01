@@ -1,10 +1,14 @@
 export const availableRoutes = Object.freeze([
+  // 1. Dashboards
   { path: '/dashboard/admin', name: 'Admin Dashboard', description: 'Business-wide HR and operations summary.' },
   { path: '/dashboard/employee', name: 'Employee Dashboard', description: 'Personal work, attendance, and leave summary.' },
   { path: '/dashboard/hr', name: 'HR Dashboard', description: 'HR operations and workforce summary.' },
+
+  // 2. HR Management
   { path: '/manage-employee', name: 'Employee Directory', description: 'Employee directory and records.' },
   { path: '/manage-departments', name: 'Department Management', description: 'Department structure and headcount.' },
   { path: '/manage-attendance', name: 'Attendance Management', description: 'Attendance registers and corrections.' },
+  { path: '/manage-breaks', name: 'Daily Break Schedule', description: 'Daily break allowances and schedules.' },
   { path: '/manage-leaves', name: 'Leave Management', description: 'Leave approvals and balances.' },
   { path: '/manage-interviews', name: 'Recruitment Management', description: 'Full recruitment module (all sub-menus).' },
   { path: '/manage-interviews?section=daily', name: 'Recruitment: Daily Candidates', description: 'Daily candidate entries and intake.' },
@@ -15,16 +19,6 @@ export const availableRoutes = Object.freeze([
   { path: '/manage-interviews?section=joining-schedule', name: 'Recruitment: Joining Date & Time', description: 'Assign official joining date and time.' },
   { path: '/profile-requests', name: 'Employee Profile Requests', description: 'Review employee profile change requests.' },
   { path: '/work-reports', name: 'Work Report Management', description: 'Review daily work reports from every employee.' },
-  { path: '/attendance', name: 'My Attendance', description: 'Personal attendance history.' },
-  { path: '/leaves', name: 'My Leave', description: 'Personal leave requests and balances.' },
-  { path: '/take-break', name: 'My Breaks', description: 'Start and finish personal breaks.' },
-  { path: '/my-payroll', name: 'My Payroll', description: 'Personal payroll and payslips.' },
-  { path: '/my-documents', name: 'My Documents', description: 'Personal employment documents.' },
-  { path: '/tasks', name: 'My Tasks', description: 'Personal and assigned task list.' },
-  { path: '/my-work-report', name: 'My Work Report', description: 'Submit daily accomplishments, hours, progress, and blockers.' },
-  { path: '/announcements', name: 'Announcements', description: 'Company announcements and updates.' },
-  { path: '/birthdays', name: 'Birthdays', description: 'Upcoming employee birthdays.' },
-  { path: '/events', name: 'Events', description: 'Company events and important dates.' },
   { path: '/payrolls', name: 'Payroll Management', description: 'Payroll processing and payment status.' },
   { path: '/salary-config', name: 'Salary Structure', description: 'Employee salary structure configuration.' },
   { path: '/expense-management', name: 'Expense Management', description: 'Full expense management module (all sub-menus).' },
@@ -34,14 +28,29 @@ export const availableRoutes = Object.freeze([
   { path: '/expense-management?section=other-expense', name: 'Expense: Other Expense', description: 'Miscellaneous expense entries.' },
   { path: '/expense-management?section=category-history', name: 'Expense: Category History', description: 'Expense category history log.' },
   { path: '/expense-management?section=transaction-types', name: 'Expense: Transaction Types', description: 'Expense transaction type definitions.' },
+
+  // 3. Self Service
+  { path: '/attendance', name: 'My Attendance', description: 'Personal attendance history.' },
+  { path: '/leaves', name: 'My Leave', description: 'Personal leave requests and balances.' },
+  { path: '/take-break', name: 'My Breaks', description: 'Start and finish personal breaks.' },
+  { path: '/my-payroll', name: 'My Payroll', description: 'Personal payroll and payslips.' },
+  { path: '/my-documents', name: 'My Documents', description: 'Personal employment documents.' },
+  { path: '/my-work-report', name: 'My Work Report', description: 'Submit daily accomplishments, hours, progress, and blockers.' },
+  { path: '/tasks', name: 'My Tasks', description: 'Personal and assigned task list.' },
+
+  // 4. Company
+  { path: '/announcements', name: 'Announcements', description: 'Company announcements and updates.' },
+  { path: '/birthdays', name: 'Birthdays', description: 'Upcoming employee birthdays.' },
+  { path: '/events', name: 'Events', description: 'Company events and important dates.' },
+
+  // 5. System & Config
   { path: '/manage-roles', name: 'Roles & Permissions', description: 'Role architecture administration.' },
   { path: '/manage-routes', name: 'Route Configuration', description: 'Choose sidebar pages for each employee.' },
-  { path: '/manage-shift', name: 'Shift Management', description: 'Work shift definitions and schedules.' },
-  { path: '/break-config', name: 'Break Configuration', description: 'Break rules and configuration.' },
-  { path: '/manage-breaks', name: 'Daily Break Schedule', description: 'Daily break allowances and schedules.' },
-  { path: '/audit-logs', name: 'Audit Logs', description: 'Security and administration history.' },
   { path: '/configurations', name: 'Configuration List', description: 'System-wide operational settings.' },
   { path: '/accounts-config', name: 'Mail Configuration', description: 'SMTP mail accounts, templates, route assignments, and integrations.' },
+  { path: '/manage-shift', name: 'Shift Management', description: 'Work shift definitions and schedules.' },
+  { path: '/break-config', name: 'Break Configuration', description: 'Break rules and configuration.' },
+  { path: '/audit-logs', name: 'Audit Logs', description: 'Security and administration history.' },
 ]);
 
 export const availableRoutePaths = new Set(availableRoutes.map((route) => route.path));
@@ -53,6 +62,7 @@ const normalizePath = (value = '/') => {
 };
 
 const ALWAYS_AVAILABLE_ROUTES = new Set([
+  '/dashboard/employee',
   '/profile',
   '/settings/appearance',
   '/unauthorized',
@@ -67,7 +77,6 @@ const configuredRouteForPath = (pathname) => {
   if (/^\/interview\/[^/]+$/.test(path) || path === '/manage-agreements' || /^\/manage-agreements\/[^/]+$/.test(path)) return '/manage-interviews';
   if (/^\/work-reports\/[^/]+$/.test(path)) return '/work-reports';
   if (path.startsWith('/tasks/')) return '/tasks';
-  if (path.startsWith('/mail/')) return '/mail/inbox';
   return path;
 };
 
@@ -94,7 +103,6 @@ export const canAccessRoute = (user, pathname) => {
 };
 
 export const firstAssignedRoute = (user) => {
-  if (isAdministrator(user)) return '/dashboard/admin';
-  const assigned = Array.isArray(user?.allowedRoutes) ? user.allowedRoutes : [];
-  return assigned[0] || '/unauthorized';
+  if (!user) return '/login';
+  return '/dashboard/employee';
 };

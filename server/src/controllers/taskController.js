@@ -3,6 +3,12 @@ const User = require('../models/User');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
+const {
+  isDepartmentScopedUser,
+  isSelfScopedUser,
+  buildDepartmentUserQuery,
+  getDepartmentScopedUserIds,
+} = require('../utils/departmentScope');
 
 const canManageTeamTasks = (user) => {
   const role = String(user?.role || '').toLowerCase();
@@ -19,8 +25,10 @@ const canManageTeamTasks = (user) => {
 const buildTaskQuery = async (req) => {
   let query = {};
   if (req.query.scope === 'all' && canManageTeamTasks(req.user)) {
-    if (req.user?.dataScope === 'department' && req.user.department) {
-      const deptUsers = await User.find({ department: req.user.department, deletedAt: null }).distinct('_id');
+    if (isSelfScopedUser(req.user)) {
+      query = { $or: [{ assignee: req.user._id }, { assignedBy: req.user._id }] };
+    } else if (isDepartmentScopedUser(req.user)) {
+      const deptUsers = await getDepartmentScopedUserIds(req.user);
       query = { $or: [{ assignee: { $in: deptUsers } }, { assignedBy: req.user._id }] };
     }
   } else if (req.query.scope === 'assigned') {
@@ -54,10 +62,7 @@ const createTask = asyncHandler(async (req, res) => {
   if (!isSelfTask && !canManageTeamTasks(req.user)) {
     throw new AppError('Only admins or department heads can assign tasks to other employees', 403, 'FORBIDDEN');
   }
-  const userQuery = { _id: assignee, deletedAt: null, isActive: true };
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    userQuery.department = req.user.department;
-  }
+  const userQuery = buildDepartmentUserQuery(req.user, { _id: assignee, deletedAt: null, isActive: true });
   const exists = await User.exists(userQuery);
   validators.ensure(exists, 'Selected assignee is unavailable or outside your department', 'assignee');
   const task = await Task.create({

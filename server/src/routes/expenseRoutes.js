@@ -1,13 +1,12 @@
 const express = require('express');
 const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
 const multer = require('multer');
 const {
   getExpenses,
   createExpense,
   updateExpense,
   deleteExpense,
+  getExpenseFile,
   getExpenseConfigs,
   createExpenseConfig,
   deleteExpenseConfig,
@@ -23,19 +22,10 @@ const AppError = require('../utils/AppError');
 
 const router = express.Router();
 
-const uploadDir = path.resolve(__dirname, '../../uploads/expenses');
-fs.mkdirSync(uploadDir, { recursive: true });
-
 const ALLOWED_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp']);
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, uploadDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `exp-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`);
-  },
-});
+const storage = multer.memoryStorage();
 
 const upload = multer({
   storage,
@@ -54,6 +44,9 @@ const readAccess = authorizeAccess({ roles: ['admin', 'super admin'], permission
 const writeAccess = authorizeAccess({ roles: ['admin', 'super admin'], permissions: ['payroll.write'] });
 
 router.use(protect);
+
+// Serve stored receipts & Aadhaar documents from MongoDB
+router.get('/file/:kind/:id', readAccess, getExpenseFile);
 
 // Configs (Category History & Transaction Types)
 router.get('/configs', readAccess, getExpenseConfigs);

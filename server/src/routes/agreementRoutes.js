@@ -1,7 +1,5 @@
 const express = require('express');
 const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
 const multer = require('multer');
 const {
   getAllAgreements,
@@ -12,6 +10,9 @@ const {
   resendAgreementEmail,
   deleteAgreement,
   uploadAgreementDoc,
+  downloadAgreementDoc,
+  downloadPublicAgreementDoc,
+  downloadPreJoiningDoc,
   getAgreementStats,
   loginPublicPreJoining,
   requirePreJoiningAuth,
@@ -24,19 +25,10 @@ const AppError = require('../utils/AppError');
 
 const router = express.Router();
 
-const uploadDir = path.resolve(__dirname, '../../uploads/documents/agreements');
-fs.mkdirSync(uploadDir, { recursive: true });
-
 const ALLOWED_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp']);
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, uploadDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `doc-${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`);
-  },
-});
+const storage = multer.memoryStorage();
 const upload = multer({
   storage,
   limits: { fileSize: 25 * 1024 * 1024 },
@@ -51,9 +43,11 @@ const upload = multer({
 });
 
 // Public routes for candidate online viewing and signing & pre-joining dossier
+router.get('/public/:id/documents/:docId', downloadPublicAgreementDoc);
 router.get('/public/:id', getPublicAgreement);
 router.post('/public/:id/sign', signAgreement);
 router.post('/pre-joining/public/login', loginPublicPreJoining);
+router.get('/pre-joining/doc/:candidateId/:fieldName', downloadPreJoiningDoc);
 router.get('/pre-joining/public/:id', getPublicPreJoiningCandidate);
 router.post('/pre-joining/public/upload', requirePreJoiningAuth, upload.single('file'), uploadAgreementDoc);
 router.post('/pre-joining/public', submitPublicPreJoiningForm);
@@ -78,6 +72,12 @@ router.get(
   '/',
   authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.read'] }),
   getAllAgreements
+);
+
+router.get(
+  '/:id/documents/:docId',
+  authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.read'] }),
+  downloadAgreementDoc
 );
 
 router.get(

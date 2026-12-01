@@ -11,7 +11,9 @@ const AssessmentSignIn = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(
+    location.state?.sessionExpired ? 'Your assessment session expired or requires sign-in. Please sign in to continue.' : ''
+  );
   const [verifiedSuccessMessage, setVerifiedSuccessMessage] = useState(
     location.state?.verified ? 'Gmail verified successfully. Please sign in to access your assessment.' : ''
   );
@@ -40,13 +42,21 @@ const AssessmentSignIn = () => {
         candidate?.candidateCode ||
         payload.candidateCode ||
         payload.data?.candidateCode;
+      const token =
+        candidate?.token ||
+        payload.token ||
+        payload.data?.token;
 
-      if (candidateCode) {
+      if (candidateCode && token) {
+        sessionStorage.setItem('assessment_candidate_token', token);
+        sessionStorage.setItem('assessment_candidate_code', candidateCode);
         if (candidate?.status === 'Completed' || payload.data?.status === 'Completed') {
           navigate(`/assessment/${candidateCode}/complete`, { replace: true });
           return;
         }
         navigate(`/assessment/${candidateCode}/intro`);
+      } else if (candidateCode) {
+        setError('Unable to establish an authenticated assessment session.');
       } else {
         setError('Unable to load candidate assessment record.');
       }

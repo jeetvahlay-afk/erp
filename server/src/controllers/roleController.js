@@ -6,6 +6,7 @@ const validators = require('../validation/validators');
 const { writeAuditLog } = require('../services/auditService');
 const { sanitizeRoutes, permissionsForRoutes } = require('../utils/routePermissions');
 const { invalidateRoleCache } = require('../middleware/authMiddleware');
+const { normalizeDataScope } = require('../utils/departmentScope');
 
 const ensureDefaultRoles = async () => {
   const defaults = [
@@ -40,7 +41,7 @@ const createRole = asyncHandler(async (req, res) => {
     ? req.body.permissions.map(String)
     : [];
   const permissions = [...new Set([...explicitPermissions, ...derivedPermissions])];
-  const dataScope = req.body.dataScope === 'department' ? 'department' : 'all';
+  const dataScope = normalizeDataScope(req.body.dataScope);
   const role = await Role.create({ name, description, permissions, allowedRoutes, dataScope, isSystem: false });
   invalidateRoleCache();
   await writeAuditLog(req, 'role.created', 'Role', role._id, { name, dataScope, allowedRoutesCount: allowedRoutes.length });
@@ -78,7 +79,7 @@ const updateRole = asyncHandler(async (req, res) => {
   }
   if (typeof req.body.isActive === 'boolean') role.isActive = req.body.isActive;
   if (req.body.dataScope !== undefined) {
-    role.dataScope = req.body.dataScope === 'department' ? 'department' : 'all';
+    role.dataScope = normalizeDataScope(req.body.dataScope);
   }
   await role.save();
   invalidateRoleCache();

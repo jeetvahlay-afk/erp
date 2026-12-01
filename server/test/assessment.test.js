@@ -1,5 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+
+process.env.NODE_ENV = 'test';
+process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/teamhub_test';
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-with-at-least-thirty-two-characters';
+
+const AssessmentCandidate = require('../src/models/AssessmentCandidate');
+const Interview = require('../src/models/Interview');
 const assessmentData = require('../src/data/assessmentQuestions.json');
 const assessmentController = require('../src/controllers/assessmentController');
 
@@ -47,4 +54,82 @@ test('assessment JSON defines position details and valid role mapping', () => {
     assert.ok(mappedKey, `Position ${opt.value} must map to an assessment key`);
     assert.ok(assessmentData.assessments[mappedKey], `Assessment key ${mappedKey} must exist in assessments`);
   }
+});
+
+test('requireCandidateAuth enforces candidate JWT and matching candidateCode', () => {
+  const token = assessmentController.signCandidateToken({
+    _id: '507f1f77bcf86cd799439011',
+    candidateCode: 'WK-ABC123-2026',
+    email: 'candidate@example.com',
+  });
+
+  const makeReq = (code, authHeader) => ({
+    params: { candidateCode: code },
+    get: (header) => (header.toLowerCase() === 'authorization' ? authHeader : ''),
+  });
+
+  let nextErr;
+  assessmentController.requireCandidateAuth(makeReq('WK-ABC123-2026', `Bearer ${token}`), {}, (err) => {
+    nextErr = err || null;
+  });
+  assert.equal(nextErr, null);
+
+  assessmentController.requireCandidateAuth(makeReq('WK-OTHER-2026', `Bearer ${token}`), {}, (err) => {
+    nextErr = err || null;
+  });
+  assert.equal(nextErr?.statusCode, 403);
+
+  assessmentController.requireCandidateAuth(makeReq('WK-ABC123-2026', ''), {}, (err) => {
+    nextErr = err || null;
+  });
+  assert.equal(nextErr?.statusCode, 401);
+});
+
+test('startOrGetExam auto-submits expired sessions instead of resetting timer', async (t) => {
+  const firstKey = Object.keys(assessmentData.assessments)[0];
+  const asm = assessmentData.assessments[firstKey];
+  const originalStartedAt = new Date(Date.now() - ((asm.timeMinutes || 50) + 10) * 60 * 1000);
+  const candidateMock = {
+    _id: '507f1f77bcf86cd799439012',
+    interviewId: '507f1f77bcf86cd799439099',
+    candidateCode: 'WK-EXPIRED-2026',
+    fullName: 'Expired Session Candidate',
+    email: 'expired@example.com',
+    assessmentKey: firstKey,
+    status: 'Running',
+    startedAt: originalStartedAt,
+    answers: new Map([['1', asm.sections[0].questions[0].correctAnswer]]),
+    tabSwitchCount: 1,
+    save: async () => candidateMock,
+  };
+
+  t.mock.method(AssessmentCandidate, 'findOne', async () => candidateMock);
+  t.mock.method(Interview, 'findOneAndUpdate', async () => ({ _id: '507f1f77bcf86cd799439099' }));
+
+  let statusCode;
+  let body;
+  const res = {
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    json(payload) {
+      body = payload;
+      return this;
+    },
+  };
+
+  let nextErr = null;
+  await assessmentController.startOrGetExam({ params: { candidateCode: 'WK-EXPIRED-2026' } }, res, (err) => {
+    nextErr = err;
+  });
+
+  assert.equal(nextErr, null);
+  assert.equal(statusCode, 200);
+  assert.equal(body.data.status, 'Completed');
+  assert.equal(body.data.autoSubmitted, true);
+  assert.equal(body.data.autoSubmittedReason, 'time_expired');
+  assert.equal(candidateMock.status, 'Completed');
+  assert.equal(candidateMock.startedAt, originalStartedAt);
+  assert.equal(candidateMock.score >= 1, true);
 });

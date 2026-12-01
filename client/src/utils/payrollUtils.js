@@ -16,18 +16,191 @@ export const DEFAULT_LETTERHEAD = {
   stampData: '',
 };
 
+export const DEFAULT_MONTHLY_CTC = 25000;
+export const DEFAULT_SALARY_DAYS = 30;
+
+export const CTC_FIELD_PRECEDENCE = [
+  'baseSalary',
+  'joiningSalary',
+  'salaryOffer',
+  'salary',
+  'ctc',
+  'monthlyCtc',
+  'offeredSalary',
+  'monthlySalary',
+];
+
 export const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-export function calcFromCtc(monthlyCtc) {
-  const gross = Math.max(0, round2(monthlyCtc));
+const toFinitePositive = (value) => {
+  if (value === undefined || value === null || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : null;
+};
+
+const toFiniteNonNegative = (value) => {
+  if (value === undefined || value === null || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+};
+
+export function resolveEmployeeCtc({
+  employee = {},
+  structure = null,
+  latestSlip = null,
+  customCtc = undefined,
+} = {}) {
+  const customNum = toFiniteNonNegative(customCtc);
+  if (customNum !== null) {
+    return { ctc: round2(customNum), ctcSource: 'custom', hasExplicitSalary: true };
+  }
+
+  if (structure && (structure._id || structure.explicitCtcSet)) {
+    const structCtc = toFiniteNonNegative(structure.monthlyCtc);
+    if (structCtc !== null) {
+      return { ctc: round2(structCtc), ctcSource: 'structure', hasExplicitSalary: true };
+    }
+  }
+
+  for (const field of CTC_FIELD_PRECEDENCE) {
+    const val = toFinitePositive(employee?.[field]);
+    if (val !== null) {
+      return { ctc: round2(val), ctcSource: field, hasExplicitSalary: true };
+    }
+  }
+
+  if (latestSlip) {
+    const slipAllowances = latestSlip.allowances || {};
+    const slipGross = toFinitePositive(latestSlip.grossSalary) ?? toFinitePositive(
+      Number(latestSlip.baseSalary || 0)
+      + Number(slipAllowances.da || 0)
+      + Number(slipAllowances.housing || 0)
+      + Number(slipAllowances.conveyance || 0)
+      + Number(slipAllowances.medical || 0)
+      + Number(slipAllowances.special || 0)
+    );
+    if (slipGross !== null) {
+      return { ctc: round2(slipGross), ctcSource: 'slip', hasExplicitSalary: false };
+    }
+  }
+
+  return { ctc: DEFAULT_MONTHLY_CTC, ctcSource: 'default_25000', hasExplicitSalary: false };
+}
+
+export function calcFromCtc(ctc, ctcType = 'monthly') {
+  const clean = Math.max(0, Number(ctc) || 0);
+  const gross = ctcType === 'annual' ? round2(clean / 12) : round2(clean);
+  const basic = round2(gross * 0.5);
+  const da = round2(gross * 0.1);
+  const hra = round2(gross * 0.2);
+  const conveyance = round2(gross * 0.1);
+  const medical = round2(gross * 0.05);
+  const special = round2(gross * 0.05);
   return {
-    gross,
-    basic: round2(gross * 0.5),
-    da: round2(gross * 0.1),
-    hra: round2(gross * 0.2),
-    conveyance: round2(gross * 0.1),
-    medical: round2(gross * 0.05),
-    special: round2(gross * 0.05),
+    ctcType: ctcType === 'annual' ? 'annual' : 'monthly',
+    gross: round2(basic + da + hra + conveyance + medical + special),
+    basic,
+    da,
+    hra,
+    conveyance,
+    medical,
+    special,
+  };
+}
+
+export function calculateSalarySlip({
+  ctc = 0,
+  ctcType = 'monthly',
+  baseComponents = null,
+  year = new Date().getFullYear(),
+  monthIndex = new Date().getMonth(),
+  salaryDays = DEFAULT_SALARY_DAYS,
+  presentDays = undefined,
+  leavesTaken = 0,
+  allowedLeaves = 0,
+  lopDays = 0,
+  pf = 0,
+  pt = 0,
+  tds = 0,
+  advance = 0,
+  isAlreadyProrated = false,
+} = {}) {
+  const daysInMonth = new Date(Number(year), Number(monthIndex) + 1, 0).getDate();
+  const safeSalaryDays = Math.max(0, Number(salaryDays ?? DEFAULT_SALARY_DAYS) || 0);
+  const safeLop = Math.max(0, Number(lopDays ?? 0) || 0);
+  const paidDays = Math.max(0, safeSalaryDays - safeLop);
+  const safePresent = presentDays !== undefined && presentDays !== null
+    ? Math.max(0, Number(presentDays) || 0)
+    : paidDays;
+
+  const comp = baseComponents
+    ? {
+        basic: round2(Math.max(0, Number(baseComponents.basic ?? baseComponents.baseSalary ?? 0) || 0)),
+        da: round2(Math.max(0, Number(baseComponents.da ?? 0) || 0)),
+        hra: round2(Math.max(0, Number(baseComponents.hra ?? baseComponents.housing ?? 0) || 0)),
+        conveyance: round2(Math.max(0, Number(baseComponents.conveyance ?? 0) || 0)),
+        medical: round2(Math.max(0, Number(baseComponents.medical ?? 0) || 0)),
+        special: round2(Math.max(0, Number(baseComponents.special ?? 0) || 0)),
+      }
+    : calcFromCtc(ctc, ctcType);
+
+  const baselineGross = round2(comp.basic + comp.da + comp.hra + comp.conveyance + comp.medical + comp.special);
+  const denom = safeSalaryDays > 0 ? safeSalaryDays : daysInMonth;
+  const prorateFactor = isAlreadyProrated
+    ? 1
+    : safeLop > 0 && denom > 0
+      ? Math.min(1, Math.max(0, paidDays / denom))
+      : 1;
+
+  const payable = {
+    basic: round2(comp.basic * prorateFactor),
+    da: round2(comp.da * prorateFactor),
+    hra: round2(comp.hra * prorateFactor),
+    conveyance: round2(comp.conveyance * prorateFactor),
+    medical: round2(comp.medical * prorateFactor),
+    special: round2(comp.special * prorateFactor),
+  };
+
+  const totalGross = round2(
+    payable.basic + payable.da + payable.hra + payable.conveyance + payable.medical + payable.special
+  );
+
+  const ded = {
+    pf: round2(Math.max(0, Number(pf) || 0)),
+    pt: round2(Math.max(0, Number(pt) || 0)),
+    tds: round2(Math.max(0, Number(tds) || 0)),
+  };
+
+  const totalDed = round2(ded.pf + ded.pt + ded.tds);
+  const adv = round2(Math.max(0, Number(advance) || 0));
+  const displayedTotalDeductions = round2(totalDed + adv);
+  const salaryAfterDed = round2(totalGross - totalDed);
+  const netPay = Math.max(0, round2(salaryAfterDed - adv));
+
+  return {
+    daysInMonth,
+    paidDays,
+    prorateFactor,
+    attendance: {
+      salaryDays: safeSalaryDays,
+      presentDays: safePresent,
+      leavesTaken: Math.max(0, Number(leavesTaken ?? 0) || 0),
+      allowedLeaves: Math.max(0, Number(allowedLeaves ?? 0) || 0),
+      lopDays: safeLop,
+    },
+    baseline: {
+      ...comp,
+      gross: baselineGross,
+    },
+    payable,
+    totalGross,
+    ded,
+    totalDed,
+    advance: adv,
+    displayedTotalDeductions,
+    salaryAfterDed,
+    netPay,
+    netWords: `${numberToWordsIndian(netPay)} Only`,
   };
 }
 

@@ -10,14 +10,25 @@ const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const pick = require('../utils/pick');
 const validators = require('../validation/validators');
+const { sendStoredFile } = require('../models/shared/storedFileSchema');
 const { permissionsForRoutes, sanitizeRoutes } = require('../utils/routePermissions');
 const { writeAuditLog } = require('../services/auditService');
+const {
+  isDepartmentScopedUser,
+  isSelfScopedUser,
+  isRestrictedScopeUser,
+  isExcludedAdminRole,
+  isSameDepartment,
+  normalizeDataScope,
+  buildDepartmentUserQuery,
+  isTargetUserInDepartmentScope,
+} = require('../utils/departmentScope');
 
 const ADMIN_UPDATABLE_FIELDS = [
   'email', 'username', 'emergencyName', 'emergencyPhone', 'currentAddress', 'permanentAddress',
   'dob', 'gender', 'bloodGroup', 'role', 'firstName', 'lastName', 'name', 'allowedRoutes', 'phone',
-  'baseSalary', 'shift', 'department', 'documents', 'employeeId', 'permissions', 'designation',
-  'joiningDate', 'employmentType', 'probationStartDate', 'probationDurationMonths', 'probationStatus', 'officialConversionDate', 'probationCandidateId', 'company', 'profileImage', 'bio', 'reportingManager',
+  'baseSalary', 'salaryDays', 'officeLocation', 'shift', 'department', 'documents', 'employeeId', 'permissions', 'designation',
+  'joiningDate', 'employmentType', 'probationStartDate', 'probationDurationMonths', 'probationTrainingDays', 'probationStatus', 'officialConversionDate', 'probationCandidateId', 'company', 'profileImage', 'bio', 'reportingManager',
   'bankInformation', 'familyInformation', 'education', 'experience', 'separationType', 'exitDate',
   'exitReason', 'isActive', 'reactivationDate', 'reactivationReason', 'statusHistory',
 ];
@@ -118,6 +129,9 @@ const updateUserAvatarById = asyncHandler(async (req, res) => {
   validators.ensure(req.file?.filename, 'Profile image is required', 'profileImage');
   const targetUser = await User.findById(req.params.id);
   if (!targetUser || targetUser.deletedAt) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
+    throw new AppError('You can only update employees within your assigned department', 403, 'FORBIDDEN');
+  }
   if (targetUser.role === 'super admin' && req.user.role !== 'super admin') {
     throw new AppError('Only a super admin can modify another super admin', 403, 'FORBIDDEN');
   }
@@ -139,6 +153,9 @@ const deleteUserAvatarById = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'user id');
   const targetUser = await User.findById(req.params.id);
   if (!targetUser || targetUser.deletedAt) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
+    throw new AppError('You can only update employees within your assigned department', 403, 'FORBIDDEN');
+  }
   if (targetUser.role === 'super admin' && req.user.role !== 'super admin') {
     throw new AppError('Only a super admin can modify another super admin', 403, 'FORBIDDEN');
   }
@@ -157,46 +174,77 @@ const deleteUserAvatarById = asyncHandler(async (req, res) => {
 });
 
 const uploadMyDocument = asyncHandler(async (req, res) => {
-  validators.ensure(req.file?.filename, 'Document file is required', 'document');
-  const document = { name: req.file.originalname, filename: req.file.filename, size: String(req.file.size), type: req.file.mimetype, date: new Date() };
+  validators.ensure(req.file?.buffer, 'Document file is required', 'document');
+  const document = {
+    name: req.file.originalname,
+    filename: req.file.originalname,
+    size: String(req.file.size),
+    type: req.file.mimetype,
+    data: req.file.buffer,
+    date: new Date(),
+  };
   const user = await User.findByIdAndUpdate(req.user._id, { $push: { documents: document } }, { returnDocument: 'after' });
-  res.status(201).json(user.documents[user.documents.length - 1]);
+  const savedDoc = user.documents[user.documents.length - 1];
+  const { data: _buf, ...meta } = typeof savedDoc?.toObject === 'function' ? savedDoc.toObject() : savedDoc;
+  res.status(201).json(meta);
 });
 
 const uploadUserDocument = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'user id');
-  validators.ensure(req.file?.filename, 'Document file is required', 'document');
-  const document = { name: req.file.originalname, filename: req.file.filename, size: String(req.file.size), type: req.file.mimetype, date: new Date() };
+  validators.ensure(req.file?.buffer, 'Document file is required', 'document');
+  const existing = await User.findById(req.params.id).select('department role deletedAt');
+  if (!existing || existing.deletedAt) throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
+  if (!isTargetUserInDepartmentScope(req.user, existing)) {
+    throw new AppError('You can only upload documents for employees in your assigned department', 403, 'FORBIDDEN');
+  }
+  const document = {
+    name: req.file.originalname,
+    filename: req.file.originalname,
+    size: String(req.file.size),
+    type: req.file.mimetype,
+    data: req.file.buffer,
+    date: new Date(),
+  };
   const user = await User.findByIdAndUpdate(req.params.id, { $push: { documents: document } }, { returnDocument: 'after' });
   if (!user) throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
-  res.status(201).json(user.documents[user.documents.length - 1]);
+  const savedDoc = user.documents[user.documents.length - 1];
+  const { data: _buf, ...meta } = typeof savedDoc?.toObject === 'function' ? savedDoc.toObject() : savedDoc;
+  res.status(201).json(meta);
 });
 
 const downloadUserDocument = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'user id');
   const isSelf = String(req.user._id) === String(req.params.id);
-  const isPrivileged = ['super admin', 'admin', 'hr'].includes(String(req.user.role).toLowerCase());
+  const perms = Array.isArray(req.user.permissions) ? req.user.permissions : [];
+  const isPrivileged = ['super admin', 'admin', 'hr'].includes(String(req.user.role).toLowerCase())
+    || perms.includes('employees.read')
+    || perms.includes('employees.write')
+    || perms.includes('*');
   if (!isSelf && !isPrivileged) {
     throw new AppError('You do not have permission to view this document', 403, 'FORBIDDEN');
   }
 
-  const user = await User.findById(req.params.id).select('documents').lean();
-  if (!user) throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
+  const user = await User.findById(req.params.id).select('+documents.data documents department role deletedAt').lean();
+  if (!user || user.deletedAt) throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
+  if (!isSelf && !isTargetUserInDepartmentScope(req.user, user)) {
+    throw new AppError('You can only view documents for employees in your assigned department', 403, 'FORBIDDEN');
+  }
 
   const doc = user.documents?.find((d) => String(d._id) === String(req.params.docId));
-  if (!doc || !doc.filename) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
+  if (!doc) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
 
-  const filePath = path.resolve(__dirname, '../../uploads/documents', path.basename(doc.filename));
-  if (!fs.existsSync(filePath)) throw new AppError('Document file is unavailable on server', 404, 'FILE_NOT_FOUND');
-
-  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(doc.name)}"`);
-  res.sendFile(filePath);
+  if (!sendStoredFile(res, { data: doc.data, mimeType: doc.type, originalName: doc.name }, { disposition: 'attachment', fallbackName: 'document' })) {
+    throw new AppError('Document file is unavailable in database', 404, 'FILE_NOT_FOUND');
+  }
 });
 
 const deleteUserDocument = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'user id');
   const user = await User.findById(req.params.id);
-  if (!user) throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
+  if (!user || user.deletedAt) throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
+  if (!isTargetUserInDepartmentScope(req.user, user)) {
+    throw new AppError('You can only delete documents for employees in your assigned department', 403, 'FORBIDDEN');
+  }
 
   const doc = user.documents?.find((d) => String(d._id) === String(req.params.docId));
   if (!doc) throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND');
@@ -204,20 +252,15 @@ const deleteUserDocument = asyncHandler(async (req, res) => {
   user.documents = user.documents.filter((d) => String(d._id) !== String(req.params.docId));
   await user.save();
 
-  const filePath = path.resolve(__dirname, '../../uploads/documents', path.basename(doc.filename));
-  if (fs.existsSync(filePath)) {
-    fs.unlink(filePath, () => {});
-  }
-
   res.json({ message: 'Document deleted successfully' });
 });
 
 const getUsers = asyncHandler(async (req, res) => {
-  const query = { deletedAt: null };
+  let query = { deletedAt: null };
   if (req.query.role) query.role = String(req.query.role).toLowerCase();
   if (req.query.isActive !== undefined) query.isActive = req.query.isActive === 'true';
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    query.department = req.user.department;
+  if (isRestrictedScopeUser(req.user)) {
+    query = buildDepartmentUserQuery(req.user, query);
   } else if (req.query.department) {
     query.department = req.query.department;
   }
@@ -282,7 +325,7 @@ const deleteUser = asyncHandler(async (req, res) => {
   const targetUser = await User.findById(req.params.id).select('+tokenVersion');
   if (!targetUser || targetUser.deletedAt) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
   if (targetUser._id.equals(req.user._id)) throw new AppError('You cannot delete your own account', 400, 'SELF_DELETE_BLOCKED');
-  if (req.user?.dataScope === 'department' && req.user.department && targetUser.department !== req.user.department) {
+  if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
     throw new AppError('You can only delete employees within your assigned department', 403, 'FORBIDDEN');
   }
   if (targetUser.role === 'super admin' && req.user.role !== 'super admin') {
@@ -309,7 +352,7 @@ const updateUserStatus = asyncHandler(async (req, res) => {
   if (targetUser._id.equals(req.user._id) && !req.body.isActive) {
     throw new AppError('You cannot disable your own account', 400, 'SELF_DISABLE_BLOCKED');
   }
-  if (req.user?.dataScope === 'department' && req.user.department && targetUser.department !== req.user.department) {
+  if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
     throw new AppError('You can only modify employees within your assigned department', 403, 'FORBIDDEN');
   }
   if (targetUser.role === 'super admin' && req.user.role !== 'super admin') {
@@ -367,7 +410,7 @@ const updateUser = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'user id');
   const targetUser = await User.findById(req.params.id).select('+tokenVersion');
   if (!targetUser || targetUser.deletedAt) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-  if (req.user?.dataScope === 'department' && req.user.department && targetUser.department !== req.user.department) {
+  if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
     throw new AppError('You can only update employees within your assigned department', 403, 'FORBIDDEN');
   }
   if (targetUser.role === 'super admin' && req.user.role !== 'super admin') {
@@ -381,16 +424,27 @@ const updateUser = asyncHandler(async (req, res) => {
     if (updates.role === 'super admin' && req.user.role !== 'super admin') {
       throw new AppError('Only a super admin can assign the super admin role', 403, 'FORBIDDEN');
     }
+    if (isRestrictedScopeUser(req.user) && isExcludedAdminRole(updates.role)) {
+      throw new AppError('Scoped roles cannot assign administrator roles', 403, 'FORBIDDEN');
+    }
+    if (isSelfScopedUser(req.user) && updates.role !== targetUser.role) {
+      throw new AppError('Employee-scoped roles cannot change user roles', 403, 'FORBIDDEN');
+    }
     // When role changes and allowedRoutes is not explicitly provided,
     // sync the new role's routes to the user, preserving any extra routes.
-    if (updates.role !== targetUser.role && updates.allowedRoutes === undefined) {
+    if (updates.role !== targetUser.role) {
       const newRoleDoc = await Role.findOne({ name: updates.role, isActive: true });
       if (newRoleDoc) {
-        const oldRoleDoc = await Role.findOne({ name: targetUser.role });
-        const oldRoutes = new Set(oldRoleDoc?.allowedRoutes || []);
-        const userExtraRoutes = (targetUser.allowedRoutes || []).filter((r) => !oldRoutes.has(r));
-        updates.allowedRoutes = sanitizeRoutes([...new Set([...(newRoleDoc.allowedRoutes || []), ...userExtraRoutes])]);
-        updates.permissions = [...new Set([...(newRoleDoc.permissions || []), ...permissionsForRoutes(updates.allowedRoutes)])];
+        updates.dataScope = ['super admin', 'admin'].includes(updates.role)
+          ? 'all'
+          : normalizeDataScope(newRoleDoc.dataScope);
+        if (updates.allowedRoutes === undefined) {
+          const oldRoleDoc = await Role.findOne({ name: targetUser.role });
+          const oldRoutes = new Set(oldRoleDoc?.allowedRoutes || []);
+          const userExtraRoutes = (targetUser.allowedRoutes || []).filter((r) => !oldRoutes.has(r));
+          updates.allowedRoutes = sanitizeRoutes([...new Set([...(newRoleDoc.allowedRoutes || []), ...userExtraRoutes])]);
+          updates.permissions = [...new Set([...(newRoleDoc.permissions || []), ...permissionsForRoutes(updates.allowedRoutes)])];
+        }
       }
     }
   }
@@ -402,6 +456,12 @@ const updateUser = asyncHandler(async (req, res) => {
     const roleDoc = await Role.findOne({ name: userRole, isActive: true });
     const rolePermissions = roleDoc?.permissions || [];
     updates.permissions = [...new Set([...rolePermissions, ...permissionsForRoutes(updates.allowedRoutes)])];
+  }
+  if (isSelfScopedUser(req.user) && updates.department !== undefined && !isSameDepartment(updates.department, targetUser.department)) {
+    throw new AppError('Employee-scoped roles cannot change departments', 403, 'FORBIDDEN');
+  }
+  if (isDepartmentScopedUser(req.user) && updates.department !== undefined && !isSameDepartment(updates.department, req.user.department)) {
+    throw new AppError('You cannot move employees outside your assigned department', 403, 'FORBIDDEN');
   }
   if (updates.firstName !== undefined || updates.lastName !== undefined) {
     const firstName = updates.firstName ?? targetUser.firstName ?? '';
@@ -428,8 +488,11 @@ const getUserById = asyncHandler(async (req, res) => {
   if (!user) {
     throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
   }
-  if (req.user?.dataScope === 'department' && req.user.department && user.department !== req.user.department && String(user._id) !== String(req.user._id)) {
+  if (String(user._id) !== String(req.user._id) && !isTargetUserInDepartmentScope(req.user, user)) {
     throw new AppError('Access to employee outside your assigned department is forbidden', 403, 'FORBIDDEN');
+  }
+  if (!user.probationTrainingDays && user.probationCandidateId && (user.employmentType === 'Probation' || user.probationStatus === 'In Probation')) {
+    user.probationTrainingDays = 8;
   }
   const roleDoc = await Role.findOne({ name: user.role, isActive: true }).select('allowedRoutes').lean();
   if (roleDoc?.allowedRoutes?.length) {
@@ -443,9 +506,19 @@ const bulkUpdateShift = asyncHandler(async (req, res) => {
   const employeeIds = Array.isArray(req.body.employeeIds) ? req.body.employeeIds : [];
   employeeIds.forEach((id) => validators.objectId(id, 'employee id'));
 
-  await User.updateMany({ shift: shiftId, deletedAt: null }, { $set: { shift: '' } });
+  if (isRestrictedScopeUser(req.user) && employeeIds.length > 0) {
+    const allowedCount = await User.countDocuments(buildDepartmentUserQuery(req.user, {
+      _id: { $in: employeeIds },
+      deletedAt: null,
+    }));
+    if (allowedCount !== new Set(employeeIds.map(String)).size) {
+      throw new AppError('You can only update shifts for employees within your access scope', 403, 'FORBIDDEN');
+    }
+  }
+
+  await User.updateMany(buildDepartmentUserQuery(req.user, { shift: shiftId, deletedAt: null }), { $set: { shift: '' } });
   if (employeeIds.length > 0) {
-    await User.updateMany({ _id: { $in: employeeIds }, deletedAt: null }, { $set: { shift: shiftId } });
+    await User.updateMany(buildDepartmentUserQuery(req.user, { _id: { $in: employeeIds }, deletedAt: null }), { $set: { shift: shiftId } });
   }
   await writeAuditLog(req, 'shift.assignments_updated', 'User', undefined, { shiftId, employeeCount: employeeIds.length });
   res.json({ message: 'Shift assignments updated successfully', updatedCount: employeeIds.length });
@@ -456,8 +529,16 @@ const decideEmployeeProbation = asyncHandler(async (req, res) => {
   const targetUser = await User.findById(req.params.id);
   if (!targetUser || targetUser.deletedAt) throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
 
+  if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
+    throw new AppError('You can only decide probation for employees in your assigned department', 403, 'FORBIDDEN');
+  }
+
   const userRole = String(req.user.role || '').toLowerCase();
-  const isPrivileged = ['admin', 'super admin', 'hr'].includes(userRole);
+  const perms = Array.isArray(req.user.permissions) ? req.user.permissions : [];
+  const isPrivileged = ['admin', 'super admin', 'hr'].includes(userRole)
+    || perms.includes('employees.write')
+    || perms.includes('recruitment.write')
+    || perms.includes('*');
   const isManager = targetUser.reportingManager && targetUser.reportingManager.equals(req.user._id);
   if (!isPrivileged && !isManager) {
     throw new AppError('Only an admin, HR, or reporting manager can decide probation status', 403, 'FORBIDDEN');

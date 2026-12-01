@@ -1,8 +1,6 @@
 const express = require('express');
 const router = express.Router();
 const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
 const multer = require('multer');
 const {
   getInterviews,
@@ -12,21 +10,13 @@ const {
   deleteInterview,
   decideProbation,
   uploadCandidateCv,
+  downloadCandidateCv,
   getJoiningSchedules,
   saveJoiningSchedules,
 } = require('../controllers/interviewController');
 const { protect, authorizeAccess } = require('../middleware/authMiddleware');
 
-const uploadDir = path.resolve(__dirname, '../../uploads/documents/resumes');
-fs.mkdirSync(uploadDir, { recursive: true });
-
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, uploadDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `cv-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`);
-  },
-});
+const storage = multer.memoryStorage();
 
 const ALLOWED_CV_EXTENSIONS = new Set(['.pdf', '.doc', '.docx', '.rtf', '.txt', '.png', '.jpg', '.jpeg']);
 const ALLOWED_CV_MIME_TYPES = new Set([
@@ -59,6 +49,7 @@ router.get('/', authorizeAccess({ roles, permissions: ['recruitment.read'] }), g
 router.get('/candidates', authorizeAccess({ roles, permissions: ['recruitment.read'] }), getInterviews);
 router.get('/joining-schedules', authorizeAccess({ roles, permissions: ['recruitment.read'] }), getJoiningSchedules);
 router.put('/joining-schedules', authorizeAccess({ roles, permissions: ['recruitment.write', 'recruitment.create'] }), saveJoiningSchedules);
+router.get('/:id/cv', authorizeAccess({ roles, permissions: ['recruitment.read'] }), downloadCandidateCv);
 router.get('/:id', authorizeAccess({ roles, permissions: ['recruitment.read'] }), getInterviewById);
 router.post(
   '/upload-cv',

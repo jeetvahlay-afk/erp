@@ -10,6 +10,14 @@ const validators = require('../validation/validators');
 const { writeAuditLog } = require('../services/auditService');
 const { permissionsForRoutes, sanitizeRoutes } = require('../utils/routePermissions');
 const { sendSystemEmail } = require('../services/mailService');
+const {
+  isDepartmentScopedUser,
+  isSelfScopedUser,
+  isExcludedAdminRole,
+  isSameDepartment,
+  normalizeDepartmentName,
+  normalizeDataScope,
+} = require('../utils/departmentScope');
 const logger = require('../utils/logger');
 
 const generateToken = (user, remember = false) => jwt.sign(
@@ -31,15 +39,19 @@ const cookieOptions = (remember = false, httpOnly = true) => ({
   ...(remember ? { maxAge: env.rememberCookieDays * 24 * 60 * 60 * 1000 } : {}),
 });
 
+const resolveUserDataScope = (user, roleDoc = null) => {
+  if (['super admin', 'admin'].includes(String(user?.role || '').toLowerCase())) return 'all';
+  if (roleDoc?.dataScope) return normalizeDataScope(roleDoc.dataScope);
+  return normalizeDataScope(user?.dataScope);
+};
+
 const serializeAuthUser = (user, roleDoc = null) => ({
   _id: user._id,
   name: user.name,
   email: user.email,
   role: user.role,
   department: user.department || '',
-  dataScope: (['super admin', 'admin'].includes(String(user.role || '').toLowerCase())
-    ? 'all'
-    : (user.dataScope || roleDoc?.dataScope || 'all')),
+  dataScope: resolveUserDataScope(user, roleDoc),
   employeeId: user.employeeId,
   allowedRoutes: user.allowedRoutes || [],
   permissions: user.permissions || [],
@@ -97,6 +109,22 @@ const registerUser = asyncHandler(async (req, res) => {
   if (payload.role === 'super admin' && req.user.role !== 'super admin') {
     throw new AppError('Only a super admin can create another super admin', 403, 'FORBIDDEN');
   }
+  if (isSelfScopedUser(req.user)) {
+    throw new AppError('Employee-scoped roles cannot create employee accounts', 403, 'FORBIDDEN');
+  }
+  if (isDepartmentScopedUser(req.user)) {
+    if (isExcludedAdminRole(payload.role)) {
+      throw new AppError('Department heads cannot create administrator accounts', 403, 'FORBIDDEN');
+    }
+    const headDept = normalizeDepartmentName(req.user.department);
+    if (!headDept) {
+      throw new AppError('Your account does not have an assigned department', 403, 'FORBIDDEN');
+    }
+    if (payload.department && !isSameDepartment(payload.department, headDept)) {
+      throw new AppError('You can only create employees in your assigned department', 403, 'FORBIDDEN');
+    }
+    payload.department = headDept;
+  }
 
   const roleDoc = await Role.findOne({ name: payload.role, isActive: true });
   if (!roleDoc && !['user', 'admin', 'super admin'].includes(payload.role)) {
@@ -106,6 +134,9 @@ const registerUser = asyncHandler(async (req, res) => {
     payload.allowedRoutes = sanitizeRoutes([...new Set([...roleDoc.allowedRoutes, ...payload.allowedRoutes])]);
     payload.permissions = [...new Set([...(roleDoc.permissions || []), ...permissionsForRoutes(payload.allowedRoutes)])];
   }
+  payload.dataScope = ['super admin', 'admin'].includes(payload.role)
+    ? 'all'
+    : normalizeDataScope(roleDoc?.dataScope);
 
   if (payload.address && !payload.currentAddress) payload.currentAddress = payload.address;
   delete payload.address;
@@ -162,9 +193,7 @@ const getMe = asyncHandler(async (req, res) => {
   if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
   const userJson = user.toJSON();
   const roleDoc = await Role.findOne({ name: user.role, isActive: true }).select('allowedRoutes permissions dataScope').lean();
-  userJson.dataScope = ['super admin', 'admin'].includes(String(user.role || '').toLowerCase())
-    ? 'all'
-    : (user.dataScope || roleDoc?.dataScope || 'all');
+  userJson.dataScope = resolveUserDataScope(user, roleDoc);
   if (roleDoc?.allowedRoutes?.length) {
     userJson.allowedRoutes = sanitizeRoutes([...new Set([...roleDoc.allowedRoutes, ...(userJson.allowedRoutes || [])])]);
     userJson.permissions = [...new Set([...(roleDoc.permissions || []), ...permissionsForRoutes(userJson.allowedRoutes)])];

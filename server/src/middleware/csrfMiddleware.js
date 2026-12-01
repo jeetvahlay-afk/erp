@@ -15,7 +15,7 @@ const csrfProtection = (req, _res, next) => {
   if (
     SAFE_METHODS.has(req.method) ||
     req.path === '/api/auth/login' ||
-    req.path.startsWith('/api/assessment') ||
+    (req.path.startsWith('/api/assessment') && !req.path.startsWith('/api/assessment/admin')) ||
     req.path.startsWith('/api/agreements/public') ||
     req.path.startsWith('/api/agreements/pre-joining/public')
   ) {

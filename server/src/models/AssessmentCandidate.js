@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { storedFileSchema } = require('./shared/storedFileSchema');
 
 const assessmentCandidateSchema = new mongoose.Schema(
   {
@@ -84,6 +85,10 @@ const assessmentCandidateSchema = new mongoose.Schema(
     cvUrl: {
       type: String,
       default: '',
+    },
+    cvFile: {
+      type: storedFileSchema,
+      default: null,
     },
     isEmailVerified: {
       type: Boolean,

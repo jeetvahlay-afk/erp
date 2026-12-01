@@ -2,8 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowRight,
   CalendarDays,
+  Check,
+  CheckCircle2,
   ChevronDown,
+  Clock,
   Download,
   Edit3,
   ExternalLink,
@@ -14,9 +18,12 @@ import {
   Link2,
   Plus,
   RotateCcw,
+  Send,
   Trash2,
   Upload,
+  UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
 import { downloadCsv } from '../lib/export';
@@ -37,6 +44,7 @@ import PhoneInputField from '../components/PhoneInputField';
 import AgreementModule from '../components/AgreementModule';
 import ResetCandidatePasswordModal from '../components/ResetCandidatePasswordModal';
 import { validatePhoneNumber } from '../constants/countryCodes';
+import { to12HourTime, to24HourTime } from '../utils/date';
 
 const BRANCH_OPTIONS = [
   'Ahmedabad',
@@ -77,7 +85,6 @@ const SECTIONS = {
       { id: 'Red', label: 'Red (Failed)' },
       { id: 'Yellow', label: 'Yellow (Review)' },
       { id: 'Green', label: 'Green (Passed)' },
-      { id: 'Assessment Done', label: 'Assessment Done' },
     ],
   },
   agreements: {
@@ -107,7 +114,7 @@ const SECTIONS = {
   'joining-schedule': {
     id: 'joining-schedule',
     title: 'Joining Date & Time',
-    subtitle: '',
+    subtitle: 'Manage official onboarding joining dates and reporting timeslots using your ERP theme',
     tabs: [],
   },
 };
@@ -131,9 +138,13 @@ const getSectionForRecord = (record) => {
       'in training',
       'training candidates',
       'training',
+      'probation',
+      'moved to probation',
+      'joined',
     ].includes(norm) ||
-    ['ongoing', 'completed', 'ineligible', 'left', 'discontinued'].includes(trainingNorm) ||
-    stageNorm.includes('training')
+    ['ongoing', 'completed', 'ineligible', 'left', 'discontinued', 'moved to probation', 'probation'].includes(trainingNorm) ||
+    stageNorm.includes('training') ||
+    stageNorm.includes('joined')
   ) {
     return 'training';
   }
@@ -193,12 +204,167 @@ const getStatusTone = (status) => {
   if (norm.includes('2nd round')) return 'primary';
   if (norm.includes('selected')) return 'success';
   if (norm.includes('rejected')) return 'danger';
+  if (norm.includes('probation')) return 'warning';
   if (norm.includes('ongoing') || norm.includes('in training') || norm.includes('training'))
     return 'primary';
   if (norm.includes('completed') || norm.includes('joined')) return 'success';
   if (norm.includes('ineligible') || norm.includes('left') || norm.includes('discontinued'))
     return 'danger';
   return 'neutral';
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const getTrainingLifecycle = (record) => {
+  const norm = normalizeStatus(record?.status);
+  const tNorm = normalizeStatus(record?.trainingStatus);
+  const emp = record?.convertedEmployee || null;
+  const empType = String(emp?.employmentType || '').toLowerCase();
+  const empProbStatus = String(emp?.probationStatus || '').toLowerCase();
+
+  const isDiscontinued = norm === 'discontinued' || tNorm === 'discontinued';
+  const isLeft = !isDiscontinued && (norm === 'left' || tNorm === 'left');
+  const isIneligible =
+    !isDiscontinued &&
+    !isLeft &&
+    (norm === 'ineligible' || tNorm === 'ineligible' || empProbStatus === 'terminated');
+  const isDropped = isDiscontinued || isLeft || isIneligible;
+
+  const isProbation =
+    !isDropped &&
+    (empType === 'probation' ||
+      empProbStatus === 'in probation' ||
+      empProbStatus === 'extended' ||
+      norm.includes('probation') ||
+      tNorm.includes('probation') ||
+      (Boolean(record?.convertedUserId && emp) && empType !== 'full time' && empProbStatus !== 'completed'));
+
+  const isOfficial =
+    !isDropped &&
+    !isProbation &&
+    (empType === 'full time' ||
+      empProbStatus === 'completed' ||
+      norm === 'joined' ||
+      norm === 'completed' ||
+      tNorm === 'completed');
+
+  const nowMs = Date.now();
+  const trainingStart =
+    record?.trainingStartDate ||
+    record?.candidateJoinedOn ||
+    record?.joiningDateProvided ||
+    record?.entryDate ||
+    record?.createdAt;
+  const trainingDays = trainingStart
+    ? Math.max(0, Math.floor((nowMs - new Date(trainingStart).getTime()) / DAY_MS))
+    : 0;
+  const isDay8Ready = !isDropped && !isOfficial && !isProbation && trainingDays >= 8;
+
+  const probationStart = emp?.probationStartDate || record?.probationStartDate;
+  const probationTotalDays = Math.max(
+    30,
+    (Number(emp?.probationDurationMonths || record?.probationDurationMonths) || 3) * 30
+  );
+  const trainingCreditDays = Number(
+    emp?.probationTrainingDays ?? (record?.convertedUserId || isProbation ? 8 : 0)
+  );
+  const daysSinceProbationStart = probationStart
+    ? Math.max(0, Math.floor((nowMs - new Date(probationStart).getTime()) / DAY_MS))
+    : 0;
+  const probationDays = daysSinceProbationStart + trainingCreditDays;
+  const isProbationReady = isProbation && probationDays >= probationTotalDays;
+
+  if (isDiscontinued) {
+    return {
+      bucket: 'Discontinued',
+      phase: 'dropped',
+      label: 'Discontinued',
+      tone: 'danger',
+      trainingDays,
+      probationDays,
+      probationTotalDays,
+      trainingCreditDays,
+      isDay8Ready: false,
+      isProbationReady: false,
+      employeeId: emp?._id || record?.convertedUserId || null,
+    };
+  }
+  if (isLeft) {
+    return {
+      bucket: 'Left',
+      phase: 'dropped',
+      label: 'Left',
+      tone: 'danger',
+      trainingDays,
+      probationDays,
+      probationTotalDays,
+      trainingCreditDays,
+      isDay8Ready: false,
+      isProbationReady: false,
+      employeeId: emp?._id || record?.convertedUserId || null,
+    };
+  }
+  if (isIneligible) {
+    return {
+      bucket: 'Ineligible',
+      phase: 'dropped',
+      label: 'Ineligible',
+      tone: 'danger',
+      trainingDays,
+      probationDays,
+      probationTotalDays,
+      trainingCreditDays,
+      isDay8Ready: false,
+      isProbationReady: false,
+      employeeId: emp?._id || record?.convertedUserId || null,
+    };
+  }
+  if (isOfficial) {
+    const isEmployeeConverted =
+      empType === 'full time' || empProbStatus === 'completed' || norm === 'joined';
+    return {
+      bucket: 'Completed',
+      phase: 'official',
+      label: isEmployeeConverted ? 'Official Employee' : 'Completed',
+      tone: 'success',
+      trainingDays,
+      probationDays,
+      probationTotalDays,
+      trainingCreditDays,
+      isDay8Ready: false,
+      isProbationReady: false,
+      employeeId: emp?._id || record?.convertedUserId || null,
+      officialDate: emp?.officialConversionDate || null,
+    };
+  }
+  if (isProbation) {
+    return {
+      bucket: 'Ongoing',
+      phase: 'probation',
+      label: 'In Probation',
+      tone: 'warning',
+      trainingDays,
+      probationDays,
+      probationTotalDays,
+      trainingCreditDays,
+      isDay8Ready: false,
+      isProbationReady,
+      employeeId: emp?._id || record?.convertedUserId || null,
+    };
+  }
+  return {
+    bucket: 'Ongoing',
+    phase: 'training',
+    label: isDay8Ready ? 'Day 8 Ready' : 'Ongoing',
+    tone: isDay8Ready ? 'accent' : 'primary',
+    trainingDays,
+    probationDays,
+    probationTotalDays,
+    trainingCreditDays,
+    isDay8Ready,
+    isProbationReady: false,
+    employeeId: null,
+  };
 };
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -346,9 +512,18 @@ const ManageInterviews = () => {
   const currentSection = SECTIONS[activeSectionKey] || SECTIONS.daily;
   const [activeSubTab, setActiveSubTab] = useState(currentSection.tabs[0]?.id || '');
 
+  useEffect(() => {
+    const validIds = new Set((currentSection.tabs || []).map((t) => t.id));
+    if (validIds.size && !validIds.has(activeSubTab)) {
+      setActiveSubTab(currentSection.tabs[0]?.id || '');
+    }
+  }, [activeSectionKey, currentSection, activeSubTab]);
+
   const [records, setRecords] = useState([]);
   const [joiningSchedules, setJoiningSchedules] = useState([]);
   const [newSchedule, setNewSchedule] = useState({ date: '', time: '' });
+  const [editingScheduleId, setEditingScheduleId] = useState(null);
+  const [editingScheduleForm, setEditingScheduleForm] = useState({ date: '', time: '' });
   const [savingSchedules, setSavingSchedules] = useState(false);
   const [agreementsVaultCount, setAgreementsVaultCount] = useState(0);
   const [search, setSearch] = useState('');
@@ -362,8 +537,11 @@ const ManageInterviews = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [sendingMailId, setSendingMailId] = useState(null);
+  const [transitionProcessingId, setTransitionProcessingId] = useState('');
   const [uploadingCv, setUploadingCv] = useState(false);
   const [cvFileName, setCvFileName] = useState('');
+  const [pendingCvFile, setPendingCvFile] = useState(null);
 
   const handleUploadCvFile = async (e) => {
     const file = e.target.files?.[0];
@@ -374,21 +552,15 @@ const ManageInterviews = () => {
       return;
     }
 
-    const formData = new FormData();
-    formData.append('file', file);
-
     try {
       setUploadingCv(true);
-      const res = await api.post('/api/interviews/upload-cv', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
-      const uploadedUrl = res.data.cvUrl;
-      handleFieldChange('cvUrl', uploadedUrl);
-      setCvFileName(res.data.fileName || file.name);
-      feedback.success(`CV "${res.data.fileName || file.name}" attached successfully!`);
+      const previewUrl = URL.createObjectURL(file);
+      setPendingCvFile(file);
+      handleFieldChange('cvUrl', previewUrl);
+      setCvFileName(file.name);
+      feedback.success(`CV "${file.name}" attached and ready to save!`);
     } catch (err) {
-      feedback.error(getApiError(err, 'Failed to upload CV document'));
+      feedback.error(getApiError(err, 'Failed to attach CV document'));
     } finally {
       setUploadingCv(false);
       e.target.value = '';
@@ -430,6 +602,75 @@ const ManageInterviews = () => {
     setTouched((prev) => ({ ...prev, [field]: true }));
     const { errors } = validateCandidateForm(form);
     setFormErrors(errors);
+  };
+
+  const handleMoveToProbation = async (record) => {
+    if (transitionProcessingId) return;
+    const lifecycle = getTrainingLifecycle(record);
+    const promptText =
+      lifecycle.trainingDays >= 8
+        ? `${record.candidateName} has completed ${lifecycle.trainingDays} days of training. Move them to 3-Month Probation (8 training days counted) and activate their Probation Employee account?`
+        : `${record.candidateName} is currently on Day ${lifecycle.trainingDays} of 8 in training. Move them to 3-Month Probation early (8 training days will still be counted)?`;
+    const confirmed = await feedback.confirm(promptText, {
+      title: 'Start Probation Period',
+      confirmLabel: 'Move to Probation',
+      cancelLabel: 'Cancel',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
+
+    setTransitionProcessingId(record._id);
+    try {
+      const { data } = await api.post(`/api/interviews/${record._id}/probation-decision`, {
+        decision: 'probation',
+      });
+      feedback.success(data?.message || `${record.candidateName} moved to Probation.`);
+      await load();
+    } catch (err) {
+      feedback.error(getApiError(err, 'Unable to move trainee to probation'));
+    } finally {
+      setTransitionProcessingId('');
+    }
+  };
+
+  const handleConvertToOfficialEmployee = async (record) => {
+    if (transitionProcessingId) return;
+    const lifecycle = getTrainingLifecycle(record);
+    const remainingDays = Math.max(0, lifecycle.probationTotalDays - lifecycle.probationDays);
+    const promptText = lifecycle.isProbationReady
+      ? `${record.candidateName} has completed ${lifecycle.probationDays} / ${lifecycle.probationTotalDays} probation days. Convert to an Official Full-Time Employee now?`
+      : `${record.candidateName} is at ${lifecycle.probationDays} / ${lifecycle.probationTotalDays} probation days (${remainingDays} days remaining). Convert to an Official Full-Time Employee now?`;
+    const confirmed = await feedback.confirm(promptText, {
+      title: 'Convert to Official Employee',
+      confirmLabel: 'Convert to Employee',
+      cancelLabel: 'Cancel',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
+
+    setTransitionProcessingId(record._id);
+    try {
+      let employeeUserId = lifecycle.employeeId;
+      if (!employeeUserId) {
+        const { data: probRes } = await api.post(`/api/interviews/${record._id}/probation-decision`, {
+          decision: 'probation',
+        });
+        employeeUserId = probRes?.candidate?.convertedUserId;
+      }
+      if (!employeeUserId) {
+        feedback.error('Unable to locate employee profile for conversion.');
+        return;
+      }
+      const { data } = await api.post(`/api/users/${employeeUserId}/probation-decision`, {
+        decision: 'official',
+      });
+      feedback.success(data?.message || `${record.candidateName} converted to an Official Employee!`);
+      await load();
+    } catch (err) {
+      feedback.error(getApiError(err, 'Unable to convert to official employee'));
+    } finally {
+      setTransitionProcessingId('');
+    }
   };
 
   const loadAgreementsCount = async () => {
@@ -509,7 +750,6 @@ const ManageInterviews = () => {
       Red: 0,
       Yellow: 0,
       Green: 0,
-      'Assessment Done': 0,
       // Training
       'All Trainees': 0,
       Ongoing: 0,
@@ -582,40 +822,16 @@ const ManageInterviews = () => {
         result.Yellow += 1;
       } else if (norm === 'green' || norm.includes('green')) {
         result.Green += 1;
-      } else if (norm === 'assessment done' || norm.includes('assessment done')) {
-        result['Assessment Done'] += 1;
       } else if (norm === 'pending' || norm.includes('pending') || norm === 'assessment' || norm.includes('assessment')) {
         result.Pending += 1;
       }
 
       // Training
-      const isTrainingRecord =
-        [
-          'all trainees',
-          'ongoing',
-          'completed',
-          'ineligible',
-          'left',
-          'discontinued',
-          'in training',
-          'training candidates',
-          'training',
-        ].includes(norm) ||
-        ['ongoing', 'completed', 'ineligible', 'left', 'discontinued'].includes(tNorm) ||
-        stageNorm.includes('training');
-
-      if (isTrainingRecord) {
+      if (getSectionForRecord(record) === 'training') {
+        const lifecycle = getTrainingLifecycle(record);
         result['All Trainees'] += 1;
-        if (norm === 'completed' || tNorm === 'completed' || norm === 'joined') {
-          result.Completed += 1;
-        } else if (norm === 'ineligible' || tNorm === 'ineligible') {
-          result.Ineligible += 1;
-        } else if (norm === 'discontinued' || tNorm === 'discontinued') {
-          result.Discontinued += 1;
-        } else if (norm === 'left' || tNorm === 'left') {
-          result.Left += 1;
-        } else {
-          result.Ongoing += 1;
+        if (result[lifecycle.bucket] !== undefined) {
+          result[lifecycle.bucket] += 1;
         }
       }
     });
@@ -630,7 +846,6 @@ const ManageInterviews = () => {
       if (sec !== activeSectionKey) return false;
 
       const norm = normalizeStatus(record.status);
-      const tNorm = normalizeStatus(record.trainingStatus);
 
       // Match subtab
       let matchesSubTab = false;
@@ -664,43 +879,12 @@ const ManageInterviews = () => {
           matchesSubTab = norm === 'yellow' || norm.includes('yellow');
         else if (activeSubTab === 'Green')
           matchesSubTab = norm === 'green' || norm.includes('green');
-        else if (activeSubTab === 'Assessment Done')
-          matchesSubTab =
-            norm === 'assessment done' ||
-            norm.includes('assessment done') ||
-            norm === 'assessment';
         else matchesSubTab = norm.includes('assessment');
       } else if (activeSectionKey === 'training') {
         if (activeSubTab === 'All Trainees') {
           matchesSubTab = true;
-        } else if (activeSubTab === 'Completed') {
-          matchesSubTab =
-            norm === 'completed' || tNorm === 'completed' || norm === 'joined';
-        } else if (activeSubTab === 'Ineligible') {
-          matchesSubTab = norm === 'ineligible' || tNorm === 'ineligible';
-        } else if (activeSubTab === 'Discontinued') {
-          matchesSubTab = norm === 'discontinued' || tNorm === 'discontinued';
-        } else if (activeSubTab === 'Left') {
-          matchesSubTab = norm === 'left' || tNorm === 'left';
-        } else if (activeSubTab === 'Ongoing') {
-          matchesSubTab =
-            norm === 'ongoing' ||
-            tNorm === 'ongoing' ||
-            norm === 'in training' ||
-            norm.includes('probation') ||
-            tNorm.includes('probation') ||
-            (
-              !['completed', 'joined'].includes(norm) &&
-              !['completed', 'joined'].includes(tNorm) &&
-              norm !== 'ineligible' &&
-              tNorm !== 'ineligible' &&
-              norm !== 'discontinued' &&
-              tNorm !== 'discontinued' &&
-              norm !== 'left' &&
-              tNorm !== 'left'
-            );
         } else {
-          matchesSubTab = true;
+          matchesSubTab = getTrainingLifecycle(record).bucket === activeSubTab;
         }
       }
 
@@ -747,6 +931,7 @@ const ManageInterviews = () => {
       const allTouched = {
         candidateName: true,
         phoneNumber: true,
+        email: true,
         candidatePost: true,
         entryDate: true,
         interviewDate: true,
@@ -779,14 +964,67 @@ const ManageInterviews = () => {
         comments: notes,
         remarks: notes,
       };
-      await api.post('/api/interviews', payload);
+      if (pendingCvFile && String(payload.cvUrl || '').startsWith('blob:')) {
+        delete payload.cvUrl;
+      }
+      const createdRes = await api.post('/api/interviews', payload);
+      const createdId = createdRes?.data?._id;
+      if (pendingCvFile && createdId) {
+        const cvFormData = new FormData();
+        cvFormData.append('file', pendingCvFile);
+        cvFormData.append('candidateId', createdId);
+        await api.post('/api/interviews/upload-cv', cvFormData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+      }
       feedback.success('Candidate created successfully');
+      setPendingCvFile(null);
+      setCvFileName('');
       setSelected(null);
       load();
     } catch (requestError) {
       feedback.error(getApiError(requestError, 'Unable to save candidate'));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSendCandidateMail = async (record) => {
+    if (!record.email || !String(record.email).includes('@')) {
+      feedback.error('Candidate does not have a valid email address. Edit the candidate to add an email first.');
+      return;
+    }
+
+    const confirmed = await feedback.confirm(
+      `Are you sure you want to send the pre-joining email to ${record.candidateName || 'this candidate'} (${record.email})?`,
+      {
+        title: 'Confirm Pre-Joining Email',
+        confirmLabel: 'Yes',
+        cancelLabel: 'No',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
+
+    try {
+      setSendingMailId(record._id);
+      const res = await api.post(`/api/agreements/pre-joining/${record._id}/send-email`);
+      feedback.success(res.data?.message || 'Pre-joining email sent successfully via SMTP.');
+      setRecords((prev) =>
+        prev.map((item) =>
+          item._id === record._id
+            ? {
+                ...item,
+                preJoiningStatus: res.data?.preJoiningStatus || 'mail_sent',
+                preJoiningSentAt: new Date().toISOString(),
+              }
+            : item
+        )
+      );
+    } catch (requestError) {
+      feedback.error(getApiError(requestError, 'Failed to send pre-joining email'));
+    } finally {
+      setSendingMailId(null);
     }
   };
 
@@ -813,39 +1051,48 @@ const ManageInterviews = () => {
       {/* 1. Page Header matching active stage */}
       <PageHeader
         title={currentSection.title}
-        subtitle={currentSection.subtitle}
         breadcrumbs={['Recruitment Management', currentSection.title]}
         actions={
           <div className="flex items-center gap-2">
             {activeSectionKey === 'training' && (
-              <>
-                <div className="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white font-semibold text-xs flex items-center gap-1.5 shadow-xs">
-                  <Users size={14} />
+              <div className="inline-flex items-stretch rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs">
+                <div
+                  style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                  className="px-4 py-2 text-white font-semibold text-xs flex items-center gap-2 select-none"
+                >
+                  <Users size={15} />
                   <span>Trainee Candidates</span>
-                  <span className="bg-white/20 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full ml-1">
+                  <span className="bg-white/25 text-white text-[11px] font-bold px-2 py-0.5 rounded-full leading-none">
                     {counts['All Trainees'] || 0}
                   </span>
                 </div>
-                <ToolbarButton
-                  icon={CalendarDays}
+                <div className="w-px bg-slate-200 dark:bg-slate-700" />
+                <button
+                  type="button"
                   onClick={() => {
-                    const rows = filtered.map((r) => ({
-                      'Candidate Name': r.candidateName,
-                      'Phone Number': r.phoneNumber,
-                      'Post Applied': r.candidatePost,
-                      'Branch': r.branch,
-                      'Training Status': r.trainingStatus || r.status || 'Ongoing',
-                      'Joining / Training Date': r.candidateJoinedOn || r.joiningDateProvided || r.interviewDate || '',
-                      'Day 8 Decision': r.trainingDay8Decision || 'Pending',
-                      'Remarks / Feedback': r.remarks || r.comments || '',
-                    }));
+                    const rows = filtered.map((r) => {
+                      const lc = getTrainingLifecycle(r);
+                      return {
+                        'Candidate Name': r.candidateName,
+                        'Phone Number': r.phoneNumber,
+                        'Post Applied': r.candidatePost,
+                        'Branch': r.branch,
+                        'Current Stage': lc.label,
+                        'Training Days': `${lc.trainingDays} / 8`,
+                        'Probation Days': lc.phase === 'probation' ? `${lc.probationDays} / ${lc.probationTotalDays}` : (lc.phase === 'official' ? 'Completed' : '—'),
+                        'Joining / Training Date': r.trainingStartDate || r.candidateJoinedOn || r.joiningDateProvided || r.interviewDate || '',
+                        'Remarks / Feedback': r.remarks || r.comments || '',
+                      };
+                    });
                     downloadCsv(`training-attendance-sheet-${new Date().toISOString().slice(0, 10)}.csv`, rows);
                     feedback.success('Training attendance sheet exported');
                   }}
+                  className="px-4 py-2 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center gap-2 transition cursor-pointer"
                 >
-                  Attendance Sheet
-                </ToolbarButton>
-              </>
+                  <CalendarDays size={15} className="text-slate-500 dark:text-slate-400" />
+                  <span>Attendance Sheet</span>
+                </button>
+              </div>
             )}
             {activeSectionKey === 'assessment' && (
               <ToolbarButton
@@ -873,7 +1120,7 @@ const ManageInterviews = () => {
                 Export CSV
               </ToolbarButton>
             )}
-            {activeSectionKey !== 'agreements' && activeSectionKey !== 'joining-schedule' && (
+            {activeSectionKey !== 'agreements' && activeSectionKey !== 'training' && activeSectionKey !== 'joining-schedule' && (
               <button
                 type="button"
                 onClick={openCreate}
@@ -886,7 +1133,13 @@ const ManageInterviews = () => {
             )}
           </div>
         }
-      />
+      >
+        {activeSectionKey === 'training' && currentSection.subtitle && (
+          <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-1">
+            {currentSection.subtitle}
+          </p>
+        )}
+      </PageHeader>
 
       {/* 2. Pipeline Subtabs with Clean Underline Indicator */}
       {currentSection.tabs.length > 0 && (
@@ -918,12 +1171,12 @@ const ManageInterviews = () => {
                 style={
                   isActive
                     ? {
-                        backgroundColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 12%, transparent)',
+                        backgroundColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 14%, transparent)',
                         color: 'var(--erp-primary, #2563eb)',
                       }
                     : undefined
                 }
-                className={`text-[11px] font-bold px-1.5 py-0.2 rounded-full ${
+                className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${
                   isActive
                     ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
@@ -939,78 +1192,381 @@ const ManageInterviews = () => {
 
       {/* 4. Main Section Body */}
       {activeSectionKey === 'joining-schedule' ? (
-        <div className="space-y-4">
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-none p-4 shadow-2xs">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs">
-              <div>
-                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Joining Date
-                </label>
-                <input
-                  type="date"
-                  value={newSchedule.date}
-                  onChange={(e) => setNewSchedule((prev) => ({ ...prev, date: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-none border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Joining Time
-                </label>
-                <input
-                  type="time"
-                  value={newSchedule.time}
-                  onChange={(e) => setNewSchedule((prev) => ({ ...prev, time: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-none border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <button
-                  type="button"
-                  disabled={!newSchedule.date || !newSchedule.time || savingSchedules}
-                  onClick={() => {
-                    const next = [
-                      ...joiningSchedules,
-                      { id: `${Date.now()}`, date: newSchedule.date, time: newSchedule.time },
-                    ];
-                    setNewSchedule({ date: '', time: '' });
-                    persistJoiningSchedules(next);
-                  }}
-                  style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-                  className="w-full px-4 py-2 rounded-none bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold cursor-pointer transition-colors"
-                >
-                  {savingSchedules ? 'Saving…' : 'Add'}
-                </button>
-              </div>
-            </div>
-          </div>
+        (() => {
+          const todayKey = todayIso();
+          const sortedSchedules = [...joiningSchedules].sort((a, b) =>
+            `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`)
+          );
+          const upcomingCount = sortedSchedules.filter((s) => (s.date || '') >= todayKey).length;
+          const pastCount = sortedSchedules.length - upcomingCount;
+          const nextSlot = sortedSchedules.find((s) => (s.date || '') >= todayKey) || null;
+          const presetTimes = [
+            { value: '09:30', label: '09:30 AM' },
+            { value: '10:00', label: '10:00 AM' },
+            { value: '10:30', label: '10:30 AM' },
+            { value: '11:00', label: '11:00 AM' },
+            { value: '14:00', label: '02:00 PM' },
+          ];
+          const primaryTintBg = 'color-mix(in srgb, var(--erp-primary, #2563eb) 12%, transparent)';
+          const primaryTintBorder = 'color-mix(in srgb, var(--erp-primary, #2563eb) 28%, transparent)';
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {joiningSchedules.map((item) => (
-              <div
-                key={item.id}
-                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-none p-4 shadow-2xs flex items-center justify-between gap-4"
-              >
-                <div className="space-y-1">
-                  <div className="text-sm font-bold font-mono text-slate-900 dark:text-white">
-                    {item.date}
+          const handleAddSchedule = (e) => {
+            e.preventDefault();
+            if (!newSchedule.date || !newSchedule.time) return;
+            const next = [
+              ...joiningSchedules,
+              { id: `${Date.now()}`, date: newSchedule.date, time: newSchedule.time },
+            ];
+            setNewSchedule({ date: '', time: '' });
+            persistJoiningSchedules(next);
+          };
+
+          const formatCalendarParts = (iso) => {
+            if (!iso) return { day: '--', month: '---', weekday: 'Scheduled' };
+            const parsed = new Date(`${iso}T12:00:00`);
+            if (Number.isNaN(parsed.getTime())) return { day: '--', month: '---', weekday: iso };
+            return {
+              day: String(parsed.getDate()).padStart(2, '0'),
+              month: parsed.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
+              weekday: parsed.toLocaleDateString('en-US', { weekday: 'long' }),
+            };
+          };
+
+          return (
+            <div className="space-y-5">
+              {/* Top KPI Summary Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
+                <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs flex items-center gap-3.5">
+                  <div
+                    className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: primaryTintBg, color: 'var(--erp-primary, #2563eb)' }}
+                  >
+                    <CalendarDays size={20} />
                   </div>
-                  <div className="text-xs font-mono text-slate-600 dark:text-slate-300">
-                    {item.time}
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                      Total Joining Slots
+                    </span>
+                    <span className="text-xl font-extrabold text-slate-900 dark:text-white leading-tight">
+                      {sortedSchedules.length}
+                    </span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={savingSchedules}
-                  onClick={() => persistJoiningSchedules(joiningSchedules.filter((x) => x.id !== item.id))}
-                  className="px-3 py-1.5 rounded-none border border-slate-200 dark:border-slate-700 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
-                >
-                  Remove
-                </button>
+
+                <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <CheckCircle2 size={20} />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                      Upcoming / Today
+                    </span>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-xl font-extrabold text-slate-900 dark:text-white leading-tight">
+                        {upcomingCount}
+                      </span>
+                      {nextSlot && (
+                        <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 truncate">
+                          Next: {formatDate(nextSlot.date)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0">
+                    <Clock size={20} />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                      Past Schedules
+                    </span>
+                    <span className="text-xl font-extrabold text-slate-900 dark:text-white leading-tight">
+                      {pastCount}
+                    </span>
+                  </div>
+                </div>
               </div>
-            ))}
-          </div>
-        </div>
+
+              {/* Add New Joining Schedule Card */}
+              <form
+                onSubmit={handleAddSchedule}
+                className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-2xs space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: primaryTintBg, color: 'var(--erp-primary, #2563eb)' }}
+                    >
+                      <Plus size={18} />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Schedule New Joining Date &amp; Time
+                      </h2>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Pick an official onboarding date and reporting time for candidates
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end text-xs">
+                  <div className="md:col-span-4">
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                      Joining Date
+                    </label>
+                    <div className="relative">
+                      <CalendarDays
+                        size={14}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                      />
+                      <input
+                        type="date"
+                        value={newSchedule.date}
+                        onChange={(e) => setNewSchedule((prev) => ({ ...prev, date: e.target.value }))}
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-900 dark:text-white font-medium focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 transition"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-5">
+                    <div className="flex items-center justify-between mb-1.5 gap-2">
+                      <label className="block font-semibold text-slate-600 dark:text-slate-300">
+                        Joining Time
+                      </label>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {presetTimes.map((preset) => {
+                          const isChosen = newSchedule.time === preset.value;
+                          return (
+                            <button
+                              key={preset.value}
+                              type="button"
+                              onClick={() => setNewSchedule((prev) => ({ ...prev, time: preset.value }))}
+                              style={
+                                isChosen
+                                  ? {
+                                      backgroundColor: primaryTintBg,
+                                      borderColor: primaryTintBorder,
+                                      color: 'var(--erp-primary, #2563eb)',
+                                    }
+                                  : undefined
+                              }
+                              className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold cursor-pointer transition ${
+                                isChosen
+                                  ? 'border-blue-300'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="relative">
+                      <Clock
+                        size={14}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                      />
+                      <input
+                        type="time"
+                        value={newSchedule.time}
+                        onChange={(e) => setNewSchedule((prev) => ({ ...prev, time: e.target.value }))}
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-900 dark:text-white font-medium focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 transition"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={!newSchedule.date || !newSchedule.time || savingSchedules}
+                      style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                      className="w-full px-4 py-2.5 rounded-xl text-white font-semibold text-xs shadow-xs flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-45 cursor-pointer transition"
+                    >
+                      <Plus size={15} />
+                      <span>{savingSchedules ? 'Saving…' : 'Add Joining Slot'}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {/* Saved Joining Schedules List */}
+              {sortedSchedules.length === 0 ? (
+                <div className="bg-white dark:bg-[#111827] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-2">
+                  <div
+                    className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+                    style={{ backgroundColor: primaryTintBg, color: 'var(--erp-primary, #2563eb)' }}
+                  >
+                    <CalendarDays size={22} />
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-white">
+                    No Joining Schedules Added Yet
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                    Use the scheduler above to add upcoming onboarding dates and reporting times for candidates.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {sortedSchedules.map((item) => {
+                    const cal = formatCalendarParts(item.date);
+                    const isToday = item.date === todayKey;
+                    const isPast = (item.date || '') < todayKey;
+                    const isEditingThis = editingScheduleId === item.id;
+                    const formattedTime = item.time ? to12HourTime(item.time) : '—';
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="group bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-2xs hover:shadow-sm transition-all flex flex-col justify-between gap-3"
+                      >
+                        {isEditingThis ? (
+                          <div className="space-y-3 text-xs">
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Date</label>
+                                <input
+                                  type="date"
+                                  value={editingScheduleForm.date}
+                                  onChange={(e) =>
+                                    setEditingScheduleForm((prev) => ({ ...prev, date: e.target.value }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Time</label>
+                                <input
+                                  type="time"
+                                  value={editingScheduleForm.time}
+                                  onChange={(e) =>
+                                    setEditingScheduleForm((prev) => ({ ...prev, time: e.target.value }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingScheduleId(null)}
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <X size={12} /> Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!editingScheduleForm.date || !editingScheduleForm.time || savingSchedules}
+                                onClick={() => {
+                                  const next = joiningSchedules.map((s) =>
+                                    s.id === item.id
+                                      ? { ...s, date: editingScheduleForm.date, time: editingScheduleForm.time }
+                                      : s
+                                  );
+                                  setEditingScheduleId(null);
+                                  persistJoiningSchedules(next);
+                                }}
+                                style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                                className="px-3 py-1.5 rounded-lg text-white font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <Check size={12} /> Save
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3.5 min-w-0">
+                              <div
+                                className="w-13 h-14 rounded-xl border flex flex-col items-center justify-center shrink-0"
+                                style={{
+                                  backgroundColor: primaryTintBg,
+                                  borderColor: primaryTintBorder,
+                                  color: 'var(--erp-primary, #2563eb)',
+                                }}
+                              >
+                                <span className="text-[10px] font-bold tracking-wider leading-none">
+                                  {cal.month}
+                                </span>
+                                <span className="text-lg font-extrabold leading-tight mt-0.5">
+                                  {cal.day}
+                                </span>
+                              </div>
+
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                    {formatDate(item.date)}
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      isToday
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                                        : isPast
+                                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                          : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                                    }`}
+                                    style={
+                                      !isToday && !isPast
+                                        ? {
+                                            backgroundColor: primaryTintBg,
+                                            color: 'var(--erp-primary, #2563eb)',
+                                          }
+                                        : undefined
+                                    }
+                                  >
+                                    {isToday ? 'Today' : isPast ? 'Past' : 'Upcoming'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                  <span className="truncate">{cal.weekday}</span>
+                                  <span>·</span>
+                                  <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
+                                    <Clock size={12} style={{ color: 'var(--erp-primary, #2563eb)' }} />
+                                    {formattedTime}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={savingSchedules}
+                                onClick={() => {
+                                  setEditingScheduleId(item.id);
+                                  setEditingScheduleForm({ date: item.date || '', time: item.time || '' });
+                                }}
+                                title="Edit slot"
+                                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition"
+                              >
+                                <Edit3 size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingSchedules}
+                                onClick={() =>
+                                  persistJoiningSchedules(joiningSchedules.filter((x) => x.id !== item.id))
+                                }
+                                title="Remove slot"
+                                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer transition"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()
       ) : activeSectionKey === 'agreements' ? (
         <AgreementModule
           initialCandidateId={selectedAgreementCandidateId}
@@ -1088,7 +1644,7 @@ const ManageInterviews = () => {
                 <th className="py-2.5 px-2.5">STATUS</th>
                 <th className="py-2.5 px-2.5">
                   {activeSectionKey === 'training'
-                    ? 'TRAINING STATUS'
+                    ? 'STAGE PROGRESS'
                     : activeSectionKey === 'assessment'
                     ? 'ASSESSMENT SCORE'
                     : 'SCHEDULED TIMING'}
@@ -1105,7 +1661,13 @@ const ManageInterviews = () => {
                   </td>
                 </tr>
               ) : (
-                filtered.map((record) => (
+                filtered.map((record) => {
+                  const trainingLifecycle = activeSectionKey === 'training' ? getTrainingLifecycle(record) : null;
+                  const statusLabel = trainingLifecycle ? trainingLifecycle.label : record.status;
+                  const statusTone = trainingLifecycle ? trainingLifecycle.tone : getStatusTone(record.status);
+                  const isBusyTransition = transitionProcessingId === record._id;
+
+                  return (
                   <tr
                     key={record._id}
                     onClick={() => navigate(`/interview/${record._id}`)}
@@ -1145,22 +1707,80 @@ const ManageInterviews = () => {
                       </span>
                     </td>
                     <td className="py-2.5 px-2.5">
-                      <StatusBadge tone={getStatusTone(record.status)}>
-                        {record.status}
+                      <StatusBadge tone={statusTone}>
+                        {statusLabel}
                       </StatusBadge>
                     </td>
-                    <td className="py-2.5 px-2.5 text-slate-600 dark:text-slate-400">
-                      {activeSectionKey === 'training' ? (
-                        <div className="flex flex-col gap-0.5">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">
-                            {record.trainingStatus || record.status || 'Ongoing'}
-                          </span>
-                          {record.trainingDay8Decision && (
-                            <span className="text-[11px] text-blue-600 dark:text-blue-400 font-medium">
-                              Day 8: {record.trainingDay8Decision}
+                    <td className="py-2.5 px-2.5 text-slate-600 dark:text-slate-400 min-w-[170px]">
+                      {activeSectionKey === 'training' && trainingLifecycle ? (
+                        trainingLifecycle.phase === 'probation' ? (
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center justify-between text-[11px] font-semibold">
+                              <span className="text-amber-700 dark:text-amber-300">
+                                {trainingLifecycle.probationDays} / {trainingLifecycle.probationTotalDays} Days
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {trainingLifecycle.isProbationReady
+                                  ? 'Ready!'
+                                  : `${Math.max(0, trainingLifecycle.probationTotalDays - trainingLifecycle.probationDays)}d left`}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-amber-100 dark:bg-amber-950 overflow-hidden">
+                              <div
+                                className="h-1.5 rounded-full bg-amber-500 transition-all"
+                                style={{
+                                  width: `${Math.min(100, Math.round((trainingLifecycle.probationDays / trainingLifecycle.probationTotalDays) * 100))}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="text-[10px] text-slate-400">
+                              {trainingLifecycle.trainingCreditDays > 0
+                                ? `Includes ${trainingLifecycle.trainingCreditDays} training days`
+                                : '3-month probation'}
                             </span>
-                          )}
-                        </div>
+                          </div>
+                        ) : trainingLifecycle.phase === 'official' ? (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                              Full Time · Official
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              {trainingLifecycle.officialDate
+                                ? `Converted ${formatDate(trainingLifecycle.officialDate)}`
+                                : 'Onboarding completed'}
+                            </span>
+                          </div>
+                        ) : trainingLifecycle.phase === 'dropped' ? (
+                          <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                            {trainingLifecycle.label}
+                          </span>
+                        ) : (
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center justify-between text-[11px] font-semibold">
+                              <span className={trainingLifecycle.isDay8Ready ? 'text-emerald-700 dark:text-emerald-300' : 'text-blue-700 dark:text-blue-300'}>
+                                Day {Math.min(trainingLifecycle.trainingDays, 8)} / 8
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {trainingLifecycle.isDay8Ready
+                                  ? 'Ready for Probation'
+                                  : `${Math.max(0, 8 - trainingLifecycle.trainingDays)}d left`}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-1.5 rounded-full transition-all ${
+                                  trainingLifecycle.isDay8Ready ? 'bg-emerald-500' : 'bg-blue-500'
+                                }`}
+                                style={{
+                                  width: `${Math.min(100, Math.round((trainingLifecycle.trainingDays / 8) * 100))}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="text-[10px] text-slate-400">
+                              8-day training period
+                            </span>
+                          </div>
+                        )
                       ) : activeSectionKey === 'assessment' ? (
                         record.interviewScore && record.interviewScore !== 'Pending' ? (
                           <span
@@ -1208,6 +1828,64 @@ const ManageInterviews = () => {
                     </td>
                     <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        {activeSectionKey === 'training' && trainingLifecycle && (
+                          <>
+                            {trainingLifecycle.phase === 'training' && (
+                              <button
+                                type="button"
+                                disabled={isBusyTransition}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleMoveToProbation(record);
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                                  trainingLifecycle.isDay8Ready
+                                    ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-2xs'
+                                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80'
+                                }`}
+                                title="Move candidate to 3-Month Probation (counts 8 training days)"
+                              >
+                                <ArrowRight size={12} />
+                                <span>{isBusyTransition ? 'Saving…' : 'Move to Probation'}</span>
+                              </button>
+                            )}
+                            {trainingLifecycle.phase === 'probation' && (
+                              <button
+                                type="button"
+                                disabled={isBusyTransition}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleConvertToOfficialEmployee(record);
+                                }}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                                  trainingLifecycle.isProbationReady
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80'
+                                }`}
+                                title="Convert probationer to Official Full-Time Employee"
+                              >
+                                <CheckCircle2 size={12} />
+                                <span>{isBusyTransition ? 'Saving…' : 'Convert to Employee'}</span>
+                              </button>
+                            )}
+                            {(trainingLifecycle.phase === 'probation' ||
+                              trainingLifecycle.phase === 'official') &&
+                              trainingLifecycle.employeeId && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    navigate(`/employee/${trainingLifecycle.employeeId}`);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 transition-colors cursor-pointer whitespace-nowrap"
+                                  title="Open Employee Profile"
+                                >
+                                  <UserCheck size={12} />
+                                  <span>Profile</span>
+                                </button>
+                              )}
+                          </>
+                        )}
                         <button
                           className="w-8 h-8 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
                           type="button"
@@ -1218,6 +1896,26 @@ const ManageInterviews = () => {
                           title="View Personal & Professional Information"
                         >
                           <Eye size={14} />
+                        </button>
+                        <button
+                          className="w-8 h-8 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                          type="button"
+                          disabled={sendingMailId === record._id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSendCandidateMail(record);
+                          }}
+                          title={
+                            record.preJoiningStatus === 'mail_sent' || record.preJoiningStatus === 'completed'
+                              ? 'Resend Pre-Joining Email via SMTP'
+                              : 'Send Pre-Joining Email via SMTP'
+                          }
+                        >
+                          {sendingMailId === record._id ? (
+                            <div className="w-3.5 h-3.5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+                          ) : (
+                            <Send size={14} />
+                          )}
                         </button>
                         <button
                           className="w-8 h-8 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
@@ -1280,14 +1978,15 @@ const ManageInterviews = () => {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
         {/* Card Footer */}
-        <div className="p-3.5 sm:p-4 bg-slate-50/50 dark:bg-slate-850 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <div className="p-3.5 sm:p-4 bg-slate-50/50 dark:bg-slate-850 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span>Showing {filtered.length} entries</span>
           <span>Pipeline Stage: <strong className="text-slate-700 dark:text-slate-300">{activeSubTab}</strong></span>
         </div>
@@ -1357,6 +2056,31 @@ const ManageInterviews = () => {
               error={formErrors.phoneNumber}
               touched={touched.phoneNumber}
             />
+          </div>
+
+          {/* Email ID */}
+          <div>
+            <label className="font-bold text-slate-800 dark:text-slate-200 block mb-1">
+              Email ID <span className="text-slate-400 font-normal">(Optional)</span>
+            </label>
+            <input
+              type="email"
+              className={`w-full bg-white dark:bg-slate-900 border ${
+                touched.email && formErrors.email
+                  ? 'border-rose-500 focus:border-rose-500 ring-1 ring-rose-500/20 bg-rose-50/15'
+                  : 'border-slate-200 dark:border-slate-700 focus:border-blue-500'
+              } rounded-lg px-3.5 py-2 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none transition`}
+              placeholder="Enter candidate email address (e.g. name@example.com)"
+              value={form.email}
+              onChange={(event) => handleFieldChange('email', event.target.value)}
+              onBlur={() => handleFieldBlur('email')}
+            />
+            {touched.email && formErrors.email && (
+              <p className="text-[11px] text-rose-500 font-medium mt-1 flex items-center gap-1">
+                <AlertCircle size={12} className="flex-shrink-0" />
+                <span>{formErrors.email}</span>
+              </p>
+            )}
           </div>
 
           {/* Row 2: Candidate Reference | Entry Date */}
@@ -1467,10 +2191,10 @@ const ManageInterviews = () => {
                 Schedule Interview Time
               </label>
               <input
-                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500 transition"
-                placeholder="Enter interview time (e.g. 10:00 AM)"
-                value={form.interviewTime}
-                onChange={(event) => handleFieldChange('interviewTime', event.target.value)}
+                type="time"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition cursor-pointer"
+                value={to24HourTime(form.interviewTime)}
+                onChange={(event) => handleFieldChange('interviewTime', to12HourTime(event.target.value))}
                 onBlur={() => handleFieldBlur('interviewTime')}
               />
             </div>
@@ -1608,7 +2332,7 @@ const ManageInterviews = () => {
           setViewingCandidate(null);
           const nextSec = getSectionForRecord(updated);
           setMainSection(nextSec);
-          setActiveSubTab(updated.status);
+          setActiveSubTab(nextSec === 'training' ? getTrainingLifecycle(updated).bucket : updated.status);
         }}
       />
 

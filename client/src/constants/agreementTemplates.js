@@ -539,20 +539,36 @@ export function cleanOfficeLocation(locStr = '') {
   return locStr || 'Ahmedabad';
 }
 
+const KNOWN_HTML_TAG_REGEX = /<\/?(?:p|div|span|br|hr|table|thead|tbody|tfoot|tr|th|td|ul|ol|li|h[1-6]|strong|b|em|i|u|s|a|img|blockquote|pre|code|section|article|header|footer|html|head|body)\b[^>]*>/i;
+
+const escapeHtmlSpecials = (value = '') =>
+  String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
 export const isHtmlContent = (str) => {
   if (!str || typeof str !== 'string') return false;
-  return /<[a-z][\s\S]*>/i.test(str.trim());
+  return KNOWN_HTML_TAG_REGEX.test(str.trim());
 };
 
 export const cleanWordHtml = (html) => {
   if (!html || typeof html !== 'string') return '';
   let cleaned = html;
+  const bodyMatch = cleaned.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  if (bodyMatch) {
+    cleaned = bodyMatch[1];
+  }
   cleaned = cleaned.replace(/<!--[\s\S]*?-->/g, '');
+  cleaned = cleaned.replace(/<(?:script|style|head|meta|link|title|iframe|object|embed)\b[^>]*>[\s\S]*?<\/(?:script|style|head|iframe|object|embed|title)>/gi, '');
+  cleaned = cleaned.replace(/<\/?(?:html|head|body|meta|link)\b[^>]*>/gi, '');
   cleaned = cleaned.replace(/<\/?o:[a-z0-9_-]+[^>]*>/gi, '');
   cleaned = cleaned.replace(/<\/?w:[a-z0-9_-]+[^>]*>/gi, '');
   cleaned = cleaned.replace(/<\/?m:[a-z0-9_-]+[^>]*>/gi, '');
   cleaned = cleaned.replace(/style="[^"]*mso-[^"]*"/gi, '');
   cleaned = cleaned.replace(/class="[^"]*Mso[^"]*"/gi, '');
+  cleaned = cleaned.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  cleaned = cleaned.replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
   cleaned = cleaned
     .replace(/[\u2018\u2019\u201A]/g, "'")
     .replace(/[\u201C\u201D\u201E]/g, '"')
@@ -560,7 +576,7 @@ export const cleanWordHtml = (html) => {
     .replace(/\u2026/g, '...')
     .replace(/&nbsp;/g, ' ')
     .replace(/[\u00A0\u2000-\u200B\u202F\u205F]/g, ' ');
-  return cleaned;
+  return cleaned.trim();
 };
 
 export function cleanWordText(raw = '') {
@@ -610,20 +626,20 @@ export const textToHtml = (text) => {
       if (!trimmed) return '';
       const lines = trimmed.split(/\r?\n/);
       if (lines.every((l) => /^\s*[-•*]\s+/.test(l))) {
-        const items = lines.map((l) => `  <li>${l.replace(/^\s*[-•*]\s+/, '')}</li>`).join('\n');
+        const items = lines.map((l) => `  <li>${escapeHtmlSpecials(l.replace(/^\s*[-•*]\s+/, ''))}</li>`).join('\n');
         return `<ul>\n${items}\n</ul>`;
       }
       if (lines.every((l) => /^\s*\d+[.)]\s+/.test(l))) {
-        const items = lines.map((l) => `  <li>${l.replace(/^\s*\d+[.)]\s+/, '')}</li>`).join('\n');
+        const items = lines.map((l) => `  <li>${escapeHtmlSpecials(l.replace(/^\s*\d+[.)]\s+/, ''))}</li>`).join('\n');
         return `<ol>\n${items}\n</ol>`;
       }
       if (lines.length === 1 && trimmed === trimmed.toUpperCase() && trimmed.length > 3 && trimmed.length < 80) {
-        return `<p><strong>${trimmed}</strong></p>`;
+        return `<p><strong>${escapeHtmlSpecials(trimmed)}</strong></p>`;
       }
       if (/^\s*(agreement\s*:\s*)?\s*yes\s*\/\s*no/i.test(trimmed)) {
         return `<div style="margin: 14px 0; padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc;"><p style="margin: 0; font-weight: bold; color: #b91c1c;">Agreement: Yes / No</p></div>`;
       }
-      return `<p>${lines.join('<br>')}</p>`;
+      return `<p>${lines.map(escapeHtmlSpecials).join('<br>')}</p>`;
     })
     .filter(Boolean)
     .join('\n\n');

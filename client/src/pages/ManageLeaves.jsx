@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
 import {
@@ -34,6 +35,8 @@ import {
 } from '../components/ui/EnterpriseUI';
 
 const ManageLeaves = () => {
+  const { user } = useAuth();
+  const isDepartmentScoped = user?.dataScope === 'department' && Boolean(user?.department);
   const [leaves, setLeaves] = useState([]);
   const [tab, setTab] = useState('pending'); // 'pending' | 'history' | 'all'
   const [historyFilter, setHistoryFilter] = useState('all'); // 'all' | 'Approved' | 'Rejected'
@@ -187,9 +190,16 @@ const ManageLeaves = () => {
         title="Leave Management"
         breadcrumbs={['Attendance & Leaves', 'Leave Management']}
         actions={
-          <ToolbarButton icon={Download} onClick={() => downloadCsv(`leave-${tab}.csv`, filtered)}>
-            Export CSV
-          </ToolbarButton>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isDepartmentScoped && (
+              <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200/70 text-xs font-semibold">
+                {user.department} Department
+              </span>
+            )}
+            <ToolbarButton icon={Download} onClick={() => downloadCsv(`leave-${tab}.csv`, filtered)}>
+              Export CSV
+            </ToolbarButton>
+          </div>
         }
       />
 
@@ -577,7 +587,7 @@ const ManageLeaves = () => {
         )}
 
         {selected?.attachment && (
-          <div className="mb-4 bg-blue-50/70 rounded-xl p-3 border border-blue-100 flex items-center justify-between gap-3">
+          <div className="mb-4 bg-blue-50/70 rounded-xl p-3 border border-blue-100 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
                 <FileText size={16} />
@@ -632,7 +642,7 @@ const ManageLeaves = () => {
         subtitle={previewDoc?.leave ? `${previewDoc.leave.user?.name} · ${previewDoc.leave.leaveType}` : ''}
         onClose={closePreview}
         footer={
-          <div className="flex items-center justify-between w-full">
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             <a
               href={previewDoc?.url}
               target="_blank"

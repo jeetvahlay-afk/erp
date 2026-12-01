@@ -33,6 +33,7 @@ const AdminDashboard = () => {
   );
   const [attendancePeriod, setAttendancePeriod] = useState('week');
   const [payrollPeriod, setPayrollPeriod] = useState('6months');
+  const [hoveredPayrollIdx, setHoveredPayrollIdx] = useState(null);
 
   const kpis = data?.kpis || {};
   const totalStaff = kpis.totalEmployees || 0;
@@ -144,29 +145,81 @@ const AdminDashboard = () => {
     }
   };
 
-  // Payroll Trend Line Points calculated from real trend data
-  const payrollPoints = useMemo(() => {
-    const trend = Array.isArray(data?.payrollTrend) ? data.payrollTrend : [];
-    if (!trend.length) return [];
-    const maxNet = Math.max(...trend.map((t) => Number(t.net || 0)), 1);
-    const minNet = 0;
-    const range = maxNet - minNet || 1;
-    return trend.map((t, index) => {
-      const net = Number(t.net || 0);
-      const x = trend.length > 1 ? 25 + Math.round((index / (trend.length - 1)) * 425) : 225;
-      const y = Math.round(140 - ((net - minNet) / range) * 102);
-      const value = net >= 100000 ? `₹${(net / 100000).toFixed(1)}L` : net >= 1000 ? `₹${(net / 1000).toFixed(0)}K` : `₹${net}`;
+  // Payroll Trend Line Points + Dynamic Y-Axis calculated from real DB Payroll totals
+  const formatCompactInr = (amount) => {
+    const n = Number(amount || 0);
+    if (n <= 0) return '₹0';
+    if (n >= 10000000) return `₹${(n / 10000000).toFixed(1)}Cr`;
+    if (n >= 1000000) return `₹${(n / 100000).toFixed(1)}L`;
+    if (n >= 1000) return `₹${Math.round(n / 1000)}K`;
+    return `₹${Math.round(n)}`;
+  };
+
+  const payrollChart = useMemo(() => {
+    const trend = payrollPeriod === 'year' && Array.isArray(data?.payrollTrend12)
+      ? data.payrollTrend12
+      : (Array.isArray(data?.payrollTrend) ? data.payrollTrend : []);
+
+    if (!trend.length) {
       return {
+        points: [],
+        yTicks: [
+          { value: 100000, label: '₹100K', y: 18 },
+          { value: 75000, label: '₹75K', y: 48.5 },
+          { value: 50000, label: '₹50K', y: 79 },
+          { value: 25000, label: '₹25K', y: 109.5 },
+          { value: 0, label: '₹0', y: 140 },
+        ],
+        polyline: '20,140 460,140',
+        area: '20,140 460,140',
+      };
+    }
+
+    const rawMax = Math.max(...trend.map((t) => Number(t.net || 0)), 0);
+    let niceMax;
+    if (rawMax <= 0) niceMax = 100000;
+    else if (rawMax <= 20000) niceMax = Math.ceil(rawMax / 5000) * 5000;
+    else if (rawMax <= 100000) niceMax = Math.ceil(rawMax / 20000) * 20000;
+    else if (rawMax <= 500000) niceMax = Math.ceil(rawMax / 50000) * 50000;
+    else if (rawMax <= 2000000) niceMax = Math.ceil(rawMax / 200000) * 200000;
+    else niceMax = Math.ceil(rawMax / 500000) * 500000;
+
+    const topY = 18;
+    const bottomY = 140;
+    const chartH = bottomY - topY;
+    const leftX = 20;
+    const rightX = 460;
+    const chartW = rightX - leftX;
+
+    const yTicks = [1, 0.75, 0.5, 0.25, 0].map((ratio) => ({
+      value: Math.round(niceMax * ratio),
+      label: formatCompactInr(niceMax * ratio),
+      y: topY + chartH * (1 - ratio),
+    }));
+
+    const points = trend.map((t, index) => {
+      const net = Math.max(0, Number(t.net || 0));
+      const gross = Math.max(0, Number(t.gross || 0));
+      const count = Number(t.count || 0);
+      const x = trend.length > 1 ? Math.round(leftX + (index / (trend.length - 1)) * chartW) : Math.round((leftX + rightX) / 2);
+      const y = Math.round(bottomY - (net / niceMax) * chartH);
+      return {
+        key: t.key || `${t.label}-${index}`,
         month: t.label || t.key,
-        value,
+        net,
+        gross,
+        count,
+        formatted: `₹${net.toLocaleString('en-IN')}`,
+        compact: formatCompactInr(net),
         x,
         y,
       };
     });
-  }, [data?.payrollTrend]);
 
-  const svgPolyline = payrollPoints.length ? payrollPoints.map((p) => `${p.x},${p.y}`).join(' ') : '25,140 450,140';
-  const svgArea = payrollPoints.length ? `25,160 ${svgPolyline} 450,160` : '25,160 450,160';
+    const polyline = points.map((p) => `${p.x},${p.y}`).join(' ');
+    const area = `${points[0].x},${bottomY} ${polyline} ${points[points.length - 1].x},${bottomY}`;
+    return { points, yTicks, polyline, area };
+  }, [data?.payrollTrend, data?.payrollTrend12, payrollPeriod]);
 
   if (loading && !data) return <LoadingState label="Loading admin dashboard…" />;
   if (error && !data) return <ErrorState message={error} retry={refresh} />;
@@ -207,7 +260,7 @@ const AdminDashboard = () => {
             </div>
             <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
               <ArrowUpRight size={12} />
-              <span>+5.2% from last month</span>
+              <span>+{kpis.newJoiners || 0} joined this month</span>
             </div>
           </div>
         </div>
@@ -223,8 +276,8 @@ const AdminDashboard = () => {
               {activeStaff}
             </div>
             <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-              <ArrowUpRight size={12} />
-              <span>+4.8% from last month</span>
+              <UserCheck size={12} />
+              <span>{totalStaff > 0 ? Math.round((activeStaff / totalStaff) * 100) : 0}% of total staff</span>
             </div>
           </div>
         </div>
@@ -243,7 +296,7 @@ const AdminDashboard = () => {
               className="text-[11px] font-semibold block"
               style={{ color: 'var(--erp-primary, #2563eb)' }}
             >
-              86.6% attendance rate
+              {activeStaff > 0 ? ((presentToday / activeStaff) * 100).toFixed(1) : '0.0'}% attendance rate
             </span>
           </div>
         </div>
@@ -260,9 +313,8 @@ const AdminDashboard = () => {
             <div className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none my-0.5">
               ₹{payrollAmount.toLocaleString('en-IN')}
             </div>
-            <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-              <ArrowUpRight size={12} />
-              <span>+3.1% from last month</span>
+            <div className="flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+              <span>{kpis.payrollCount || 0} slips · {kpis.paidCount || 0} paid</span>
             </div>
           </div>
         </div>
@@ -487,33 +539,49 @@ const AdminDashboard = () => {
         {/* Card 1: Payroll Trends (4 cols) */}
         <div className="lg:col-span-4 bg-white dark:bg-[#111827] rounded-xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Payroll Trends</h2>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Payroll Trends</h2>
+                {hoveredPayrollIdx !== null && payrollChart.points[hoveredPayrollIdx] && (
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {payrollChart.points[hoveredPayrollIdx].key}:{' '}
+                    <span className="text-slate-800 dark:text-slate-200 font-bold">
+                      {payrollChart.points[hoveredPayrollIdx].formatted}
+                    </span>{' '}
+                    ({payrollChart.points[hoveredPayrollIdx].count} slips)
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setPayrollPeriod((p) => (p === '6months' ? 'year' : '6months'))}
-                className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer"
+                onClick={() => {
+                  setHoveredPayrollIdx(null);
+                  setPayrollPeriod((p) => (p === '6months' ? 'year' : '6months'));
+                }}
+                className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer shrink-0"
               >
                 <span>{payrollPeriod === '6months' ? 'Last 6 Months' : 'Last 12 Months'}</span>
                 <ChevronDown size={12} className="text-slate-400" />
               </button>
             </div>
 
-            {/* SVG Line Chart with Gradient */}
+            {/* SVG Line Chart with Real Dynamic Y-Axis */}
             <div className="relative pt-1">
-              {/* Y-axis labels */}
-              <div className="flex">
-                <div className="w-10 text-[10px] text-slate-400 font-medium flex flex-col justify-between h-36 pb-3">
-                  <span>₹550K</span>
-                  <span>₹525K</span>
-                  <span>₹500K</span>
-                  <span>₹475K</span>
-                  <span>₹450K</span>
-                  <span>₹425K</span>
-                  <span>₹400K</span>
+              <div className="flex items-stretch">
+                {/* Dynamic Y-axis labels aligned to SVG gridlines */}
+                <div className="w-11 h-40 relative text-[10px] text-slate-400 font-medium shrink-0">
+                  {payrollChart.yTicks.map((tick) => (
+                    <span
+                      key={tick.value}
+                      style={{ top: `${(tick.y / 160) * 100}%` }}
+                      className="absolute right-1.5 -translate-y-1/2 leading-none tabular-nums"
+                    >
+                      {tick.label}
+                    </span>
+                  ))}
                 </div>
 
-                <div className="flex-1 relative h-36">
+                <div className="flex-1 relative h-40">
                   <svg className="w-full h-full overflow-visible" viewBox="0 0 480 160">
                     <defs>
                       <linearGradient id="payroll-gradient" x1="0" y1="0" x2="0" y2="1">
@@ -522,12 +590,27 @@ const AdminDashboard = () => {
                       </linearGradient>
                     </defs>
 
+                    {/* Horizontal gridlines matching Y-axis ticks */}
+                    {payrollChart.yTicks.map((tick) => (
+                      <line
+                        key={tick.value}
+                        x1="20"
+                        y1={tick.y}
+                        x2="460"
+                        y2={tick.y}
+                        stroke="currentColor"
+                        className="text-slate-100 dark:text-slate-800"
+                        strokeDasharray="3 3"
+                        strokeWidth="1"
+                      />
+                    ))}
+
                     {/* Gradient area underneath */}
-                    <polygon points={svgArea} fill="url(#payroll-gradient)" />
+                    <polygon points={payrollChart.area} fill="url(#payroll-gradient)" />
 
                     {/* Smooth vibrant line */}
                     <polyline
-                      points={svgPolyline}
+                      points={payrollChart.polyline}
                       fill="none"
                       stroke="var(--erp-primary, #2563eb)"
                       strokeWidth="3"
@@ -535,21 +618,54 @@ const AdminDashboard = () => {
                       strokeLinejoin="round"
                     />
 
-                    {/* Dots on each month */}
-                    {payrollPoints.map((pt) => (
-                      <g key={pt.month}>
-                        <circle cx={pt.x} cy={pt.y} r="4.5" fill="#ffffff" stroke="var(--erp-primary, #2563eb)" strokeWidth="2.5" />
-                      </g>
-                    ))}
+                    {/* Interactive dots + X-axis labels */}
+                    {payrollChart.points.map((pt, idx) => {
+                      const isActive = hoveredPayrollIdx === idx;
+                      return (
+                        <g
+                          key={pt.key}
+                          className="cursor-pointer"
+                          onMouseEnter={() => setHoveredPayrollIdx(idx)}
+                          onMouseLeave={() => setHoveredPayrollIdx(null)}
+                        >
+                          <circle cx={pt.x} cy={pt.y} r="12" fill="transparent" />
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={isActive ? '6' : '4.5'}
+                            fill="#ffffff"
+                            stroke="var(--erp-primary, #2563eb)"
+                            strokeWidth="2.5"
+                          />
+                          {isActive && (
+                            <text
+                              x={pt.x}
+                              y={Math.max(12, pt.y - 10)}
+                              textAnchor="middle"
+                              fontSize="11"
+                              fontWeight="700"
+                              fill="currentColor"
+                              className="text-slate-700 dark:text-slate-200"
+                            >
+                              {pt.compact}
+                            </text>
+                          )}
+                          <text
+                            x={pt.x}
+                            y="156"
+                            textAnchor="middle"
+                            fontSize={payrollChart.points.length > 8 ? '10' : '11.5'}
+                            fontWeight={isActive ? '700' : '500'}
+                            fill="currentColor"
+                            className="text-slate-500 dark:text-slate-400"
+                          >
+                            {pt.month}
+                          </text>
+                        </g>
+                      );
+                    })}
                   </svg>
                 </div>
-              </div>
-
-              {/* X-axis Month Labels */}
-              <div className="flex justify-between pl-10 pr-2 text-[11px] text-slate-500 font-medium -mt-1">
-                {payrollPoints.map((pt) => (
-                  <span key={pt.month}>{pt.month}</span>
-                ))}
               </div>
             </div>
           </div>
@@ -691,7 +807,7 @@ const AdminDashboard = () => {
             </div>
 
             {/* 4 Vertical Metric Boxes */}
-            <div className="grid grid-cols-4 gap-1.5 pt-0.5 text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5 text-center">
               {/* Daily */}
               <button
                 type="button"

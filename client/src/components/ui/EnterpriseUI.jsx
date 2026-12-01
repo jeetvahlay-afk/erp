@@ -452,7 +452,7 @@ export const TableShell = ({
           <div className="flex flex-wrap items-center gap-2.5">
             {toolbar}
             {tools && (
-              <div className="flex items-center gap-1.5 ml-auto border-l border-slate-200 dark:border-slate-800 pl-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:ml-auto sm:border-l sm:border-slate-200 dark:sm:border-slate-800 sm:pl-2.5 text-xs">
                 <button type="button" onClick={cycleDensity} title={`Density: ${density}`} className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 text-xs font-medium cursor-pointer">
                   <Rows3 size={13} /><span>{density}</span>
                 </button>
@@ -549,10 +549,10 @@ export const Modal = ({
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="erp-modal-title">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="erp-modal-title">
       <div className="fixed inset-0" aria-label="Close dialog" onClick={onClose} />
       <section ref={dialogRef} className={`relative bg-white dark:bg-[#111827] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden z-10 w-full ${size === 'sm' ? 'max-w-md' : size === 'lg' ? 'max-w-2xl' : size === 'xl' ? 'max-w-5xl' : size === '2xl' || size === 'full' ? 'max-w-6xl' : 'max-w-xl'}`}>
-        <header className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+        <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h2 id="erp-modal-title" className="text-base font-bold text-slate-900 dark:text-white">{title}</h2>
             {subtitle && <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</div>}
@@ -561,8 +561,8 @@ export const Modal = ({
             <X size={18} />
           </button>
         </header>
-        <div className="p-6 max-h-[75vh] overflow-y-auto">{children}</div>
-        {footer && <footer className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50">{footer}</footer>}
+        <div className="p-4 sm:p-6 max-h-[75vh] overflow-y-auto">{children}</div>
+        {footer && <footer className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50">{footer}</footer>}
       </section>
     </div>
   );

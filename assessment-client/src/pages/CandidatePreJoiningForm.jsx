@@ -579,6 +579,7 @@ export default function CandidatePreJoiningForm() {
       setUploadingField(fieldName);
       const fd = new FormData();
       fd.append('file', file);
+      fd.append('fieldName', fieldName);
 
       const res = await apiClient.post('/api/agreements/pre-joining/public/upload', fd, {
         headers: {

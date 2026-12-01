@@ -115,7 +115,6 @@ const sendMessage = asyncHandler(async (req, res) => {
     title: conversation.type === 'team' ? `${conversation.name}: new message` : `New message from ${req.user.name}`,
     message: body || fileName || 'Attachment',
     type: 'info',
-    link: conversation.type === 'team' ? '/team-chat' : '/direct-chat',
     createdBy: req.user._id,
     metadata: { conversationId: conversation._id, messageId: message._id },
   });
@@ -177,7 +176,6 @@ const reactToMessage = asyncHandler(async (req, res) => {
     title: `${req.user.name} reacted ${emoji}`,
     message: bodyPreview(message.body),
     type: 'info',
-    link: conversation.type === 'team' ? '/team-chat' : '/direct-chat',
     createdBy: req.user._id,
     metadata: { conversationId: conversation._id, messageId: message._id },
   });

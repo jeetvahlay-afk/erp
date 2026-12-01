@@ -74,6 +74,10 @@ const resolveShiftLabel = (raw, shiftMap) => {
   return val;
 };
 
+const isUserRecordTrainee = (u) => Boolean(
+  u && (u.employmentType === 'Intern' || String(u.role || '').toLowerCase() === 'trainee')
+);
+
 const ManageAttendance = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -141,33 +145,71 @@ const ManageAttendance = () => {
       if (usersRes.status === 'fulfilled') {
         const uData = usersRes.value.data;
         uList = Array.isArray(uData) ? uData : asArray(uData?.users || uData?.items);
-        setUsersList(uList);
       }
+      const activeUsers = uList.filter((u) => {
+        if (u.deletedAt || u.isActive === false) return false;
+        if (isDepartmentScoped) {
+          const roleName = String(u.role || '').trim().toLowerCase();
+          if (['admin', 'super admin'].includes(roleName)) return false;
+          if (!userDept || String(u.department || '').trim().toLowerCase() !== String(userDept).trim().toLowerCase()) {
+            return false;
+          }
+        }
+        return true;
+      });
+      setUsersList(activeUsers);
       const userByIdMap = new Map(uList.map((u) => [String(u._id || u.id), u]));
+
+      const activeUserIds = new Set(activeUsers.map((u) => String(u._id || u.id)));
+      const activeUserEmails = new Set(
+        activeUsers.map((u) => String(u.email || '').trim().toLowerCase()).filter(Boolean)
+      );
+      const activeUserPhones = new Set(
+        activeUsers.map((u) => String(u.phone || '').replace(/\D/g, '').slice(-10)).filter((p) => p.length >= 7)
+      );
 
       let rawTrainees = [];
       if (interviewsRes.status === 'fulfilled') {
         const iData = asArray(interviewsRes.value.data);
         rawTrainees = iData.filter((cand) => {
-          if (isDepartmentScoped && userDept && cand.department && cand.department !== userDept) {
-            return false;
+          if (isDepartmentScoped) {
+            if (!userDept || !cand.department || String(cand.department).trim().toLowerCase() !== String(userDept).trim().toLowerCase()) {
+              return false;
+            }
           }
           const stage = String(cand.stage || '').toLowerCase();
-          const status = String(cand.status || '').toLowerCase();
+          const status = String(cand.status || '').toLowerCase().trim();
+          const tStatus = String(cand.trainingStatus || '').toLowerCase().trim();
+
+          // Exclude trainees who already moved to Probation/Joined or dropped out
+          if ([
+            'moved to probation', 'probation', 'completed', 'joined',
+            'ineligible', 'left', 'discontinued', 'rejected',
+          ].includes(status) || ['completed', 'ineligible', 'left', 'discontinued'].includes(tStatus)) {
+            return false;
+          }
+
+          // Deduplicate against active User accounts
+          const candEmail = String(cand.email || '').trim().toLowerCase();
+          const candPhone = String(cand.phoneNumber || '').replace(/\D/g, '').slice(-10);
+          if (
+            (cand.convertedUserId && activeUserIds.has(String(cand.convertedUserId))) ||
+            (candEmail && activeUserEmails.has(candEmail)) ||
+            (candPhone && activeUserPhones.has(candPhone))
+          ) {
+            return false;
+          }
+
           return (
             stage.includes('training') ||
             [
               'ongoing',
-              'completed',
-              'ineligible',
-              'left',
-              'discontinued',
               'in training',
               'training candidates',
               'all trainees',
               'training',
             ].includes(status) ||
-            Boolean(cand.trainingStatus)
+            tStatus === 'ongoing'
           );
         });
       }
@@ -196,9 +238,7 @@ const ManageAttendance = () => {
         const fullUser = userByIdMap.get(String(userId || '')) || r.user || {};
         const isRecordTrainee = Boolean(
           r.isTrainee ||
-          fullUser?.employmentType === 'Intern' ||
-          String(fullUser?.role || '').toLowerCase() === 'trainee' ||
-          String(fullUser?.designation || '').toLowerCase().includes('trainee') ||
+          isUserRecordTrainee(fullUser) ||
           rawTrainees.some((t) => String(t._id) === String(userId))
         );
 
@@ -230,38 +270,7 @@ const ManageAttendance = () => {
         };
       });
 
-      // Integrate Trainees as daily records if they don't already have one
-      const todayStr = formatDateKey(new Date());
-      const traineeDailyRecords = rawTrainees.map((cand, idx) => {
-        const traineeId = String(cand._id);
-        const alreadyInRecords = mappedRecords.some(
-          (r) => String(r.userId) === traineeId || r.name === cand.candidateName
-        );
-        if (alreadyInRecords) return null;
-
-        return {
-          _id: `trn_rec_${traineeId}`,
-          userId: traineeId,
-          employeeId: cand.phoneNumber ? `TRN-${cand.phoneNumber.slice(-4)}` : `TRN-${String(idx + 1).padStart(3, '0')}`,
-          name: cand.candidateName,
-          email: cand.email || cand.phoneNumber || '—',
-          avatar: '',
-          department: cand.candidatePost || cand.branch || 'Training',
-          role: 'Trainee',
-          shift: resolveShiftLabel(cand.shift || cand.preJoiningData?.preferredShift, localShiftMap),
-          date: new Date(),
-          dateKey: todayStr,
-          checkIn: '—',
-          checkOut: '—',
-          workHours: '—',
-          totalHours: 0,
-          status: 'Absent',
-          isTrainee: true,
-          rawRecord: null,
-        };
-      }).filter(Boolean);
-
-      setRecords([...mappedRecords, ...traineeDailyRecords]);
+      setRecords(mappedRecords);
     } catch (requestError) {
       setRecords([]);
       setError(getApiError(requestError, 'Unable to load attendance records'));
@@ -318,11 +327,7 @@ const ManageAttendance = () => {
     usersList.forEach((u) => {
       if (isDepartmentScoped && userDept && u.department && u.department !== userDept) return;
       const id = String(u._id || u.id || u.employeeId || '');
-      const isUserTrainee =
-        u.employmentType === 'Intern' ||
-        String(u.role || '').toLowerCase() === 'trainee' ||
-        String(u.designation || '').toLowerCase().includes('trainee') ||
-        String(u.designation || '').toLowerCase().includes('intern');
+      const isUserTrainee = isUserRecordTrainee(u);
 
       const rawJoinDate = u.joiningDate || u.probationStartDate || u.createdAt;
       const joinDateKey = rawJoinDate ? formatDateKey(new Date(rawJoinDate)) : null;
@@ -377,30 +382,8 @@ const ManageAttendance = () => {
       }
     });
 
-    // Add any employees from records who might not be in usersList
-    records.forEach((r) => {
-      if (isDepartmentScoped && userDept && r.department && r.department !== userDept) return;
-      const id = String(r.userId || r.employeeId);
-      if (!map.has(id)) {
-        map.set(id, {
-          id: r.userId || r._id,
-          _id: r.userId || r._id,
-          userId: r.userId,
-          employeeId: r.employeeId,
-          name: r.name,
-          email: r.email,
-          avatar: r.avatar,
-          department: r.department,
-          shift: resolveShiftLabel(r.shift, shiftMap),
-          isTrainee: Boolean(r.isTrainee),
-          traineeStatus: r.isTrainee ? 'In Training' : null,
-          joinDateKey: r.dateKey || null,
-        });
-      }
-    });
-
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [usersList, traineesList, records, isDepartmentScoped, userDept, shiftMap]);
+  }, [usersList, traineesList, isDepartmentScoped, userDept, shiftMap]);
 
   // Filtered employees for Sheet View
   const filteredEmployees = useMemo(() => {
@@ -472,12 +455,79 @@ const ManageAttendance = () => {
     return map;
   }, [records]);
 
-  // Daily List records filtered to the selected date
+  // Daily List records: merge active roster with saved punches for selectedDateKey
   const selectedDateKey = useMemo(() => formatDateKey(selectedDate), [selectedDate]);
-  const dailyRecords = useMemo(
-    () => filteredRecords.filter((rec) => rec.dateKey === selectedDateKey),
-    [filteredRecords, selectedDateKey]
-  );
+  const todayKey = useMemo(() => formatDateKey(new Date()), []);
+  const dailyRecords = useMemo(() => {
+    const isFuture = selectedDateKey > todayKey;
+    const seenIds = new Set();
+
+    const rosterRows = filteredEmployees.map((emp) => {
+      if (emp.userId) seenIds.add(String(emp.userId));
+      if (emp.employeeId) seenIds.add(String(emp.employeeId));
+
+      const existing =
+        attendanceLookup.get(`${emp.userId}_${selectedDateKey}`) ||
+        attendanceLookup.get(`${emp.employeeId}_${selectedDateKey}`);
+
+      if (existing) {
+        return existing;
+      }
+
+      const isBeforeJoining = emp.joinDateKey && selectedDateKey < emp.joinDateKey;
+      let status = 'Absent';
+      if (isBeforeJoining) {
+        status = 'Not Joined';
+      } else if (isFuture) {
+        status = 'Scheduled';
+      }
+
+      return {
+        _id: `daily_${emp.userId || emp.employeeId}_${selectedDateKey}`,
+        userId: emp.userId,
+        employeeId: emp.employeeId,
+        name: emp.name,
+        email: emp.email,
+        avatar: emp.avatar,
+        department: emp.department,
+        role: emp.role || '',
+        shift: resolveShiftLabel(emp.shift, shiftMap),
+        date: selectedDate,
+        dateKey: selectedDateKey,
+        checkIn: '—',
+        checkOut: '—',
+        workHours: '—',
+        totalHours: 0,
+        status,
+        isTrainee: emp.isTrainee,
+        isVirtual: true,
+        rawRecord: null,
+      };
+    });
+
+    const extraSavedRows = filteredRecords.filter(
+      (rec) =>
+        rec.dateKey === selectedDateKey &&
+        !seenIds.has(String(rec.userId || '')) &&
+        !seenIds.has(String(rec.employeeId || ''))
+    );
+
+    return [...rosterRows, ...extraSavedRows].filter((rec) => {
+      if (statusFilter !== 'All Status' && rec.status !== statusFilter) return false;
+      if (shiftFilter !== 'All Shifts' && rec.shift !== shiftFilter) return false;
+      return true;
+    });
+  }, [
+    filteredEmployees,
+    filteredRecords,
+    attendanceLookup,
+    selectedDate,
+    selectedDateKey,
+    todayKey,
+    shiftMap,
+    statusFilter,
+    shiftFilter,
+  ]);
 
   // Paginated records for Regular View
   const totalPages = Math.max(1, Math.ceil(dailyRecords.length / pageSize));
@@ -556,8 +606,6 @@ const ManageAttendance = () => {
 
     return cells;
   }, [calYear, calMonth]);
-
-  const todayKey = useMemo(() => formatDateKey(new Date()), []);
 
   // Aggregation per date for Calendar cells (both Present and Absent)
   const calendarDateStats = useMemo(() => {
@@ -758,7 +806,8 @@ const ManageAttendance = () => {
           if (rec) {
             statusText = rec.status;
             if (rec.status === 'Present') pCount++;
-            else if (rec.status === 'Late' || rec.status === 'Half Day') lCount++;
+            else if (rec.status === 'Late') lCount++;
+            else if (rec.status === 'Half Day') hdCount++;
             else if (rec.status === 'Absent') aCount++;
             totalHrs += rec.totalHours || 0;
           } else if (emp.joinDateKey && dayObj.dateKey < emp.joinDateKey) {
@@ -774,6 +823,7 @@ const ManageAttendance = () => {
 
         row['Total Present'] = pCount;
         row['Total Late'] = lCount;
+        row['Total Half Day'] = hdCount;
         row['Total Absent'] = aCount;
         row['Total Hours'] = `${totalHrs.toFixed(1)} hrs`;
         return row;
@@ -1303,7 +1353,7 @@ const ManageAttendance = () => {
         </div>
 
         {/* Search Input */}
-        <div className="relative flex-1 min-w-[200px]">
+        <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px]">
           <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -1505,6 +1555,18 @@ const ManageAttendance = () => {
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#fef2f2] dark:bg-rose-950/60 text-[#dc2626] dark:text-rose-400 border border-rose-200 dark:border-rose-800">
                               <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444]" />
                               Absent
+                            </span>
+                          )}
+                          {rec.status === 'Not Joined' && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                              Not Joined
+                            </span>
+                          )}
+                          {rec.status === 'Scheduled' && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                              Scheduled
                             </span>
                           )}
                         </td>
@@ -1888,8 +1950,9 @@ const ManageAttendance = () => {
       {viewMode === 'calendar' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           {/* Left: Calendar Month Grid */}
-          <div className="xl:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden p-3 sm:p-4">
-            {/* Calendar Weekday Headers */}
+          <div className="xl:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-x-auto p-3 sm:p-4">
+            <div className="min-w-[360px]">
+              {/* Calendar Weekday Headers */}
             <div className="grid grid-cols-7 gap-1 mb-2 text-center text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               {WEEKDAY_NAMES.map((name) => (
                 <div key={name} className="py-1">
@@ -1969,6 +2032,7 @@ const ManageAttendance = () => {
                   </div>
                 );
               })}
+              </div>
             </div>
           </div>
 
@@ -2124,6 +2188,18 @@ const ManageAttendance = () => {
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#fef2f2] dark:bg-rose-950/60 text-[#dc2626] dark:text-rose-400 border border-rose-200 dark:border-rose-800">
                               <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444]" />
                               Absent
+                            </span>
+                          )}
+                          {rec.status === 'Not Joined' && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                              Not Joined
+                            </span>
+                          )}
+                          {rec.status === 'Scheduled' && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                              Scheduled
                             </span>
                           )}
                           {rec.status === 'Off' && (

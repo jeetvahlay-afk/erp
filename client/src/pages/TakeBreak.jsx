@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Coffee, History, Plus, Square, Timer } from 'lucide-react';
+import { AlertTriangle, Coffee, Eye, EyeOff, History, Plus, Square, Timer } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { feedback } from '../lib/feedback';
@@ -39,6 +39,7 @@ const TakeBreak = () => {
   const [pending, setPending] = useState(null);
   const [endBreakModalOpen, setEndBreakModalOpen] = useState(false);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
   const [request, setRequest] = useState({ reason: '', requestedDuration: 15 });
 
@@ -154,6 +155,7 @@ const TakeBreak = () => {
 
   const handleOpenEndBreak = () => {
     setPassword('');
+    setShowPassword(false);
     setEndBreakModalOpen(true);
   };
 
@@ -204,6 +206,35 @@ const TakeBreak = () => {
     }
   };
 
+  const renderPinField = (label, name, placeholder) => (
+    <div>
+      <label className="text-xs font-semibold text-slate-700 block mb-1.5">
+        {label}
+      </label>
+      <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 focus-within:border-blue-500 transition-colors">
+        <input
+          type={showPassword ? 'text' : 'password'}
+          name={name}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="new-password"
+          data-lpignore="true"
+          placeholder={placeholder}
+          className="w-full bg-transparent text-xs text-slate-800 focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => setShowPassword((prev) => !prev)}
+          className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer shrink-0"
+          aria-label={showPassword ? 'Hide PIN' : 'Show PIN'}
+          title={showPassword ? 'Hide PIN' : 'Show PIN'}
+        >
+          {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+        </button>
+      </div>
+    </div>
+  );
+
   if (state.loading) return <LoadingState label="Loading break schedule…" />;
   if (state.error) return <ErrorState message={state.error} retry={load} />;
 
@@ -219,6 +250,7 @@ const TakeBreak = () => {
             icon={Plus}
             onClick={() => {
               setPassword('');
+              setShowPassword(false);
               setRequestOpen(true);
             }}
           >
@@ -299,6 +331,7 @@ const TakeBreak = () => {
                         return;
                       }
                       setPassword('');
+                      setShowPassword(false);
                       setPending(item);
                     }}
                     className={`flex items-center justify-between p-3.5 rounded-xl border text-left transition-all ${
@@ -340,6 +373,7 @@ const TakeBreak = () => {
                       return;
                     }
                     setPassword('');
+                    setShowPassword(false);
                     setPending({
                       breakType: `Custom: ${item.reason}`,
                       calculatedLimit: item.requestedDuration,
@@ -462,26 +496,14 @@ const TakeBreak = () => {
           </>
         }
       >
-        <div>
-          <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-            Account Password to Confirm
-          </label>
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            placeholder="Enter your login password..."
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500 transition-colors"
-          />
-        </div>
+        {renderPinField('Break PIN / Password to Confirm', 'break-start-pin', 'Enter break PIN (default: 000000) or password...')}
       </Modal>
 
       {/* End Break Password Modal */}
       <Modal
         open={endBreakModalOpen}
         title="Verify Break Out"
-        subtitle="Confirm your password to end break and return to work"
+        subtitle="Confirm your PIN or password to end break and return to work"
         onClose={() => setEndBreakModalOpen(false)}
         size="sm"
         footer={
@@ -493,19 +515,7 @@ const TakeBreak = () => {
           </>
         }
       >
-        <div>
-          <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-            Account Password to Confirm
-          </label>
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            placeholder="Enter your login password..."
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500 transition-colors"
-          />
-        </div>
+        {renderPinField('Break PIN / Password to Confirm', 'break-end-pin', 'Enter break PIN (default: 000000) or password...')}
       </Modal>
 
       {/* Custom Break Request Modal */}
@@ -550,19 +560,7 @@ const TakeBreak = () => {
               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-blue-500 transition-colors"
             />
           </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-              Account Password
-            </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
-              placeholder="Confirm with your password..."
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-blue-500 transition-colors"
-            />
-          </div>
+          {renderPinField('Break PIN / Password', 'break-request-pin', 'Enter break PIN (default: 000000) or password...')}
         </div>
       </Modal>
     </div>

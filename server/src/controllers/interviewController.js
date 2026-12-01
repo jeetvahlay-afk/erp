@@ -1,11 +1,23 @@
 const Interview = require('../models/Interview');
 const Settings = require('../models/Settings');
+const User = require('../models/User');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
 const pick = require('../utils/pick');
+const { toStoredFile, sendStoredFile } = require('../models/shared/storedFileSchema');
 const { writeAuditLog } = require('../services/auditService');
-const { convertCandidateToProbationEmployee } = require('../services/trainingMilestoneService');
+const { convertCandidateToProbationEmployee, checkTrainingDay8Milestones } = require('../services/trainingMilestoneService');
+const { isDepartmentScopedUser, isSelfScopedUser, departmentMatch, isSameDepartment } = require('../utils/departmentScope');
+
+const assertInterviewAccess = (reqUser, interview, errorMessage = 'Access forbidden') => {
+  if (isSelfScopedUser(reqUser)) {
+    throw new AppError(errorMessage, 403, 'FORBIDDEN');
+  }
+  if (isDepartmentScopedUser(reqUser) && !isSameDepartment(interview?.department, reqUser.department)) {
+    throw new AppError(errorMessage, 403, 'FORBIDDEN');
+  }
+};
 
 const FIELDS = [
   'entryDate', 'candidateName', 'stage', 'status', 'candidateReference', 'candidateCode', 'reference', 'branch', 'interviewDate',
@@ -52,27 +64,77 @@ const normalizePayload = (body) => {
   return payload;
 };
 
+const attachConvertedEmployees = async (interviews) => {
+  const list = Array.isArray(interviews) ? interviews : [interviews];
+  const convertedIds = [...new Set(list.map((item) => item?.convertedUserId).filter(Boolean).map(String))];
+  if (!convertedIds.length) return Array.isArray(interviews) ? list : list[0];
+
+  const users = await User.find({ _id: { $in: convertedIds }, deletedAt: null })
+    .select('_id employeeId employmentType probationStartDate probationDurationMonths probationTrainingDays probationStatus officialConversionDate')
+    .lean();
+  const userMap = new Map(users.map((u) => [String(u._id), u]));
+
+  const enriched = list.map((item) => {
+    if (!item?.convertedUserId) return item;
+    const emp = userMap.get(String(item.convertedUserId)) || null;
+    if (!emp) return item;
+    const inProbation = emp.employmentType === 'Probation' || emp.probationStatus === 'In Probation' || emp.probationStatus === 'Extended';
+    return {
+      ...item,
+      convertedEmployee: {
+        ...emp,
+        probationTrainingDays: Number(emp.probationTrainingDays ?? (inProbation ? 8 : 0)),
+      },
+    };
+  });
+
+  return Array.isArray(interviews) ? enriched : enriched[0];
+};
+
 const getInterviews = asyncHandler(async (req, res) => {
   const query = {};
   if (req.query.stage) query.stage = req.query.stage;
   if (req.query.status) query.status = req.query.status;
   if (req.query.search) query.$text = { $search: String(req.query.search).trim() };
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    query.department = new RegExp(`^${String(req.user.department).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  if (isSelfScopedUser(req.user)) {
+    query.convertedUserId = req.user._id;
+  } else if (isDepartmentScopedUser(req.user)) {
+    const deptRegex = departmentMatch(req.user.department);
+    if (deptRegex) query.department = deptRegex;
+    else return res.json([]);
   }
   const interviews = await Interview.find(query).sort({ entryDate: -1, createdAt: -1 }).lean();
-  res.json(interviews);
+  res.json(await attachConvertedEmployees(interviews));
 });
 
 const getInterviewById = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'interview id');
   const interview = await Interview.findById(req.params.id).lean();
   if (!interview) throw new AppError('Interview not found', 404, 'INTERVIEW_NOT_FOUND');
-  res.json(interview);
+  if (isSelfScopedUser(req.user)) {
+    if (!interview.convertedUserId || String(interview.convertedUserId) !== String(req.user._id)) {
+      throw new AppError('You can only view your own candidate record', 403, 'FORBIDDEN');
+    }
+  } else {
+    assertInterviewAccess(req.user, interview, 'You can only view candidates in your department');
+  }
+  res.json(await attachConvertedEmployees(interview));
 });
 
 const createInterview = asyncHandler(async (req, res) => {
   const payload = normalizePayload(req.body);
+  if (isSelfScopedUser(req.user)) {
+    throw new AppError('Employee-scoped roles cannot create candidate records', 403, 'FORBIDDEN');
+  }
+  if (isDepartmentScopedUser(req.user)) {
+    if (!req.user.department) {
+      throw new AppError('Your account does not have an assigned department', 403, 'FORBIDDEN');
+    }
+    if (req.body.department && !isSameDepartment(req.body.department, req.user.department)) {
+      throw new AppError('You can only create candidates in your department', 403, 'FORBIDDEN');
+    }
+    payload.department = String(req.user.department).trim();
+  }
   if (!payload.candidateName || payload.candidateName.trim().length < 2) {
     throw new AppError('Candidate name is required and must be at least 2 characters', 400, 'VALIDATION_ERROR');
   }
@@ -91,6 +153,9 @@ const createInterview = asyncHandler(async (req, res) => {
   }
   const interview = await Interview.create({ ...payload, createdBy: req.user._id, updatedBy: req.user._id });
   await writeAuditLog(req, 'interview.created', 'Interview', interview._id, { candidateName: interview.candidateName });
+  if (String(interview.stage || '').toLowerCase().includes('training')) {
+    setImmediate(() => { checkTrainingDay8Milestones().catch(() => {}); });
+  }
   res.status(201).json(interview);
 });
 
@@ -100,12 +165,17 @@ const updateInterview = asyncHandler(async (req, res) => {
 
   const existing = await Interview.findById(req.params.id);
   if (!existing) throw new AppError('Interview not found', 404, 'INTERVIEW_NOT_FOUND');
+  assertInterviewAccess(req.user, existing, 'You can only update candidates within your access scope');
 
   // If candidate is moved to probation, automatically convert to probation employee
   const targetStatus = String(payload.status || existing.status || '').toLowerCase();
-  if (['probation', 'moved to probation'].includes(targetStatus) && !existing.convertedUserId) {
-    const probationEmployee = await convertCandidateToProbationEmployee(existing, req.user);
-    payload.convertedUserId = probationEmployee._id;
+  if (['probation', 'moved to probation'].includes(targetStatus)) {
+    payload.trainingStatus = 'Moved to Probation';
+    payload.trainingDay8Decision = 'Moved to Probation';
+    if (!existing.convertedUserId) {
+      const probationEmployee = await convertCandidateToProbationEmployee(existing, req.user);
+      payload.convertedUserId = probationEmployee._id;
+    }
     if (!payload.probationStartDate && !existing.probationStartDate) {
       payload.probationStartDate = new Date();
     }
@@ -119,11 +189,17 @@ const updateInterview = asyncHandler(async (req, res) => {
   );
   if (!interview) throw new AppError('Interview not found', 404, 'INTERVIEW_NOT_FOUND');
   await writeAuditLog(req, 'interview.updated', 'Interview', interview._id, { fields: Object.keys(payload) });
+  if (String(interview.stage || '').toLowerCase().includes('training') && !interview.trainingDay8Notified) {
+    setImmediate(() => { checkTrainingDay8Milestones().catch(() => {}); });
+  }
   res.json(interview);
 });
 
 const deleteInterview = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'interview id');
+  const existing = await Interview.findById(req.params.id).select('candidateName department').lean();
+  if (!existing) throw new AppError('Interview not found', 404, 'INTERVIEW_NOT_FOUND');
+  assertInterviewAccess(req.user, existing, 'You can only delete candidates within your access scope');
   const interview = await Interview.findByIdAndDelete(req.params.id);
   if (!interview) throw new AppError('Interview not found', 404, 'INTERVIEW_NOT_FOUND');
   await writeAuditLog(req, 'interview.deleted', 'Interview', interview._id, { candidateName: interview.candidateName });
@@ -134,6 +210,7 @@ const decideProbation = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'candidate id');
   const candidate = await Interview.findById(req.params.id);
   if (!candidate) throw new AppError('Candidate not found', 404, 'CANDIDATE_NOT_FOUND');
+  assertInterviewAccess(req.user, candidate, 'You can only decide probation for candidates within your access scope');
 
   const { decision, reason } = req.body;
   validators.ensure(['probation', 'extend', 'ineligible'].includes(decision), 'Valid decision (probation, extend, ineligible) is required', 'decision');
@@ -191,9 +268,15 @@ const decideProbation = asyncHandler(async (req, res) => {
 });
 
 const uploadCandidateCv = asyncHandler(async (req, res) => {
-  if (!req.file) {
+  if (!req.file || !req.file.buffer) {
     throw new AppError('No CV document uploaded', 400, 'FILE_REQUIRED');
   }
+  const candidateId = req.body?.candidateId || req.query?.candidateId;
+  validators.objectId(candidateId, 'candidateId');
+
+  const candidate = await Interview.findById(candidateId);
+  if (!candidate) throw new AppError('Candidate record not found', 404, 'INTERVIEW_NOT_FOUND');
+  assertInterviewAccess(req.user, candidate, 'You can only upload CVs for candidates within your access scope');
 
   const formatSize = (bytes) => {
     if (!bytes || isNaN(bytes)) return '—';
@@ -202,15 +285,31 @@ const uploadCandidateCv = asyncHandler(async (req, res) => {
     return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
   };
 
-  const relativeUrl = `/uploads/documents/resumes/${req.file.filename}`;
+  const relativeUrl = `/api/interviews/${candidate._id}/cv`;
+  candidate.cvFile = toStoredFile(req.file);
+  candidate.cvUrl = relativeUrl;
+  candidate.updatedBy = req.user._id;
+  await candidate.save();
 
   res.status(201).json({
-    message: 'Candidate CV uploaded successfully',
+    message: 'Candidate CV saved to database successfully',
     cvUrl: relativeUrl,
     fileName: req.file.originalname,
     fileSize: formatSize(req.file.size),
     bytes: req.file.size,
   });
+});
+
+const downloadCandidateCv = asyncHandler(async (req, res) => {
+  validators.objectId(req.params.id, 'interview id');
+  const interview = await Interview.findById(req.params.id)
+    .select('+cvFile.data cvFile cvUrl department candidateName')
+    .lean();
+  if (!interview) throw new AppError('Candidate record not found', 404, 'INTERVIEW_NOT_FOUND');
+  assertInterviewAccess(req.user, interview, 'You can only view candidates within your access scope');
+  if (!sendStoredFile(res, interview.cvFile, { fallbackName: `${interview.candidateName || 'candidate'}-cv` })) {
+    throw new AppError('Candidate CV file is unavailable in database', 404, 'FILE_NOT_FOUND');
+  }
 });
 
 const getJoiningSchedules = asyncHandler(async (_req, res) => {
@@ -246,6 +345,7 @@ module.exports = {
   deleteInterview,
   decideProbation,
   uploadCandidateCv,
+  downloadCandidateCv,
   getJoiningSchedules,
   saveJoiningSchedules,
 };

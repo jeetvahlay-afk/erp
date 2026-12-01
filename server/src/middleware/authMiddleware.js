@@ -4,6 +4,7 @@ const Role = require('../models/Role');
 const env = require('../config/env');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
+const { normalizeDataScope } = require('../utils/departmentScope');
 
 const extractToken = (req) => {
   const authorization = req.get('authorization') || '';
@@ -21,7 +22,7 @@ const getCachedRoleDataScope = async (roleName) => {
     return cached.dataScope;
   }
   const roleDoc = await Role.findOne({ name: roleName, isActive: true }).select('dataScope').lean();
-  const dataScope = roleDoc?.dataScope || 'all';
+  const dataScope = normalizeDataScope(roleDoc?.dataScope);
   roleCache.set(roleName, { dataScope, timestamp: Date.now() });
   return dataScope;
 };

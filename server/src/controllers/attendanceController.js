@@ -11,6 +11,15 @@ const { startOfLogicalShiftDay, logicalShiftWindow, getISTComponents, createFrom
 const { writeAuditLog } = require('../services/auditService');
 const { dispatchNotifications } = require('../services/notificationService');
 const { convertCandidateToProbationEmployee } = require('../services/trainingMilestoneService');
+const {
+  isDepartmentScopedUser,
+  isSelfScopedUser,
+  isRestrictedScopeUser,
+  isSameDepartment,
+  buildDepartmentUserQuery,
+  getDepartmentScopedUserIds,
+  isTargetUserInDepartmentScope,
+} = require('../utils/departmentScope');
 
 const resolveShiftDetails = async (user, date = new Date()) => {
   let shift = null;
@@ -60,6 +69,9 @@ const resolveShiftDetails = async (user, date = new Date()) => {
     } else {
       logicalDate = createFromIST(istNow.year, istNow.month, istNow.date, 0, 0, 0, 0);
     }
+  } else if (!isFlexible && shift?.startTime && shift?.endTime) {
+    // Fixed daytime shifts belong to their own IST calendar date (never roll morning check-ins back to yesterday)
+    logicalDate = createFromIST(istNow.year, istNow.month, istNow.date, 0, 0, 0, 0);
   } else {
     logicalDate = startOfLogicalShiftDay(date);
   }
@@ -229,8 +241,8 @@ const getAllAttendance = asyncHandler(async (req, res) => {
     if (req.query.from) query.date.$gte = new Date(req.query.from);
     if (req.query.to) query.date.$lte = new Date(req.query.to);
   }
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    const deptUserIds = await User.find({ department: req.user.department, deletedAt: null }).distinct('_id');
+  if (isRestrictedScopeUser(req.user)) {
+    const deptUserIds = await getDepartmentScopedUserIds(req.user);
     if (req.query.userId) {
       validators.objectId(req.query.userId, 'userId');
       if (!deptUserIds.some((id) => String(id) === String(req.query.userId))) {
@@ -256,10 +268,7 @@ const getLiveAttendance = asyncHandler(async (req, res) => {
   const now = new Date();
   const logicalDate = startOfLogicalShiftDay(now);
   const window = logicalShiftWindow(now);
-  const userFilter = { deletedAt: null, isActive: true };
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    userFilter.department = req.user.department;
-  }
+  const userFilter = buildDepartmentUserQuery(req.user, { deletedAt: null, isActive: true });
   const [employees, attendance, breaks] = await Promise.all([
     User.find(userFilter).select('name email employeeId department designation profileImage shift').sort({ name: 1 }).lean(),
     Attendance.find({ date: logicalDate }).lean(),
@@ -643,7 +652,7 @@ const updateAttendanceRecord = asyncHandler(async (req, res) => {
     // Fallback: check if :id is a User ID
     const targetUserDoc = await User.findById(req.params.id);
     if (targetUserDoc) {
-      if (req.user?.dataScope === 'department' && req.user.department && targetUserDoc.department !== req.user.department) {
+      if (!isTargetUserInDepartmentScope(req.user, targetUserDoc)) {
         throw new AppError('You can only update attendance for employees in your department', 403, 'FORBIDDEN');
       }
       const targetDate = req.body.date ? startOfLogicalShiftDay(req.body.date) : startOfLogicalShiftDay(new Date());
@@ -658,8 +667,8 @@ const updateAttendanceRecord = asyncHandler(async (req, res) => {
       // Check if :id is a Trainee Candidate
       const candidate = await RecruitmentManagement.findById(req.params.id);
       if (candidate) {
-        if (req.user?.dataScope === 'department' && req.user.department && candidate.department && candidate.department !== req.user.department) {
-          throw new AppError('You can only update attendance for trainees in your department', 403, 'FORBIDDEN');
+        if (isSelfScopedUser(req.user) || (isDepartmentScopedUser(req.user) && !isSameDepartment(candidate.department, req.user.department))) {
+          throw new AppError('You can only update attendance for trainees within your access scope', 403, 'FORBIDDEN');
         }
         let traineeUser = candidate.convertedUserId ? await User.findById(candidate.convertedUserId) : null;
         if (!traineeUser && candidate.email) {
@@ -682,10 +691,10 @@ const updateAttendanceRecord = asyncHandler(async (req, res) => {
     }
   }
 
-  if (req.user?.dataScope === 'department' && req.user.department && record?.user) {
-    const recordUser = await User.findById(record.user).select('department');
-    if (recordUser && recordUser.department !== req.user.department) {
-      throw new AppError('You can only update attendance for employees in your department', 403, 'FORBIDDEN');
+  if (isRestrictedScopeUser(req.user) && record?.user) {
+    const recordUser = await User.findById(record.user).select('department role');
+    if (!isTargetUserInDepartmentScope(req.user, recordUser)) {
+      throw new AppError('You can only update attendance for employees within your access scope', 403, 'FORBIDDEN');
     }
   }
 
@@ -808,6 +817,9 @@ const manualUpdateAttendance = asyncHandler(async (req, res) => {
   if (!targetUser && mongoose.isValidObjectId(userIdentifier)) {
     const candidate = await RecruitmentManagement.findById(userIdentifier);
     if (candidate) {
+      if (isSelfScopedUser(req.user) || (isDepartmentScopedUser(req.user) && !isSameDepartment(candidate.department, req.user.department))) {
+        throw new AppError('You can only update attendance for trainees within your access scope', 403, 'FORBIDDEN');
+      }
       if (candidate.convertedUserId) {
         targetUser = await User.findById(candidate.convertedUserId);
       }
@@ -825,7 +837,7 @@ const manualUpdateAttendance = asyncHandler(async (req, res) => {
 
   if (!targetUser) throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
 
-  if (req.user?.dataScope === 'department' && req.user.department && targetUser.department !== req.user.department) {
+  if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
     throw new AppError('You can only update attendance for employees in your department', 403, 'FORBIDDEN');
   }
 
@@ -951,18 +963,18 @@ const getUserAttendance = asyncHandler(async (req, res) => {
   let targetUserId = req.params.userId;
   let targetUserDoc = null;
   if (!mongoose.isValidObjectId(targetUserId)) {
-    targetUserDoc = await User.findOne({ employeeId: targetUserId, deletedAt: null }).select('_id department');
+    targetUserDoc = await User.findOne({ employeeId: targetUserId, deletedAt: null }).select('_id department role');
     if (targetUserDoc) {
       targetUserId = targetUserDoc._id;
     } else {
       return res.json([]);
     }
-  } else if (req.user?.dataScope === 'department' && req.user.department) {
-    targetUserDoc = await User.findById(targetUserId).select('department');
+  } else if (isRestrictedScopeUser(req.user)) {
+    targetUserDoc = await User.findById(targetUserId).select('department role');
   }
 
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    if (!targetUserDoc || targetUserDoc.department !== req.user.department) {
+  if (isRestrictedScopeUser(req.user)) {
+    if (!isTargetUserInDepartmentScope(req.user, targetUserDoc)) {
       return res.json([]);
     }
   }
@@ -983,4 +995,5 @@ module.exports = {
   autoResolveMissingPunches,
   getShiftStatus,
   extendShift,
+  resolveShiftDetails,
 };

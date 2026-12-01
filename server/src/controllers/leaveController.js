@@ -9,11 +9,17 @@ const validators = require('../validation/validators');
 const { getISTComponents } = require('../utils/date');
 const { writeAuditLog } = require('../services/auditService');
 const { dispatchNotifications, dispatchToActiveRoles } = require('../services/notificationService');
+const {
+  isRestrictedScopeUser,
+  getDepartmentScopedUserIds,
+  isTargetUserInDepartmentScope,
+  notifyDepartmentHeads,
+} = require('../utils/departmentScope');
 
 const getAllLeaves = asyncHandler(async (req, res) => {
   const query = {};
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    const deptUserIds = await User.find({ department: req.user.department, deletedAt: null }).distinct('_id');
+  if (isRestrictedScopeUser(req.user)) {
+    const deptUserIds = await getDepartmentScopedUserIds(req.user);
     if (req.query.userId) {
       let targetUserId = req.query.userId;
       if (!mongoose.isValidObjectId(targetUserId)) {
@@ -53,9 +59,9 @@ const updateLeaveStatus = asyncHandler(async (req, res) => {
   if (!leave) throw new AppError('Leave request not found', 404, 'LEAVE_NOT_FOUND');
   if (leave.status !== 'Pending') throw new AppError('Leave request has already been processed', 409, 'LEAVE_ALREADY_PROCESSED');
 
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    const targetUser = await User.findById(leave.user).select('department');
-    if (!targetUser || targetUser.department !== req.user.department) {
+  if (isRestrictedScopeUser(req.user)) {
+    const targetUser = await User.findById(leave.user).select('department role');
+    if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
       throw new AppError('You can only review leave requests for employees in your department', 403, 'FORBIDDEN');
     }
   }
@@ -155,14 +161,24 @@ const applyLeave = asyncHandler(async (req, res) => {
     attachment: req.file?.filename,
   });
   await writeAuditLog(req, 'leave.created', 'Leave', leave._id, { leaveType, startDate, endDate });
-  await dispatchToActiveRoles(['admin', 'super admin'], {
+  const leaveNotification = {
     title: 'New leave request',
     message: `${req.user.name} submitted a ${leaveType.toLowerCase()} request.`,
     type: 'action',
     link: '/manage-leaves',
     createdBy: req.user._id,
-    metadata: { leaveId: leave._id },
-  });
+    metadata: { leaveId: leave._id, department: req.user.department || '' },
+  };
+  await Promise.all([
+    dispatchToActiveRoles(['admin', 'super admin'], leaveNotification),
+    notifyDepartmentHeads({
+      department: req.user.department,
+      excludeUserId: req.user._id,
+      requiredPermission: 'leaves.read',
+      requiredRoute: '/manage-leaves',
+      ...leaveNotification,
+    }),
+  ]);
   res.status(201).json({ message: 'Leave application submitted successfully', leave });
 });
 
@@ -176,8 +192,19 @@ const downloadAttachment = asyncHandler(async (req, res) => {
   const leave = await Leave.findById(req.params.id).lean();
   if (!leave?.attachment) throw new AppError('Attachment not found', 404, 'ATTACHMENT_NOT_FOUND');
   const isOwner = String(leave.user) === String(req.user._id);
-  const isAdmin = ['admin', 'super admin', 'hr'].includes(req.user.role);
-  if (!isOwner && !isAdmin) throw new AppError('You cannot access this attachment', 403, 'FORBIDDEN');
+  const perms = Array.isArray(req.user.permissions) ? req.user.permissions : [];
+  const hasLeaveAccess = ['admin', 'super admin', 'hr'].includes(String(req.user.role || '').toLowerCase())
+    || perms.includes('leaves.read')
+    || perms.includes('leaves.write')
+    || perms.includes('*');
+  if (!isOwner && !hasLeaveAccess) throw new AppError('You cannot access this attachment', 403, 'FORBIDDEN');
+
+  if (!isOwner && isRestrictedScopeUser(req.user)) {
+    const targetUser = await User.findById(leave.user).select('department role').lean();
+    if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
+      throw new AppError('You can only access leave attachments within your access scope', 403, 'FORBIDDEN');
+    }
+  }
 
   const filePath = path.resolve(__dirname, '../../uploads/leaves', path.basename(leave.attachment));
   if (!fs.existsSync(filePath)) throw new AppError('Attachment file is unavailable', 404, 'ATTACHMENT_NOT_FOUND');

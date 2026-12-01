@@ -18,14 +18,13 @@ const safeApiKeyEqual = (provided, expected) => {
 // API Key verification middleware for dedicated assessment portal
 const requireAssessmentApiKey = (req, res, next) => {
   const configuredKey = env.assessmentApiKey;
-  if (!configuredKey) return next();
+  if (!configuredKey) {
+    if (env.nodeEnv === 'test') return next();
+    return next(new AppError('Assessment API key is not configured.', 500, 'API_KEY_NOT_CONFIGURED'));
+  }
 
   const clientKey = req.headers['x-assessment-api-key'] || req.headers['x-api-key'] || req.query.apiKey;
   if (clientKey && safeApiKeyEqual(clientKey, configuredKey)) {
-    return next();
-  }
-
-  if (process.env.NODE_ENV !== 'production' && !clientKey) {
     return next();
   }
 
@@ -62,21 +61,21 @@ router.post('/resend-otp', assessmentController.resendVerificationOtp);
 router.post('/login', assessmentController.loginCandidate);
 
 // Assessment Intro & rules
-router.get('/:candidateCode/intro', assessmentController.getAssessmentIntro);
+router.get('/:candidateCode/intro', assessmentController.requireCandidateAuth, assessmentController.getAssessmentIntro);
 
 // Start or resume assessment & get questions (stripping correct answers)
-router.get('/:candidateCode/exam', assessmentController.startOrGetExam);
+router.get('/:candidateCode/exam', assessmentController.requireCandidateAuth, assessmentController.startOrGetExam);
 
 // Realtime save individual answer
-router.post('/:candidateCode/answer', assessmentController.saveAnswer);
+router.post('/:candidateCode/answer', assessmentController.requireCandidateAuth, assessmentController.saveAnswer);
 
 // Tab switch detection (anti-cheat: triggers auto-submit on 3 switches)
-router.post('/:candidateCode/tab-switch', assessmentController.recordTabSwitch);
+router.post('/:candidateCode/tab-switch', assessmentController.requireCandidateAuth, assessmentController.recordTabSwitch);
 
 // Final Submit
-router.post('/:candidateCode/submit', assessmentController.submitAssessment);
+router.post('/:candidateCode/submit', assessmentController.requireCandidateAuth, assessmentController.submitAssessment);
 
 // Result page
-router.get('/:candidateCode/result', assessmentController.getAssessmentResult);
+router.get('/:candidateCode/result', assessmentController.requireCandidateAuth, assessmentController.getAssessmentResult);
 
 module.exports = router;

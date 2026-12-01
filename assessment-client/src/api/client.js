@@ -10,10 +10,15 @@ const apiClient = axios.create({
   },
 });
 
-// Request interceptor to ensure API key header is always attached
+// Request interceptor to attach API key and candidate session token when signed in
 apiClient.interceptors.request.use((config) => {
   if (apiKey) {
     config.headers['x-assessment-api-key'] = apiKey;
+  }
+  const candidateToken =
+    typeof window !== 'undefined' ? window.sessionStorage?.getItem('assessment_candidate_token') : null;
+  if (candidateToken && !config.headers.Authorization && !config.headers.authorization) {
+    config.headers.Authorization = `Bearer ${candidateToken}`;
   }
   return config;
 });

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import useDebounce from '../hooks/useDebounce';
 import ResetCandidatePasswordModal from './ResetCandidatePasswordModal';
 import {
@@ -45,13 +46,13 @@ import {
   Trash2,
   Upload,
   UserCheck,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import JSZip from 'jszip';
 import api, { asArray, getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
+import { TEMPLATE_FILE_ACCEPT, parseCustomTemplateFile } from '../utils/customTemplateParser';
 import {
   DOC_TYPES,
   DEFAULT_TEMPLATES,
@@ -62,7 +63,6 @@ import {
   cleanHtmlTemplateText,
   isHtmlContent,
   substitutePlaceholders,
-  textToHtml,
   ensureHtmlContent,
   formatHtmlForDisplay,
 } from '../constants/agreementTemplates';
@@ -705,6 +705,7 @@ export default function AgreementModule({
   onCandidateChange,
   hideSubtabs = false,
 }) {
+  const navigate = useNavigate();
   // Subtab: 'studio' | 'vault' | 'joining'
   const [currentTab, setCurrentTab] = useState(activeTab || 'studio');
 
@@ -759,6 +760,7 @@ export default function AgreementModule({
   const [preJoiningViewMode, setPreJoiningViewMode] = useState('roster'); // 'roster' | 'submitted'
   const [preJoiningSearch, setPreJoiningSearch] = useState('');
   const [preJoiningStatusFilter, setPreJoiningStatusFilter] = useState('all');
+  const [preJoiningSortOrder, setPreJoiningSortOrder] = useState('desc'); // 'desc' (newest first) | 'asc' (oldest first)
   const [sendingPreJoiningId, setSendingPreJoiningId] = useState(null);
   const [resetPasswordTarget, setResetPasswordTarget] = useState(null);
   const [copiedPreJoiningId, setCopiedPreJoiningId] = useState(null);
@@ -1253,61 +1255,17 @@ export default function AgreementModule({
     if (!file) return;
 
     try {
-      const fileName = file.name || 'template';
-      const ext = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
-
-      if (ext === '.docx') {
-        feedback.info('Reading MS Word .docx template...');
-        const zip = await JSZip.loadAsync(file);
-        const docXml = await zip.file('word/document.xml')?.async('text');
-        if (docXml) {
-          const parser = new DOMParser();
-          const xmlDoc = parser.parseFromString(docXml, 'application/xml');
-          const paragraphs = Array.from(xmlDoc.getElementsByTagName('w:p'));
-          const lines = paragraphs
-            .map((p) => {
-              const textNodes = Array.from(p.getElementsByTagName('w:t'));
-              return textNodes.map((t) => t.textContent).join('');
-            })
-            .filter((line) => line !== undefined);
-          const rawText = lines.join('\n\n');
-          const htmlContent = textToHtml(cleanWordText(rawText));
-          setTemplateTexts((prev) => ({ ...prev, [activeType]: htmlContent }));
-          if (editorMode === 'visual' && visualEditorRef.current) {
-            visualEditorRef.current.innerHTML = htmlContent;
-          }
-          feedback.success(`Custom template loaded from "${fileName}"`);
-        } else {
-          feedback.error('Unable to parse word/document.xml from the .docx file');
-        }
-      } else if (ext === '.html' || ext === '.htm') {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const raw = event.target.result;
-          const cleanedHtml = cleanWordHtml(raw);
-          setTemplateTexts((prev) => ({ ...prev, [activeType]: cleanedHtml }));
-          if (editorMode === 'visual' && visualEditorRef.current) {
-            visualEditorRef.current.innerHTML = cleanedHtml;
-          }
-          feedback.success(`Custom HTML template loaded from "${fileName}"`);
-        };
-        reader.readAsText(file);
-      } else {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const raw = event.target.result;
-          const htmlContent = textToHtml(cleanWordText(raw));
-          setTemplateTexts((prev) => ({ ...prev, [activeType]: htmlContent }));
-          if (editorMode === 'visual' && visualEditorRef.current) {
-            visualEditorRef.current.innerHTML = htmlContent;
-          }
-          feedback.success(`Custom template loaded from "${fileName}"`);
-        };
-        reader.readAsText(file);
+      const { htmlContent, fileName, formatLabel } = await parseCustomTemplateFile(file);
+      setTemplateTexts((prev) => ({ ...prev, [activeType]: htmlContent }));
+      if (visualEditorRef.current) {
+        visualEditorRef.current.innerHTML = htmlContent;
       }
+      setInsertedPlaceholderNotice(`Loaded ${formatLabel} template: ${fileName}`);
+      setTimeout(() => setInsertedPlaceholderNotice(''), 3000);
+      feedback.success(`Custom ${formatLabel} template loaded from "${fileName}"`);
     } catch (err) {
       console.error('Error importing custom template file:', err);
-      feedback.error('Failed to import template: ' + (err.message || 'Unknown error'));
+      feedback.error(err?.message || 'Failed to import custom template file');
     } finally {
       e.target.value = '';
     }
@@ -1777,23 +1735,56 @@ export default function AgreementModule({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    const existingAg = candidateAgreements.find((a) => a.templateId === activeType);
+    const formatSize = (bytes) => {
+      if (!bytes || Number.isNaN(bytes)) return '—';
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    };
+
     try {
       setUploadingDoc(true);
       const uploadedList = [];
 
       for (let i = 0; i < files.length; i++) {
-        const formData = new FormData();
-        formData.append('file', files[i]);
+        const file = files[i];
+        if (existingAg?._id) {
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('agreementId', existingAg._id);
 
-        const res = await api.post('/api/agreements/upload-doc', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-
-        uploadedList.push(res.data);
+          const res = await api.post('/api/agreements/upload-doc', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          });
+          uploadedList.push(res.data);
+        } else {
+          const localId = `pending-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`;
+          const previewUrl = URL.createObjectURL(file);
+          uploadedList.push({
+            id: localId,
+            name: file.name,
+            fileName: file.name,
+            title: file.name,
+            size: formatSize(file.size),
+            bytes: file.size,
+            fileSize: file.size,
+            mimeType: file.type,
+            fileUrl: previewUrl,
+            url: previewUrl,
+            downloadUrl: previewUrl,
+            pendingFile: file,
+            uploadedAt: new Date().toISOString(),
+          });
+        }
       }
 
       setUploadedDocuments((prev) => [...prev, ...uploadedList]);
-      feedback.success(`Attached ${uploadedList.length} document(s) to dossier`);
+      feedback.success(
+        existingAg?._id
+          ? `Attached ${uploadedList.length} document(s) to database`
+          : `Attached ${uploadedList.length} document(s) (will save to database with agreement)`
+      );
     } catch (err) {
       feedback.error(getApiError(err, 'Failed to upload document'));
     } finally {
@@ -1804,6 +1795,58 @@ export default function AgreementModule({
 
   const handleRemoveDossierDoc = (docId) => {
     setUploadedDocuments((prev) => prev.filter((d) => d.id !== docId));
+  };
+
+  const persistAgreementWithAttachments = async (targetStatus, docTitle) => {
+    const pendingItems = uploadedDocuments.filter((d) => d.pendingFile);
+    const savedOnlyDocs = uploadedDocuments.filter((d) => !d.pendingFile);
+    const basePayload = {
+      candidateId: rosterType === 'candidates' ? selectedPerson._id : null,
+      employeeId: rosterType === 'employees' ? selectedPerson._id : null,
+      recipientType: rosterType === 'employees' ? 'employee' : 'candidate',
+      candidateName: form.candidateFullName,
+      candidateEmail: form.candidateEmail,
+      jobTitle: form.jobTitle,
+      department: form.department,
+      officeLocation: form.officeLocation,
+      companyName: form.companyName,
+      templateId: activeType,
+      templateName: docTitle,
+      documentTitle: docTitle,
+      templateContent: ensureHtmlContent(templateTexts[activeType] || ''),
+      documentContent: currentSubstitutedHtml,
+      fields: form,
+      uploadedDocuments: savedOnlyDocs,
+      status: pendingItems.length > 0 ? 'draft' : targetStatus,
+      managerName: form.managerName,
+      managerSignatureImage: sirSignatureImage || '',
+    };
+
+    let res = await api.post('/api/agreements', basePayload);
+    const agreementId = res.data?.agreement?._id;
+
+    if (pendingItems.length > 0 && agreementId) {
+      const newlyUploaded = [];
+      for (const item of pendingItems) {
+        const fd = new FormData();
+        fd.append('file', item.pendingFile);
+        fd.append('agreementId', agreementId);
+        const upRes = await api.post('/api/agreements/upload-doc', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        newlyUploaded.push(upRes.data);
+      }
+      const mergedDocs = [...savedOnlyDocs, ...newlyUploaded];
+      setUploadedDocuments(mergedDocs);
+      if (targetStatus !== 'draft') {
+        res = await api.put(`/api/agreements/${agreementId}`, {
+          ...basePayload,
+          uploadedDocuments: mergedDocs,
+          status: targetStatus,
+        });
+      }
+    }
+    return res;
   };
 
   // Save draft agreement
@@ -1818,27 +1861,7 @@ export default function AgreementModule({
 
     try {
       setSaving(true);
-      await api.post('/api/agreements', {
-        candidateId: rosterType === 'candidates' ? selectedPerson._id : null,
-        employeeId: rosterType === 'employees' ? selectedPerson._id : null,
-        recipientType: rosterType === 'employees' ? 'employee' : 'candidate',
-        candidateName: form.candidateFullName,
-        candidateEmail: form.candidateEmail,
-        jobTitle: form.jobTitle,
-        department: form.department,
-        officeLocation: form.officeLocation,
-        companyName: form.companyName,
-        templateId: activeType,
-        templateName: docTitle,
-        documentTitle: docTitle,
-        templateContent: ensureHtmlContent(templateTexts[activeType] || ''),
-        documentContent: currentSubstitutedHtml,
-        fields: form,
-        uploadedDocuments: uploadedDocuments,
-        status: 'draft',
-        managerName: form.managerName,
-        managerSignatureImage: sirSignatureImage || '',
-      });
+      await persistAgreementWithAttachments('draft', docTitle);
 
       feedback.success(`Draft for "${docTitle}" saved successfully`);
       if (rosterType === 'candidates') {
@@ -1863,30 +1886,24 @@ export default function AgreementModule({
 
     const typeConfig = DOC_TYPES.find((d) => d.key === activeType);
     const docTitle = typeConfig?.label || 'Employment Agreement';
+    const recipientEmail = form.candidateEmail || selectedPerson?.email || '';
+    const recipientName = form.candidateFullName || selectedPerson?.candidateName || selectedPerson?.name || 'this recipient';
+    const targetDesc = recipientEmail ? `${recipientName} (${recipientEmail})` : recipientName;
+
+    const confirmed = await feedback.confirm(
+      `Are you sure you want to send the "${docTitle}" email to ${targetDesc}?`,
+      {
+        title: 'Confirm Agreement Email',
+        confirmLabel: 'Yes',
+        cancelLabel: 'No',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
 
     try {
       setSaving(true);
-      const res = await api.post('/api/agreements', {
-        candidateId: rosterType === 'candidates' ? selectedPerson._id : null,
-        employeeId: rosterType === 'employees' ? selectedPerson._id : null,
-        recipientType: rosterType === 'employees' ? 'employee' : 'candidate',
-        candidateName: form.candidateFullName,
-        candidateEmail: form.candidateEmail,
-        jobTitle: form.jobTitle,
-        department: form.department,
-        officeLocation: form.officeLocation,
-        companyName: form.companyName,
-        templateId: activeType,
-        templateName: docTitle,
-        documentTitle: docTitle,
-        templateContent: ensureHtmlContent(templateTexts[activeType] || ''),
-        documentContent: currentSubstitutedHtml,
-        fields: form,
-        uploadedDocuments: uploadedDocuments,
-        status: 'pending',
-        managerName: form.managerName,
-        managerSignatureImage: sirSignatureImage || '',
-      });
+      const res = await persistAgreementWithAttachments('pending', docTitle);
 
       const savedAg = res.data.agreement;
       const publicUrl = `${window.location.origin}/candidate-agreement/${savedAg._id || savedAg.signingToken}`;
@@ -1936,6 +1953,25 @@ export default function AgreementModule({
 
   const handleResendAgreementEmail = async (agreementId) => {
     if (!agreementId) return;
+    const targetAg =
+      allAgreements.find((a) => a._id === agreementId) ||
+      candidateAgreements.find((a) => a._id === agreementId);
+    const agTitle = targetAg?.documentTitle || targetAg?.templateName || 'agreement';
+    const agRecipient = targetAg?.candidateEmail
+      ? `${targetAg.candidateName || 'recipient'} (${targetAg.candidateEmail})`
+      : targetAg?.candidateName || form.candidateEmail || 'this recipient';
+
+    const confirmed = await feedback.confirm(
+      `Are you sure you want to send the "${agTitle}" email to ${agRecipient}?`,
+      {
+        title: 'Confirm Agreement Email',
+        confirmLabel: 'Yes',
+        cancelLabel: 'No',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
+
     try {
       setSaving(true);
       const res = await api.post(`/api/agreements/${agreementId}/resend-email`);
@@ -2246,20 +2282,26 @@ export default function AgreementModule({
     }
   };
 
-  // 1-Click Convert Candidate to Employee (Probation)
-  const handleConvertToEmployee = async (cand) => {
-    if (!window.confirm(`Convert candidate "${cand.candidateName}" into an active Probation Employee?`)) {
-      return;
-    }
+  const handleStartTraining = async (cand) => {
+    const confirmed = await feedback.confirm(
+      `Start 8-day training for ${cand.candidateName || 'this candidate'}?`,
+      {
+        title: 'Start 8-Day Training',
+        confirmLabel: 'Start Training',
+        cancelLabel: 'Cancel',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
     try {
-      await api.post(`/api/interviews/${cand._id}/probation-decision`, {
-        decision: 'probation',
+      await api.put(`/api/interviews/${cand._id}`, {
+        status: 'Ongoing',
+        stage: 'Training Candidates',
       });
-      feedback.success(`Candidate ${cand.candidateName} successfully converted to Employee with probation status!`);
+      feedback.success(`${cand.candidateName} enrolled in 8-day Training!`);
       fetchCandidates();
-      fetchEmployees();
     } catch (err) {
-      feedback.error(getApiError(err, 'Failed to convert candidate to employee'));
+      feedback.error(getApiError(err, 'Failed to enroll candidate in training'));
     }
   };
 
@@ -2269,6 +2311,17 @@ export default function AgreementModule({
       feedback.error('Candidate does not have a valid email address.');
       return;
     }
+
+    const confirmed = await feedback.confirm(
+      `Are you sure you want to send the pre-joining email to ${cand.candidateName || 'this candidate'} (${cand.email})?`,
+      {
+        title: 'Confirm Pre-Joining Email',
+        confirmLabel: 'Yes',
+        cancelLabel: 'No',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
 
     try {
       setSendingPreJoiningId(cand._id);
@@ -2298,40 +2351,67 @@ export default function AgreementModule({
     }, 2500);
   };
 
+  const getPreJoiningEventDate = (cand) => {
+    const st = String(cand?.preJoiningStatus || 'pending').toLowerCase();
+    const raw = st === 'completed'
+      ? (cand.preJoiningCompletedAt || cand.preJoiningData?.submittedAt || cand.updatedAt || cand.createdAt || cand.entryDate)
+      : st === 'mail_sent'
+      ? (cand.preJoiningSentAt || cand.updatedAt || cand.createdAt || cand.entryDate)
+      : (cand.createdAt || cand.entryDate || cand.updatedAt);
+    if (!raw) return null;
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+
+  const getPreJoiningEventTimestamp = (cand) => {
+    const d = getPreJoiningEventDate(cand);
+    return d ? d.getTime() : 0;
+  };
+
   const filteredPreJoiningCandidates = useMemo(() => {
-    return candidates.filter((cand) => {
-      const q = preJoiningSearch.toLowerCase().trim();
-      if (q) {
-        const nameMatch = String(cand.candidateName || '').toLowerCase().includes(q);
-        const emailMatch = String(cand.email || '').toLowerCase().includes(q);
-        const phoneMatch = String(cand.phoneNumber || '').toLowerCase().includes(q);
-        const postMatch = String(cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
-        if (!nameMatch && !emailMatch && !phoneMatch && !postMatch) return false;
-      }
+    return candidates
+      .filter((cand) => {
+        const q = preJoiningSearch.toLowerCase().trim();
+        if (q) {
+          const nameMatch = String(cand.candidateName || '').toLowerCase().includes(q);
+          const emailMatch = String(cand.email || '').toLowerCase().includes(q);
+          const phoneMatch = String(cand.phoneNumber || '').toLowerCase().includes(q);
+          const postMatch = String(cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
+          if (!nameMatch && !emailMatch && !phoneMatch && !postMatch) return false;
+        }
 
-      const st = String(cand.preJoiningStatus || 'pending').toLowerCase();
-      if (preJoiningStatusFilter === 'completed' && st !== 'completed') return false;
-      if (preJoiningStatusFilter === 'mail_sent' && st !== 'mail_sent') return false;
-      if (preJoiningStatusFilter === 'pending' && st !== 'pending') return false;
+        const st = String(cand.preJoiningStatus || 'pending').toLowerCase();
+        if (preJoiningStatusFilter === 'completed' && st !== 'completed') return false;
+        if (preJoiningStatusFilter === 'mail_sent' && st !== 'mail_sent') return false;
+        if (preJoiningStatusFilter === 'pending' && st !== 'pending') return false;
 
-      return true;
-    });
-  }, [candidates, preJoiningSearch, preJoiningStatusFilter]);
+        return true;
+      })
+      .sort((a, b) => {
+        const diff = getPreJoiningEventTimestamp(a) - getPreJoiningEventTimestamp(b);
+        return preJoiningSortOrder === 'asc' ? diff : -diff;
+      });
+  }, [candidates, preJoiningSearch, preJoiningStatusFilter, preJoiningSortOrder]);
 
   const submittedPreJoiningCandidates = useMemo(() => {
     const q = preJoiningSearch.toLowerCase().trim();
-    return candidates.filter((cand) => {
-      if (cand.preJoiningStatus !== 'completed') return false;
-      if (!q) return true;
-      const d = cand.preJoiningData || {};
-      const nameMatch = String(d.candidateName || cand.candidateName || '').toLowerCase().includes(q);
-      const emailMatch = String(d.email || cand.email || '').toLowerCase().includes(q);
-      const phoneMatch = String(d.phoneNumber || cand.phoneNumber || '').toLowerCase().includes(q);
-      const postMatch = String(d.positionApplyingFor || cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
-      const branchMatch = String(d.branch || cand.branch || '').toLowerCase().includes(q);
-      return nameMatch || emailMatch || phoneMatch || postMatch || branchMatch;
-    });
-  }, [candidates, preJoiningSearch]);
+    return candidates
+      .filter((cand) => {
+        if (cand.preJoiningStatus !== 'completed') return false;
+        if (!q) return true;
+        const d = cand.preJoiningData || {};
+        const nameMatch = String(d.candidateName || cand.candidateName || '').toLowerCase().includes(q);
+        const emailMatch = String(d.email || cand.email || '').toLowerCase().includes(q);
+        const phoneMatch = String(d.phoneNumber || cand.phoneNumber || '').toLowerCase().includes(q);
+        const postMatch = String(d.positionApplyingFor || cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
+        const branchMatch = String(d.branch || cand.branch || '').toLowerCase().includes(q);
+        return nameMatch || emailMatch || phoneMatch || postMatch || branchMatch;
+      })
+      .sort((a, b) => {
+        const diff = getPreJoiningEventTimestamp(a) - getPreJoiningEventTimestamp(b);
+        return preJoiningSortOrder === 'asc' ? diff : -diff;
+      });
+  }, [candidates, preJoiningSearch, preJoiningSortOrder]);
 
   // Tab Status pill
   const _getTabStatus = (typeKey) => {
@@ -4344,13 +4424,13 @@ export default function AgreementModule({
 
                           <label
                             className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                            title="Upload custom template (.docx, .html, .txt, .md)"
+                            title="Upload custom template (.docx, .xlsx, .xls, .csv, .html, .txt, .md)"
                           >
                             <Upload size={13} />
                             <span>Upload Template</span>
                             <input
                               type="file"
-                              accept=".docx,.html,.htm,.txt,.md"
+                              accept={TEMPLATE_FILE_ACCEPT}
                               onChange={handleUploadCustomTemplateFile}
                               className="hidden"
                             />
@@ -4580,13 +4660,13 @@ export default function AgreementModule({
                       <div className="flex items-center justify-start pt-0.5">
                         <label
                           className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-                          title="Upload your custom template file (.docx, .html, .txt, .md)"
+                          title="Upload your custom template file (.docx, .xlsx, .xls, .csv, .html, .txt, .md)"
                         >
                           <Upload size={13} />
-                          <span>Upload Custom Template (.docx / .html / .txt)</span>
+                          <span>Upload Custom Template (.docx / .xlsx / .csv / .html / .txt)</span>
                           <input
                             type="file"
-                            accept=".docx,.html,.htm,.txt,.md"
+                            accept={TEMPLATE_FILE_ACCEPT}
                             onChange={handleUploadCustomTemplateFile}
                             className="hidden"
                           />
@@ -5341,12 +5421,22 @@ export default function AgreementModule({
                                 <button
                                   type="button"
                                   onClick={() => handleCopySigningUrl(signingUrl)}
-                                  className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                                  className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                                   title="Copy Signing Link"
                                 >
                                   <Link2 size={15} />
                                 </button>
                               )}
+
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => handleResendAgreementEmail(ag._id)}
+                                className="p-1.5 text-slate-500 hover:text-indigo-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+                                title={isSigned ? 'Resend Signed Agreement Email' : 'Send Signing Link Email via SMTP'}
+                              >
+                                <Send size={15} />
+                              </button>
 
                               <button
                                 type="button"
@@ -5401,7 +5491,7 @@ export default function AgreementModule({
                 Final Stage Candidates & Joining Date Roster
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Assign official joining dates, monitor agreement completion, and convert candidates into probation employees
+                Assign official joining dates &amp; times and schedule finalized candidates for onboarding or training
               </p>
             </div>
 
@@ -5442,6 +5532,20 @@ export default function AgreementModule({
                           ? new Date(cand.joiningDate).toISOString().slice(0, 10)
                           : '';
                       const currentTimeVal = cand.joiningTimeProvided || '';
+                      const rawStatus = cand.status || cand.stage || 'Selected';
+                      const normStatus = String(rawStatus).toLowerCase();
+                      const normStage = String(cand.stage || '').toLowerCase();
+                      const statusTone =
+                        normStatus.includes('joined') || normStatus === 'completed' || normStatus === 'selected'
+                          ? 'success'
+                          : normStatus.includes('probation')
+                          ? 'warning'
+                          : normStatus.includes('ongoing') || normStage.includes('training')
+                          ? 'primary'
+                          : 'info';
+                      const isAlreadyInTraining =
+                        normStage.includes('training') ||
+                        ['ongoing', 'in training', 'training', 'completed', 'moved to probation', 'probation'].includes(normStatus);
 
                       return (
                         <tr
@@ -5468,7 +5572,7 @@ export default function AgreementModule({
                           </td>
 
                           <td className="px-5 py-3.5">
-                            <StatusBadge status={cand.status || cand.stage || 'Selected'} />
+                            <StatusBadge tone={statusTone}>{rawStatus}</StatusBadge>
                           </td>
 
                           <td className="px-5 py-3.5">
@@ -5501,39 +5605,38 @@ export default function AgreementModule({
 
                           <td className="px-5 py-3.5 text-right">
                             <div className="flex items-center justify-end gap-2">
-                              {/* Open in Agreement Studio (Gated on Pre-Joining Completion) */}
-                              {cand.preJoiningStatus === 'completed' ? (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/interview/${cand._id}`)}
+                                className="px-3 py-1.5 rounded-lg bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                title="Open Candidate Dossier"
+                              >
+                                <Eye size={13} /> Dossier
+                              </button>
+
+                              {cand.convertedUserId ? (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    if (selectCandidate(cand)) {
-                                      handleTabSelect('studio');
-                                    }
-                                  }}
-                                  className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-semibold flex items-center gap-1 hover:bg-blue-100 transition-colors cursor-pointer"
+                                  onClick={() => navigate(`/employee/${cand.convertedUserId}`)}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-100 transition-colors cursor-pointer"
                                 >
-                                  <FileSignature size={13} /> Open Studio
+                                  <UserCheck size={13} /> View Employee
+                                </button>
+                              ) : isAlreadyInTraining ? (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate('/manage-interviews?section=training')}
+                                  className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-blue-100 transition-colors cursor-pointer"
+                                >
+                                  <ArrowRight size={13} /> Training Stage
                                 </button>
                               ) : (
                                 <button
                                   type="button"
-                                  disabled
-                                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1 cursor-not-allowed opacity-75"
-                                  title="Candidate must submit Pre-Joining form first"
+                                  onClick={() => handleStartTraining(cand)}
+                                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
                                 >
-                                  <Lock size={12} /> Awaiting Pre-Joining
-                                </button>
-                              )}
-
-                              {/* 1-Click Convert to Employee */}
-                              {!cand.convertedUserId && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleConvertToEmployee(cand)}
-                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 shadow-2xs transition-colors"
-                                  title="Convert Candidate to Probation Employee"
-                                >
-                                  <UserPlus size={13} /> Convert to Employee
+                                  <ArrowRight size={13} /> Start Training
                                 </button>
                               )}
                             </div>
@@ -5669,8 +5772,18 @@ export default function AgreementModule({
               />
             </div>
 
-            {preJoiningViewMode === 'roster' ? (
-              <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <select
+                value={preJoiningSortOrder}
+                onChange={(e) => setPreJoiningSortOrder(e.target.value)}
+                aria-label="Sort by date and time"
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none"
+              >
+                <option value="desc">Newest First (Date &amp; Time)</option>
+                <option value="asc">Oldest First (Date &amp; Time)</option>
+              </select>
+
+              {preJoiningViewMode === 'roster' ? (
                 <select
                   value={preJoiningStatusFilter}
                   onChange={(e) => setPreJoiningStatusFilter(e.target.value)}
@@ -5681,12 +5794,12 @@ export default function AgreementModule({
                   <option value="mail_sent">Email Sent</option>
                   <option value="pending">Pending Dispatch</option>
                 </select>
-              </div>
-            ) : (
-              <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                Showing {submittedPreJoiningCandidates.length} submitted candidate dossiers
-              </div>
-            )}
+              ) : (
+                <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  Showing {submittedPreJoiningCandidates.length} submitted candidate dossiers
+                </div>
+              )}
+            </div>
           </div>
 
           {preJoiningViewMode === 'submitted' ? (
@@ -5746,7 +5859,20 @@ export default function AgreementModule({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={sendingPreJoiningId === cand._id}
+                            onClick={() => handleSendPreJoiningEmail(cand)}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50"
+                          >
+                            {sendingPreJoiningId === cand._id ? (
+                              <div className="w-3 h-3 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+                            ) : (
+                              <Send size={13} />
+                            )}
+                            <span>Resend Mail</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleOpenViewPreJoining(cand)}
@@ -5979,27 +6105,26 @@ export default function AgreementModule({
                             </td>
 
                             <td className="px-5 py-3.5 text-slate-500 text-[11px]">
-                              {isCompleted && cand.preJoiningCompletedAt ? (
-                                <div>
-                                  <p className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                                    Submitted {new Date(cand.preJoiningCompletedAt).toLocaleDateString()}
-                                  </p>
-                                  <p className="text-[10px] text-slate-400">
-                                    {new Date(cand.preJoiningCompletedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                  </p>
-                                </div>
-                              ) : isMailSent && cand.preJoiningSentAt ? (
-                                <div>
-                                  <p className="text-blue-600 dark:text-blue-400 font-semibold">
-                                    Sent {new Date(cand.preJoiningSentAt).toLocaleDateString()}
-                                  </p>
-                                  <p className="text-[10px] text-slate-400">
-                                    {new Date(cand.preJoiningSentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                  </p>
-                                </div>
-                              ) : (
-                                <span>—</span>
-                              )}
+                              {(() => {
+                                const eventDate = getPreJoiningEventDate(cand);
+                                if (!eventDate) return <span>—</span>;
+                                const label = isCompleted ? 'Submitted' : isMailSent ? 'Sent' : 'Added';
+                                const colorCls = isCompleted
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : isMailSent
+                                  ? 'text-blue-600 dark:text-blue-400'
+                                  : 'text-slate-600 dark:text-slate-300';
+                                return (
+                                  <div>
+                                    <p className={`${colorCls} font-semibold`}>
+                                      {label} {eventDate.toLocaleDateString()}
+                                    </p>
+                                    <p className="text-[10px] text-slate-400">
+                                      {eventDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    </p>
+                                  </div>
+                                );
+                              })()}
                             </td>
 
                             <td className="px-5 py-3.5 text-right">

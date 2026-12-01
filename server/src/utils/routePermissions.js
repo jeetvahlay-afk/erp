@@ -1,9 +1,6 @@
 const ROUTE_PERMISSIONS = Object.freeze({
   '/dashboard/admin': ['employees.read'],
   '/dashboard/hr': ['employees.read', 'attendance.read', 'leaves.read'],
-  '/dashboard/payroll': ['payroll.read'],
-  '/dashboard/recruitment': ['recruitment.read'],
-  '/dashboard/attendance': ['attendance.read'],
   '/manage-employee': ['employees.read', 'employees.create', 'employees.write', 'employees.delete'],
   '/manage-departments': ['departments.read', 'departments.create', 'departments.write', 'departments.delete'],
   '/manage-attendance': ['attendance.read', 'attendance.write'],
@@ -33,7 +30,6 @@ const ROUTE_PERMISSIONS = Object.freeze({
   '/manage-breaks': ['settings.read', 'settings.write'],
   '/audit-logs': ['audit.read'],
   '/configurations': ['settings.read', 'settings.write'],
-  '/mail-config': ['settings.read', 'settings.write'],
   '/accounts-config': ['settings.read', 'settings.write'],
   '/work-reports': ['employees.read'],
 });
@@ -41,9 +37,8 @@ const ROUTE_PERMISSIONS = Object.freeze({
 const SELF_SERVICE_ROUTES = Object.freeze([
   '/dashboard/employee', '/attendance', '/leaves', '/take-break', '/my-payroll', '/my-documents',
   '/tasks', '/tasks/assigned', '/tasks/completed', '/tasks/pending', '/tasks/today',
-  '/tasks/calendar', '/tasks/kanban', '/mail/compose', '/mail/inbox', '/mail/sent',
-  '/mail/drafts', '/mail/settings', '/announcements', '/birthdays', '/events',
-  '/direct-chat', '/team-chat', '/my-work-report',
+  '/tasks/calendar', '/tasks/kanban', '/announcements', '/birthdays', '/events',
+  '/my-work-report',
 ]);
 
 const CONFIGURABLE_ROUTES = new Set([

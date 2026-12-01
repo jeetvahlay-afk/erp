@@ -5,6 +5,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const validators = require('../validation/validators');
 const { writeAuditLog } = require('../services/auditService');
 const { dispatchToActiveRoles } = require('../services/notificationService');
+const { isRestrictedScopeUser, getDepartmentScopedUserIds } = require('../utils/departmentScope');
 
 const reportDate = (value) => {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -48,8 +49,8 @@ const saveMine = asyncHandler(async (req, res) => {
 
 const listAll = asyncHandler(async (req, res) => {
   const query = {};
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    const deptUserIds = await User.find({ department: req.user.department, deletedAt: null }).distinct('_id');
+  if (isRestrictedScopeUser(req.user)) {
+    const deptUserIds = await getDepartmentScopedUserIds(req.user);
     if (req.query.userId) {
       let targetUserId = req.query.userId;
       if (!mongoose.isValidObjectId(targetUserId)) {

@@ -4,6 +4,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const validators = require('../validation/validators');
 const { writeAuditLog } = require('../services/auditService');
 const { dispatchNotifications } = require('../services/notificationService');
+const { buildDepartmentUserQuery } = require('../utils/departmentScope');
 
 const getContent = asyncHandler(async (req, res) => {
   const kind = validators.enumValue(req.params.kind, ['mail', 'announcement', 'event'], 'kind');
@@ -59,8 +60,8 @@ const createContent = asyncHandler(async (req, res) => {
   res.status(201).json(item);
 });
 
-const getBirthdays = asyncHandler(async (_req, res) => {
-  const users = await User.find({ deletedAt: null, isActive: true, dob: { $ne: null } })
+const getBirthdays = asyncHandler(async (req, res) => {
+  const users = await User.find(buildDepartmentUserQuery(req.user, { deletedAt: null, isActive: true, dob: { $ne: null } }))
     .select('name dob designation department profileImage')
     .lean();
   const now = new Date();
@@ -83,7 +84,7 @@ const getDocuments = asyncHandler(async (req, res) => {
 });
 
 const getDirectory = asyncHandler(async (req, res) => {
-  const users = await User.find({ _id: { $ne: req.user._id }, deletedAt: null, isActive: true })
+  const users = await User.find(buildDepartmentUserQuery(req.user, { _id: { $ne: req.user._id }, deletedAt: null, isActive: true }))
     .select('name employeeId designation department profileImage')
     .sort({ name: 1 })
     .limit(500)

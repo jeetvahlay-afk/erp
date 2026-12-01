@@ -34,6 +34,7 @@ const ManageEmployee = () => {
   const debouncedSearch = useDebounce(search, 250);
   const [department, setDepartment] = useState('All Departments');
   const [designation, setDesignation] = useState('All Designations');
+  const [roleFilter, setRoleFilter] = useState('All Roles');
   const [statusFilter, setStatusFilter] = useState('All Status');
   const [selectedIds, setSelectedIds] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,6 +61,7 @@ const ManageEmployee = () => {
           : '',
         department: u.department || 'General',
         designation: u.designation || u.role || 'Staff',
+        role: String(u.role || 'user').trim(),
         joiningDate: u.joiningDate
           ? new Date(u.joiningDate).toLocaleDateString('en-US', {
               month: 'short',
@@ -104,6 +106,7 @@ const ManageEmployee = () => {
     setSearch('');
     setDepartment('All Departments');
     setDesignation('All Designations');
+    setRoleFilter('All Roles');
     setStatusFilter('All Status');
     setPage(1);
   };
@@ -116,13 +119,20 @@ const ManageEmployee = () => {
     return [...new Set(employees.map((e) => e.designation).filter(Boolean))].sort();
   }, [employees]);
 
+  const uniqueRoles = useMemo(() => {
+    return [...new Set(employees.map((e) => e.role).filter(Boolean))].sort();
+  }, [employees]);
+
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
+      const q = debouncedSearch.trim().toLowerCase();
       const matchesSearch =
-        !debouncedSearch ||
-        emp.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-        emp.employeeId.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-        emp.email.toLowerCase().includes(debouncedSearch.toLowerCase());
+        !q ||
+        emp.name.toLowerCase().includes(q) ||
+        emp.employeeId.toLowerCase().includes(q) ||
+        emp.email.toLowerCase().includes(q) ||
+        emp.department.toLowerCase().includes(q) ||
+        emp.role.toLowerCase().includes(q);
 
       const matchesDept =
         department === 'All Departments' || emp.department === department;
@@ -130,15 +140,18 @@ const ManageEmployee = () => {
       const matchesDesig =
         designation === 'All Designations' || emp.designation === designation;
 
+      const matchesRole =
+        roleFilter === 'All Roles' || emp.role.toLowerCase() === roleFilter.toLowerCase();
+
       const matchesStatus =
         statusFilter === 'All Status' ||
         (statusFilter === 'Active' && emp.isActive) ||
         (statusFilter === 'Inactive' && !emp.isActive) ||
         emp.status === statusFilter;
 
-      return matchesSearch && matchesDept && matchesDesig && matchesStatus;
+      return matchesSearch && matchesDept && matchesDesig && matchesRole && matchesStatus;
     });
-  }, [employees, debouncedSearch, department, designation, statusFilter]);
+  }, [employees, debouncedSearch, department, designation, roleFilter, statusFilter]);
 
   const handleSelectAll = (e) => {
     if (e.target.checked) {
@@ -161,6 +174,7 @@ const ManageEmployee = () => {
       Email: emp.email,
       Department: emp.department,
       Designation: emp.designation,
+      Role: emp.role,
       'Joining Date': emp.joiningDate,
       Status: emp.status,
     }));
@@ -357,6 +371,23 @@ const ManageEmployee = () => {
             <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           </div>
 
+          {/* Role Dropdown */}
+          <div className="relative">
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="appearance-none bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer capitalize"
+            >
+              <option value="All Roles">All Roles</option>
+              {uniqueRoles.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          </div>
+
           {/* Status Dropdown */}
           <div className="relative">
             <select
@@ -366,6 +397,7 @@ const ManageEmployee = () => {
             >
               <option>All Status</option>
               <option>Active</option>
+              <option value="Probation">In Probation</option>
               <option>Resigned</option>
               <option>Terminated</option>
               <option>Absconded</option>
@@ -410,6 +442,7 @@ const ManageEmployee = () => {
                 <th className="py-2.5 px-2.5">EMPLOYEE</th>
                 <th className="py-2.5 px-2.5">DEPARTMENT</th>
                 <th className="py-2.5 px-2.5">DESIGNATION</th>
+                <th className="py-2.5 px-2.5">ROLE</th>
                 <th className="py-2.5 px-2.5">JOINING DATE</th>
                 <th className="py-2.5 px-2.5">STATUS</th>
                 <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">ACTIONS</th>
@@ -418,7 +451,7 @@ const ManageEmployee = () => {
             <tbody className="divide-y divide-slate-100 text-xs">
               {paginatedEmployees.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="py-12 text-center text-slate-400">
+                  <td colSpan="9" className="py-12 text-center text-slate-400">
                     No employees found matching current filters.
                   </td>
                 </tr>
@@ -493,6 +526,23 @@ const ManageEmployee = () => {
                       {emp.designation}
                     </td>
 
+                    {/* Role */}
+                    <td className="py-2.5 px-2.5 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold capitalize border ${
+                          ['super admin', 'admin'].includes(emp.role.toLowerCase())
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200/70'
+                            : emp.role.toLowerCase() === 'hr'
+                            ? 'bg-purple-50 text-purple-700 border-purple-200/70'
+                            : emp.role.toLowerCase() === 'manager'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200/70'
+                            : 'bg-slate-100 text-slate-700 border-slate-200/80'
+                        }`}
+                      >
+                        {emp.role}
+                      </span>
+                    </td>
+
                     {/* Joining Date */}
                     <td className="py-2.5 px-2.5 text-slate-600">
                       <div className="flex items-center gap-1.5">
@@ -551,7 +601,7 @@ const ManageEmployee = () => {
                           Contract Ended
                         </span>
                       )}
-                      {!['Active', 'On Leave', 'Terminated', 'Absconded', 'Resigned', 'Retired', 'Contract Ended'].includes(emp.status) && (
+                      {!['Probation', 'Active', 'On Leave', 'Terminated', 'Absconded', 'Resigned', 'Retired', 'Contract Ended'].includes(emp.status) && (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#fef2f2] text-[#dc2626]">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444]" />
                           {emp.status || 'Inactive'}
@@ -608,7 +658,7 @@ const ManageEmployee = () => {
           </span>
 
           {totalPages > 1 && (
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
                 disabled={currentPage === 1}

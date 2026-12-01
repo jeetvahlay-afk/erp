@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { storedFileSchema } = require('./shared/storedFileSchema');
 
 const STATUSES = [
   'New Candidate Info',
@@ -87,6 +88,7 @@ const uploadedDocSchema = new mongoose.Schema(
     fileUrl: { type: String, trim: true, maxlength: 500 },
     mimeType: { type: String, trim: true, maxlength: 100 },
     fileSize: { type: Number, min: 0 },
+    data: { type: Buffer, select: false },
     uploadedAt: { type: Date, default: Date.now },
   },
   { _id: false }
@@ -171,6 +173,7 @@ const recruitmentManagementSchema = new mongoose.Schema(
     college: { type: String, trim: true, maxlength: 200 },
     totalExperience: { type: String, trim: true, maxlength: 80 },
     cvUrl: { type: String, trim: true, maxlength: 500 },
+    cvFile: { type: storedFileSchema, default: null },
 
     // Recruitment Stages & Status
     stage: { type: String, enum: STAGES, default: 'Daily Candidates Update', index: true },

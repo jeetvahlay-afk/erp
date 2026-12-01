@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { storedFileSchema } = require('./shared/storedFileSchema');
 
 const pgPaymentSchema = new mongoose.Schema({
   resident: { type: mongoose.Schema.Types.ObjectId, ref: 'PgResident', required: true, index: true },
@@ -13,6 +14,7 @@ const pgPaymentSchema = new mongoose.Schema({
   paymentMethod: { type: String, required: true, trim: true, maxlength: 100 },
   receiptUrl: { type: String, default: '' },
   receiptName: { type: String, default: '' },
+  receiptFile: { type: storedFileSchema, default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 

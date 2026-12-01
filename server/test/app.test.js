@@ -8,6 +8,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-with-at-least-th
 process.env.CORS_ORIGINS = 'http://localhost:5173';
 
 const app = require('../src/app');
+const env = require('../src/config/env');
 
 const assertEnvelope = (body, success) => {
   assert.equal(body.success, success);
@@ -65,12 +66,35 @@ test('cookie-authenticated state changes require a matching CSRF token', async (
     .expect(403);
   assert.equal(missingToken.body.errors[0].code, 'CSRF_VALIDATION_FAILED');
 
+  const adminAssessmentMissingCsrf = await request(app)
+    .post('/api/assessment/admin/reset-password')
+    .set('Cookie', ['teamhub.sid=fake-session'])
+    .expect(403);
+  assert.equal(adminAssessmentMissingCsrf.body.errors[0].code, 'CSRF_VALIDATION_FAILED');
+
   const matchingToken = await request(app)
     .post('/api/auth/logout')
     .set('Cookie', ['teamhub.sid=fake-session', 'teamhub.csrf=test-csrf'])
     .set('X-CSRF-Token', 'test-csrf')
     .expect(401);
   assert.equal(matchingToken.body.errors[0].code, 'INVALID_TOKEN');
+});
+
+test('candidate assessment exam endpoints require API key (when set) and a valid candidate session JWT', async () => {
+  if (env.assessmentApiKey) {
+    const missingKey = await request(app).get('/api/assessment/WK-TEST-2026/exam').expect(401);
+    assert.equal(missingKey.body.errors[0].code, 'INVALID_API_KEY');
+  }
+
+  const withKey = (reqBuilder) => (env.assessmentApiKey
+    ? reqBuilder.set('x-assessment-api-key', env.assessmentApiKey)
+    : reqBuilder);
+
+  const unauthenticated = await withKey(request(app).get('/api/assessment/WK-TEST-2026/exam')).expect(401);
+  assert.equal(unauthenticated.body.errors[0].code, 'CANDIDATE_AUTH_REQUIRED');
+
+  const submitUnauthenticated = await withKey(request(app).post('/api/assessment/WK-TEST-2026/submit')).expect(401);
+  assert.equal(submitUnauthenticated.body.errors[0].code, 'CANDIDATE_AUTH_REQUIRED');
 });
 
 test('password recovery endpoints validate untrusted input', async () => {

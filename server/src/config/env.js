@@ -16,7 +16,7 @@ const asList = (value, fallback = []) => {
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isTestMode = nodeEnv === 'test' || process.argv.some((arg) => arg.includes('test')) || process.execArgv.some((arg) => arg.includes('test'));
 const required = ['MONGO_URI', 'JWT_SECRET'];
-if (nodeEnv === 'production') required.push('SETTINGS_ENCRYPTION_KEY');
+if (nodeEnv === 'production') required.push('SETTINGS_ENCRYPTION_KEY', 'ASSESSMENT_API_KEY');
 const missing = required.filter((key) => !process.env[key]);
 
 if (missing.length > 0) {
@@ -73,7 +73,7 @@ const env = Object.freeze({
   smtpPass: process.env.SMTP_PASS || '',
   smtpFromName: process.env.SMTP_FROM_NAME || 'Vahlay Consulting',
   smtpFromEmail: process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || '',
-  assessmentApiKey: process.env.ASSESSMENT_API_KEY || 'vahlay_assessment_sec_9f81a7b538e124d9c',
+  assessmentApiKey: process.env.ASSESSMENT_API_KEY || '',
   redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
   redisHost: process.env.REDIS_HOST || '127.0.0.1',
   redisPort: asNumber(process.env.REDIS_PORT, 6379),

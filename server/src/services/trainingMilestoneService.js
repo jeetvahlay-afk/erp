@@ -4,11 +4,14 @@ const Role = require('../models/Role');
 const Task = require('../models/Task');
 const { notifyActiveRoles, dispatchNotifications } = require('./notificationService');
 const { sanitizeRoutes, permissionsForRoutes } = require('../utils/routePermissions');
+const { departmentMatch } = require('../utils/departmentScope');
 const logger = require('../utils/logger');
+
+const TRAINING_CREDITED_DAYS = 8;
 
 /**
  * Converts a candidate into an active Employee with employmentType: 'Probation'.
- * Sets probation period for 3 months with probationStartDate.
+ * Sets probation period for 3 months with probationStartDate and counts the 8-day training period.
  */
 const convertCandidateToProbationEmployee = async (candidate, performedByUser) => {
   const probationStart = candidate.probationStartDate || new Date();
@@ -29,6 +32,7 @@ const convertCandidateToProbationEmployee = async (candidate, performedByUser) =
     user.employmentType = 'Probation';
     user.probationStartDate = probationStart;
     user.probationDurationMonths = 3;
+    user.probationTrainingDays = TRAINING_CREDITED_DAYS;
     user.probationStatus = 'In Probation';
     user.probation3MonthNotified = false;
     user.probationCandidateId = candidate._id;
@@ -76,6 +80,7 @@ const convertCandidateToProbationEmployee = async (candidate, performedByUser) =
     employmentType: 'Probation',
     probationStartDate: probationStart,
     probationDurationMonths: 3,
+    probationTrainingDays: TRAINING_CREDITED_DAYS,
     probationStatus: 'In Probation',
     probation3MonthNotified: false,
     probationCandidateId: candidate._id,
@@ -88,14 +93,27 @@ const convertCandidateToProbationEmployee = async (candidate, performedByUser) =
 };
 
 const findMilestoneRecipients = async (department, reportingManagerId = null) => {
+  const deptMatcher = department ? departmentMatch(department) : null;
+  const deptScopedRoles = await Role.find({ dataScope: 'department', isActive: true }).distinct('name');
+  const hrFilter = deptMatcher
+    ? { role: 'hr', $or: [{ dataScope: { $ne: 'department' } }, { department: deptMatcher }] }
+    : { role: 'hr' };
+
   const users = await User.find({
     deletedAt: null,
     isActive: true,
     $or: [
-      { role: 'hr', department: /^human\s*resources?$/i },
+      hrFilter,
+      { role: /human\s*resources?/i },
       { designation: /general\s*manager/i },
       { role: /general\s*manager/i },
-      ...(department ? [{ role: 'manager', department }] : []),
+      ...(deptMatcher
+        ? [
+            { role: 'manager', department: deptMatcher },
+            { department: deptMatcher, dataScope: 'department' },
+            ...(deptScopedRoles.length ? [{ department: deptMatcher, role: { $in: deptScopedRoles } }] : []),
+          ]
+        : []),
     ],
   }).select('_id role').lean();
 
@@ -130,8 +148,8 @@ const createMilestoneTasks = async ({ assigneeIds, assignedById, title, descript
 /**
  * Checks all active candidates in the training period.
  * If 8 days have elapsed from the start of training (or on the 8th day),
- * generates an actionable notification for HR and Admin:
- * "this {candidateName} candidate completed the 8 days of the training period do you want to move him/her into probation period or not"
+ * generates an actionable notification and task for HR, department head/manager, and Admin:
+ * "The trainee has successfully completed 8 days of training. Would you like to start their probation period?"
  */
 const checkTrainingDay8Milestones = async () => {
   try {
@@ -179,21 +197,24 @@ const checkTrainingDay8Milestones = async () => {
       if (diffDays >= 8) {
         const candidateName = candidate.candidateName || 'Trainee';
         const notificationTitle = `Training Milestone: ${candidateName} (8 Days Completed)`;
-        const notificationMessage = `this ${candidateName} candidate completed the 8 days of the training period do you want to move him/her into probation period or not`;
+        const notificationMessage = 'The trainee has successfully completed 8 days of training. Would you like to start their probation period?';
+        const link = `/interview/${candidate._id}?action=probation-decision`;
+        const metadata = {
+          category: 'training_probation_check',
+          candidateId: candidate._id,
+          candidateName,
+          department: candidate.department || '',
+          daysInTraining: diffDays,
+          trainingStartDate: startDate,
+          actionRequired: true,
+        };
 
         await notifyActiveRoles(['admin', 'super admin'], {
           title: notificationTitle,
-          message: notificationMessage,
+          message: `${candidateName}: ${notificationMessage}`,
           type: 'action',
-          link: `/interview/${candidate._id}?action=probation-decision`,
-          metadata: {
-            category: 'training_probation_check',
-            candidateId: candidate._id,
-            candidateName,
-            daysInTraining: diffDays,
-            trainingStartDate: startDate,
-            actionRequired: true,
-          },
+          link,
+          metadata,
         });
 
         const taskAssignees = await findMilestoneRecipients(candidate.department);
@@ -201,25 +222,18 @@ const checkTrainingDay8Milestones = async () => {
           await dispatchNotifications({
             recipients: taskAssignees,
             title: notificationTitle,
-            message: notificationMessage,
+            message: `${candidateName}: ${notificationMessage}`,
             type: 'action',
-            link: `/interview/${candidate._id}?action=probation-decision`,
-            metadata: {
-              category: 'training_probation_check',
-              candidateId: candidate._id,
-              candidateName,
-              daysInTraining: diffDays,
-              trainingStartDate: startDate,
-              actionRequired: true,
-            },
+            link,
+            metadata,
           });
         }
 
         await createMilestoneTasks({
           assigneeIds: taskAssignees,
-          assignedById: taskAssignees[0],
+          assignedById: taskAssignees[0] || candidate.createdBy,
           title: `Review 8-Day Training: ${candidateName}`,
-          description: `${notificationMessage} Review at: /interview/${candidate._id}?action=probation-decision`,
+          description: `${candidateName} — ${notificationMessage} Review at: ${link}`,
           dueDate: now,
         });
 
@@ -257,7 +271,8 @@ const checkProbation3MonthMilestones = async () => {
       if (!startDate) continue;
 
       const diffMs = now.getTime() - new Date(startDate).getTime();
-      const diffDays = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+      const trainingDays = Number(emp.probationTrainingDays ?? (emp.probationCandidateId ? TRAINING_CREDITED_DAYS : 0));
+      const diffDays = Math.max(0, Math.floor(diffMs / (24 * 60 * 60 * 1000))) + trainingDays;
       const requiredMonths = emp.probationDurationMonths || 3;
       const requiredDays = requiredMonths * 30; // standard 3-month cycle (90 days)
 

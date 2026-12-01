@@ -256,7 +256,7 @@ const AssessmentVerify = () => {
                       if (clean) setOtp(clean);
                     }}
                     placeholder="Enter 6-digit code"
-                    className="w-full text-center font-mono text-2xl tracking-[0.5em] px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:border-[var(--erp-primary,#2563eb)] focus:ring-2 focus:ring-[var(--erp-primary,#2563eb)]/20 transition pr-20"
+                    className="w-full text-center font-mono text-2xl tracking-[0.4em] placeholder:font-sans placeholder:text-sm placeholder:tracking-normal placeholder:text-gray-400 pl-20 pr-20 py-3 rounded-xl border border-gray-300 focus:outline-none focus:border-[var(--erp-primary,#2563eb)] focus:ring-2 focus:ring-[var(--erp-primary,#2563eb)]/20 transition"
                     autoFocus
                   />
                   <button

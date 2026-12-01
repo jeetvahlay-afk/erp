@@ -464,7 +464,7 @@ const InterviewDetails = () => {
                 </span>
               </div>
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1">
-                this <span className="text-amber-600 dark:text-amber-400 font-bold">{interview.candidateName}</span> candidate completed the 8 days of the training period do you want to move him/her into probation period or not
+                <span className="text-amber-600 dark:text-amber-400 font-bold">{interview.candidateName}</span>: The trainee has successfully completed 8 days of training. Would you like to start their probation period?
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">

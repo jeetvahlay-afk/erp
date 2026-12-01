@@ -181,7 +181,7 @@ const AuditLogs = () => {
                 className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
               />
             </div>
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -191,7 +191,7 @@ const AuditLogs = () => {
                   setPage(1);
                 }}
                 placeholder="Search action, target, req..."
-                className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none w-44 sm:w-52"
+                className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none w-full sm:w-52"
               />
             </div>
             {(from || to || search) && (
@@ -207,7 +207,7 @@ const AuditLogs = () => {
           </>
         }
         footer={
-          <div className="flex items-center justify-between w-full">
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             <span className="text-xs text-slate-500">
               Showing {state.items.length} live records
             </span>

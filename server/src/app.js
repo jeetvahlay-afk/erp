@@ -121,19 +121,7 @@ app.use('/uploads/avatars', express.static(path.resolve(__dirname, '../uploads/a
   dotfiles: 'ignore',
   setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
 }));
-app.use('/uploads/documents/agreements', express.static(path.resolve(__dirname, '../uploads/documents/agreements'), {
-  dotfiles: 'ignore',
-  setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
-}));
 app.use('/uploads/chat', protect, express.static(path.resolve(__dirname, '../uploads/chat'), {
-  dotfiles: 'ignore',
-  setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
-}));
-app.use('/uploads/documents', protect, express.static(path.resolve(__dirname, '../uploads/documents'), {
-  dotfiles: 'ignore',
-  setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
-}));
-app.use('/uploads/expenses', protect, express.static(path.resolve(__dirname, '../uploads/expenses'), {
   dotfiles: 'ignore',
   setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
 }));

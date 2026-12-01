@@ -3,11 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Building2,
-  Calendar,
   Check,
   CheckSquare,
   Clock,
-  DollarSign,
   Edit3,
   Layers,
   Plus,
@@ -19,6 +17,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  User,
   Users,
   X,
   XSquare,
@@ -40,45 +39,45 @@ import { availableRoutes } from '../lib/routeAccess';
 
 const emptyRole = { name: '', description: '', allowedRoutes: [], dataScope: 'all' };
 
-// Organized ERP Module Categories for the 30 application routes
+// Sidebar-aligned ERP sections, direct routes, and nested submenus
 const ROUTE_MODULES = [
   {
     id: 'dashboards',
-    name: 'Executive Dashboards',
+    name: 'Dashboards',
     icon: Layers,
-    description: 'High-level business intelligence, HR overview, and employee personal dashboards.',
-    routes: ['/dashboard/admin', '/dashboard/hr', '/dashboard/employee'],
+    description: 'Executive, HR, and employee dashboards from the sidebar Dashboards menu.',
+    routes: ['/dashboard/admin', '/dashboard/employee', '/dashboard/hr'],
+    items: [
+      {
+        type: 'submenu',
+        id: 'dashboards-submenu',
+        label: 'Dashboards',
+        routes: ['/dashboard/admin', '/dashboard/employee', '/dashboard/hr'],
+      },
+    ],
   },
   {
-    id: 'workforce',
-    name: 'Workforce & Employees',
+    id: 'hr_management',
+    name: 'HR Management',
     icon: Users,
-    description: 'Staff directory, department structure, and employee profile change requests.',
-    routes: ['/manage-employee', '/manage-departments', '/profile-requests'],
-  },
-  {
-    id: 'attendance',
-    name: 'Time, Shift & Attendance',
-    icon: Clock,
-    description: 'Time tracking, shift definitions, daily break scheduling, and attendance registers.',
-    routes: ['/manage-attendance', '/manage-shift', '/break-config', '/manage-breaks', '/attendance', '/take-break'],
-  },
-  {
-    id: 'leaves',
-    name: 'Leaves & Time Off',
-    icon: Calendar,
-    description: 'Company leave applications, balance auditing, and managerial approvals.',
-    routes: ['/manage-leaves', '/leaves'],
-  },
-  {
-    id: 'payroll',
-    name: 'Payroll & Expense',
-    icon: DollarSign,
-    description: 'Salary structures, monthly payroll disbursement, payslips, and expense management.',
+    description: 'All HR Management items, Recruitment Management submenu, and Expense Management submenu.',
     routes: [
+      '/manage-employee',
+      '/manage-departments',
+      '/manage-attendance',
+      '/manage-breaks',
+      '/manage-leaves',
+      '/manage-interviews',
+      '/manage-interviews?section=daily',
+      '/manage-interviews?section=assessment',
+      '/manage-interviews?section=interview',
+      '/manage-interviews?section=agreements',
+      '/manage-interviews?section=training',
+      '/manage-interviews?section=joining-schedule',
+      '/profile-requests',
+      '/work-reports',
       '/payrolls',
       '/salary-config',
-      '/my-payroll',
       '/expense-management',
       '/expense-management?section=vahlay-consulting-expense',
       '/expense-management?section=pg-expense',
@@ -87,44 +86,147 @@ const ROUTE_MODULES = [
       '/expense-management?section=category-history',
       '/expense-management?section=transaction-types',
     ],
-  },
-  {
-    id: 'reports_tasks',
-    name: 'Work Reports & Tasks',
-    icon: Route,
-    description: 'Daily work reports submission & audit, project task lists, and Kanban tracking.',
-    routes: ['/work-reports', '/my-work-report', '/tasks'],
-  },
-  {
-    id: 'recruitment',
-    name: 'Recruitment & Talent',
-    icon: ShieldCheck,
-    description: 'Candidate pipelines, online assessment portal tracking, agreements, and joining.',
-    routes: [
-      '/manage-interviews',
-      '/manage-interviews?section=daily',
-      '/manage-interviews?section=assessment',
-      '/manage-interviews?section=interview',
-      '/manage-interviews?section=agreements',
-      '/manage-interviews?section=training',
-      '/manage-interviews?section=joining-schedule',
+    items: [
+      { type: 'route', path: '/manage-employee' },
+      { type: 'route', path: '/manage-departments' },
+      { type: 'route', path: '/manage-attendance' },
+      { type: 'route', path: '/manage-breaks' },
+      { type: 'route', path: '/manage-leaves' },
+      {
+        type: 'submenu',
+        id: 'recruitment-submenu',
+        label: 'Recruitment Management',
+        routes: [
+          '/manage-interviews',
+          '/manage-interviews?section=daily',
+          '/manage-interviews?section=assessment',
+          '/manage-interviews?section=interview',
+          '/manage-interviews?section=agreements',
+          '/manage-interviews?section=training',
+          '/manage-interviews?section=joining-schedule',
+        ],
+      },
+      { type: 'route', path: '/profile-requests' },
+      { type: 'route', path: '/work-reports' },
+      { type: 'route', path: '/payrolls' },
+      { type: 'route', path: '/salary-config' },
+      {
+        type: 'submenu',
+        id: 'expense-submenu',
+        label: 'Expense Management',
+        routes: [
+          '/expense-management',
+          '/expense-management?section=vahlay-consulting-expense',
+          '/expense-management?section=pg-expense',
+          '/expense-management?section=pg-rent-deposits',
+          '/expense-management?section=other-expense',
+          '/expense-management?section=category-history',
+          '/expense-management?section=transaction-types',
+        ],
+      },
     ],
   },
   {
-    id: 'workspace',
-    name: 'Employee Hub & Workspace',
-    icon: Building2,
-    description: 'Company announcements, upcoming employee birthdays, events, and document locker.',
-    routes: ['/announcements', '/birthdays', '/events', '/my-documents'],
+    id: 'self_service',
+    name: 'Self Service',
+    icon: Clock,
+    description: 'Employee personal attendance, leaves, breaks, payroll, documents, work reports, and tasks.',
+    routes: [
+      '/attendance',
+      '/leaves',
+      '/take-break',
+      '/my-payroll',
+      '/my-documents',
+      '/my-work-report',
+      '/tasks',
+    ],
+    items: [
+      { type: 'route', path: '/attendance' },
+      { type: 'route', path: '/leaves' },
+      { type: 'route', path: '/take-break' },
+      { type: 'route', path: '/my-payroll' },
+      { type: 'route', path: '/my-documents' },
+      { type: 'route', path: '/my-work-report' },
+      { type: 'route', path: '/tasks' },
+    ],
   },
   {
-    id: 'system',
-    name: 'System, Roles & Security',
+    id: 'company',
+    name: 'Company',
+    icon: Building2,
+    description: 'Company announcements, upcoming birthdays, and events.',
+    routes: ['/announcements', '/birthdays', '/events'],
+    items: [
+      { type: 'route', path: '/announcements' },
+      { type: 'route', path: '/birthdays' },
+      { type: 'route', path: '/events' },
+    ],
+  },
+  {
+    id: 'system_config',
+    name: 'System & Config',
     icon: Shield,
-    description: 'Role-based access control, individual route assignments, audit logs, and system config.',
-    routes: ['/manage-roles', '/manage-routes', '/audit-logs', '/configurations', '/accounts-config'],
+    description: 'Roles, route configuration, system lists, mail setup, shift/break rules, and audit logs.',
+    routes: [
+      '/manage-roles',
+      '/manage-routes',
+      '/configurations',
+      '/accounts-config',
+      '/manage-shift',
+      '/break-config',
+      '/audit-logs',
+    ],
+    items: [
+      { type: 'route', path: '/manage-roles' },
+      { type: 'route', path: '/manage-routes' },
+      { type: 'route', path: '/configurations' },
+      { type: 'route', path: '/accounts-config' },
+      { type: 'route', path: '/manage-shift' },
+      { type: 'route', path: '/break-config' },
+      { type: 'route', path: '/audit-logs' },
+    ],
   },
 ];
+
+const ROUTE_BY_PATH = new Map(availableRoutes.map((route) => [route.path, route]));
+
+const buildModuleRenderBlocks = (items = [], visiblePathSet) => {
+  const blocks = [];
+  let routeBuffer = [];
+
+  const flushRouteBuffer = () => {
+    if (routeBuffer.length > 0) {
+      blocks.push({ type: 'route-group', key: routeBuffer.map((r) => r.path).join('|'), routes: routeBuffer });
+      routeBuffer = [];
+    }
+  };
+
+  items.forEach((item) => {
+    if (item.type === 'route') {
+      const route = ROUTE_BY_PATH.get(item.path);
+      if (route && visiblePathSet.has(route.path)) {
+        routeBuffer.push(route);
+      }
+      return;
+    }
+
+    flushRouteBuffer();
+    const childRoutes = item.routes.map((path) => ROUTE_BY_PATH.get(path)).filter(Boolean);
+    const displayedChildRoutes = childRoutes.filter((r) => visiblePathSet.has(r.path));
+    if (displayedChildRoutes.length > 0) {
+      blocks.push({
+        type: 'submenu',
+        id: item.id,
+        label: item.label,
+        allRoutes: item.routes,
+        displayedRoutes: displayedChildRoutes,
+      });
+    }
+  });
+
+  flushRouteBuffer();
+  return blocks;
+};
 
 const ManageRoles = () => {
   const { user: signedInUser, refreshUser } = useAuth();
@@ -402,33 +504,33 @@ const ManageRoles = () => {
                   </div>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-full">
-                  Scope: {form.dataScope === 'department' ? 'Department Only' : 'Company Wide'}
+                  Scope: {form.dataScope === 'department' ? 'Department Only' : form.dataScope === 'self' ? 'Own Data Only' : 'Company Wide'}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 pt-1">
                 {/* Option 1: Admin / All Employees Scope */}
                 <div
                   onClick={() => setForm({ ...form, dataScope: 'all' })}
-                  className={`p-4 rounded-xl border text-left cursor-pointer transition-all select-none relative ${
-                    form.dataScope !== 'department'
+                  className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all select-none relative ${
+                    !['department', 'self'].includes(form.dataScope)
                       ? 'bg-blue-50/70 dark:bg-blue-950/30 border-blue-500 ring-2 ring-blue-500/20 shadow-xs'
                       : 'bg-white dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <div
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
-                          form.dataScope !== 'department'
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                          !['department', 'self'].includes(form.dataScope)
                             ? 'bg-blue-600 text-white'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                         }`}
                       >
                         <Building2 size={14} />
                       </div>
-                      <div>
-                        <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block">
+                      <div className="min-w-0">
+                        <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block truncate">
                           Admin Scope (All Employees)
                         </strong>
                         <span className="text-[10px] text-blue-600 dark:text-blue-400 font-semibold uppercase tracking-wider">
@@ -437,43 +539,30 @@ const ManageRoles = () => {
                       </div>
                     </div>
                     <div
-                      className={`w-4.5 h-4.5 rounded-full border flex items-center justify-center ${
-                        form.dataScope !== 'department'
+                      className={`w-4.5 h-4.5 rounded-full border flex items-center justify-center shrink-0 ${
+                        !['department', 'self'].includes(form.dataScope)
                           ? 'border-blue-600 bg-blue-600'
                           : 'border-slate-300 dark:border-slate-600'
                       }`}
                     >
-                      {form.dataScope !== 'department' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      {!['department', 'self'].includes(form.dataScope) && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                     </div>
                   </div>
-                  <p className="text-[11.5px] text-slate-600 dark:text-slate-300 leading-relaxed mb-2.5">
-                    Users assigned this role view and manage records across <strong>all company departments</strong> for every authorized section.
-                  </p>
-                  <ul className="text-[10.5px] text-slate-500 dark:text-slate-400 space-y-1 pt-1.5 border-t border-slate-200/60 dark:border-slate-800">
-                    <li className="flex items-center gap-1.5">
-                      <Check size={11} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Company-wide attendance, leaves & employee profiles</span>
-                    </li>
-                    <li className="flex items-center gap-1.5">
-                      <Check size={11} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Cross-department work reports, payroll & audit visibility</span>
-                    </li>
-                  </ul>
                 </div>
 
                 {/* Option 2: Department Head Scope */}
                 <div
                   onClick={() => setForm({ ...form, dataScope: 'department' })}
-                  className={`p-4 rounded-xl border text-left cursor-pointer transition-all select-none relative ${
+                  className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all select-none relative ${
                     form.dataScope === 'department'
                       ? 'bg-purple-50/70 dark:bg-purple-950/30 border-purple-500 ring-2 ring-purple-500/20 shadow-xs'
                       : 'bg-white dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <div
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                           form.dataScope === 'department'
                             ? 'bg-purple-600 text-white'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
@@ -481,8 +570,8 @@ const ManageRoles = () => {
                       >
                         <Users size={14} />
                       </div>
-                      <div>
-                        <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block">
+                      <div className="min-w-0">
+                        <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block truncate">
                           Department Head (Own Dept Only)
                         </strong>
                         <span className="text-[10px] text-purple-600 dark:text-purple-400 font-semibold uppercase tracking-wider">
@@ -491,7 +580,7 @@ const ManageRoles = () => {
                       </div>
                     </div>
                     <div
-                      className={`w-4.5 h-4.5 rounded-full border flex items-center justify-center ${
+                      className={`w-4.5 h-4.5 rounded-full border flex items-center justify-center shrink-0 ${
                         form.dataScope === 'department'
                           ? 'border-purple-600 bg-purple-600'
                           : 'border-slate-300 dark:border-slate-600'
@@ -500,19 +589,47 @@ const ManageRoles = () => {
                       {form.dataScope === 'department' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                     </div>
                   </div>
-                  <p className="text-[11.5px] text-slate-600 dark:text-slate-300 leading-relaxed mb-2.5">
-                    Users assigned this role are strictly restricted to records belonging to <strong>their own assigned department</strong> across all system modules.
-                  </p>
-                  <ul className="text-[10.5px] text-slate-500 dark:text-slate-400 space-y-1 pt-1.5 border-t border-purple-200/60 dark:border-slate-800">
-                    <li className="flex items-center gap-1.5">
-                      <Check size={11} className="text-purple-600 dark:text-purple-400 shrink-0" />
-                      <span>Scoped in Attendance, Breaks, Leaves, Work Reports, Tasks & Payroll</span>
-                    </li>
-                    <li className="flex items-center gap-1.5">
-                      <Check size={11} className="text-purple-600 dark:text-purple-400 shrink-0" />
-                      <span>Data from all other departments is strictly protected and hidden across the ERP</span>
-                    </li>
-                  </ul>
+                </div>
+
+                {/* Option 3: Employee Self-Service Scope */}
+                <div
+                  onClick={() => setForm({ ...form, dataScope: 'self' })}
+                  className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all select-none relative ${
+                    form.dataScope === 'self'
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-500 ring-2 ring-emerald-500/20 shadow-xs'
+                      : 'bg-white dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                          form.dataScope === 'self'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                        }`}
+                      >
+                        <User size={14} />
+                      </div>
+                      <div className="min-w-0">
+                        <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block truncate">
+                          Employee Scope (Own Data Only)
+                        </strong>
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold uppercase tracking-wider">
+                          Employee Self-Service
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      className={`w-4.5 h-4.5 rounded-full border flex items-center justify-center shrink-0 ${
+                        form.dataScope === 'self'
+                          ? 'border-emerald-600 bg-emerald-600'
+                          : 'border-slate-300 dark:border-slate-600'
+                      }`}
+                    >
+                      {form.dataScope === 'self' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -609,94 +726,165 @@ const ManageRoles = () => {
                 </div>
               </div>
 
-              {/* Categorized Route Modules Grid */}
+              {/* Sidebar-Ordered Route Modules & Submenus */}
               <div className="space-y-4">
-                {ROUTE_MODULES.filter((mod) => selectedModuleTab === 'all' || selectedModuleTab === mod.id).map((mod) => {
-                  const modRoutes = availableRoutes.filter((r) => mod.routes.includes(r.path));
-                  const displayedRoutes = modRoutes.filter((r) => visibleRoutes.some((vr) => vr.path === r.path));
-                  if (!displayedRoutes.length) return null;
-
-                  const allModSelected = modRoutes.every((r) => (form.allowedRoutes || []).includes(r.path));
-                  const selectedCount = modRoutes.filter((r) => (form.allowedRoutes || []).includes(r.path)).length;
-                  const Icon = mod.icon;
-
-                  return (
-                    <div
-                      key={mod.id}
-                      className="rounded-xl border border-slate-200/70 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/40 p-3.5"
-                    >
-                      <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-200/60 dark:border-slate-800">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300">
-                            <Icon size={13} />
-                          </div>
-                          <div>
-                            <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                              {mod.name}
-                            </h4>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-semibold text-slate-500 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 rounded-full">
-                            {selectedCount} of {modRoutes.length} active
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => toggleModuleRoutes(mod.routes)}
-                            className={`text-[11px] font-semibold px-2 py-0.5 rounded cursor-pointer transition ${
-                              allModSelected
-                                ? 'text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-                                : 'text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+                {(() => {
+                  const visiblePathSet = new Set(visibleRoutes.map((r) => r.path));
+                  const renderRouteCard = (route, isChild = false) => {
+                    const active = (form.allowedRoutes || []).includes(route.path);
+                    const isParentOverview =
+                      route.path === '/manage-interviews' || route.path === '/expense-management';
+                    return (
+                      <div
+                        key={route.path}
+                        onClick={() => toggleRoute(route.path)}
+                        className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer select-none ${
+                          isChild && isParentOverview ? 'sm:col-span-2' : ''
+                        } ${
+                          active
+                            ? 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-500 shadow-2xs ring-1 ring-blue-500/20'
+                            : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="mt-0.5 shrink-0">
+                          <div
+                            className={`w-4.5 h-4.5 rounded-md flex items-center justify-center transition-colors ${
+                              active
+                                ? 'bg-blue-600 text-white'
+                                : 'border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-transparent'
                             }`}
                           >
-                            {allModSelected ? 'Deselect Module' : 'Select Module'}
-                          </button>
+                            <Check size={12} strokeWidth={3} />
+                          </div>
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <strong className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                              {route.name}
+                            </strong>
+                            {isParentOverview && (
+                              <span className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 shrink-0">
+                                Parent Menu
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug line-clamp-1 mb-1">
+                            {route.description}
+                          </p>
+                          <code className="text-[10px] font-mono text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200/60 dark:border-slate-700 inline-block truncate max-w-full">
+                            {route.path}
+                          </code>
                         </div>
                       </div>
+                    );
+                  };
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {displayedRoutes.map((route) => {
-                          const active = (form.allowedRoutes || []).includes(route.path);
-                          return (
-                            <div
-                              key={route.path}
-                              onClick={() => toggleRoute(route.path)}
-                              className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer select-none ${
-                                active
-                                  ? 'bg-blue-50/70 dark:bg-blue-950/40 border-blue-500 shadow-2xs ring-1 ring-blue-500/20'
-                                  : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 hover:border-slate-300'
+                  return ROUTE_MODULES.filter(
+                    (mod) => selectedModuleTab === 'all' || selectedModuleTab === mod.id
+                  ).map((mod) => {
+                    const blocks = buildModuleRenderBlocks(mod.items, visiblePathSet);
+                    if (!blocks.length) return null;
+
+                    const modRoutes = mod.routes.map((path) => ROUTE_BY_PATH.get(path)).filter(Boolean);
+                    const allModSelected = modRoutes.every((r) => (form.allowedRoutes || []).includes(r.path));
+                    const selectedCount = modRoutes.filter((r) => (form.allowedRoutes || []).includes(r.path)).length;
+                    const Icon = mod.icon;
+
+                    return (
+                      <div
+                        key={mod.id}
+                        className="rounded-xl border border-slate-200/70 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/40 p-3.5"
+                      >
+                        <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-200/60 dark:border-slate-800">
+                          <div className="flex items-center gap-2">
+                            <div className="w-6 h-6 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300">
+                              <Icon size={13} />
+                            </div>
+                            <div>
+                              <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                                {mod.name}
+                              </h4>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-semibold text-slate-500 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 rounded-full">
+                              {selectedCount} of {modRoutes.length} active
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleModuleRoutes(mod.routes)}
+                              className={`text-[11px] font-semibold px-2 py-0.5 rounded cursor-pointer transition ${
+                                allModSelected
+                                  ? 'text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                                  : 'text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40'
                               }`}
                             >
-                              <div className="mt-0.5 shrink-0">
-                                <div
-                                  className={`w-4.5 h-4.5 rounded-md flex items-center justify-center transition-colors ${
-                                    active
-                                      ? 'bg-blue-600 text-white'
-                                      : 'border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-transparent'
-                                  }`}
-                                >
-                                  <Check size={12} strokeWidth={3} />
+                              {allModSelected ? 'Deselect Module' : 'Select Module'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-3">
+                          {blocks.map((block) => {
+                            if (block.type === 'route-group') {
+                              return (
+                                <div key={block.key} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                  {block.routes.map((route) => renderRouteCard(route, false))}
+                                </div>
+                              );
+                            }
+
+                            const allSubSelected = block.allRoutes.every((p) =>
+                              (form.allowedRoutes || []).includes(p)
+                            );
+                            const subSelectedCount = block.allRoutes.filter((p) =>
+                              (form.allowedRoutes || []).includes(p)
+                            ).length;
+
+                            return (
+                              <div
+                                key={block.id}
+                                className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-3 space-y-2.5"
+                              >
+                                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800/80">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700 shrink-0">
+                                      Submenu
+                                    </span>
+                                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                      {block.label}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="text-[10px] font-semibold text-slate-500">
+                                      {subSelectedCount}/{block.allRoutes.length}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleModuleRoutes(block.allRoutes)}
+                                      className={`text-[11px] font-semibold px-2 py-0.5 rounded cursor-pointer transition ${
+                                        allSubSelected
+                                          ? 'text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                                          : 'text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+                                      }`}
+                                    >
+                                      {allSubSelected ? 'Deselect Submenu' : 'Select Submenu'}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                  {block.displayedRoutes.map((route) => renderRouteCard(route, true))}
                                 </div>
                               </div>
-
-                              <div className="min-w-0 flex-1">
-                                <strong className="text-xs font-bold text-slate-900 dark:text-white block truncate mb-0.5">
-                                  {route.name}
-                                </strong>
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug line-clamp-1 mb-1">
-                                  {route.description}
-                                </p>
-                                <code className="text-[10px] font-mono text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200/60 dark:border-slate-700 inline-block truncate max-w-full">
-                                  {route.path}
-                                </code>
-                              </div>
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  });
+                })()}
               </div>
             </div>
           </div>
@@ -731,6 +919,18 @@ const ManageRoles = () => {
                       </strong>
                       <span className="text-[10px] text-purple-700 dark:text-purple-400">
                         Restricted across all sections to assigned department
+                      </span>
+                    </div>
+                  </div>
+                ) : form.dataScope === 'self' ? (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-2">
+                    <User size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div>
+                      <strong className="text-xs font-bold text-emerald-900 dark:text-emerald-200 block">
+                        Employee Scope (Own Only)
+                      </strong>
+                      <span className="text-[10px] text-emerald-700 dark:text-emerald-400">
+                        Restricted strictly to user&apos;s own personal records
                       </span>
                     </div>
                   </div>
@@ -909,6 +1109,11 @@ const ManageRoles = () => {
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200/60 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800">
                           <Users size={12} className="text-purple-600 dark:text-purple-400 shrink-0" />
                           <span>Department Only</span>
+                        </span>
+                      ) : role.dataScope === 'self' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                          <User size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>Own Data Only (Employee)</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/60 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800">

@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Save,
   Search,
+  Sparkles,
   Upload,
   UserCheck,
   Users,
@@ -26,13 +27,13 @@ import { feedback } from '../lib/feedback';
 import { Modal, ToolbarButton, formatCurrency } from './ui/EnterpriseUI';
 import {
   DEFAULT_LETTERHEAD,
+  DEFAULT_SALARY_DAYS,
   MAJOR_BANKS,
   MONTH_NAMES,
+  calculateSalarySlip,
   getChequeWords,
   getTodayChequeDate,
-  numberToWordsIndian,
   parseCsvChequeRows,
-  round2,
 } from '../utils/payrollUtils';
 
 export default function SalarySlipModal({
@@ -67,8 +68,9 @@ export default function SalarySlipModal({
   const empName = structure?.empNameOverride || employee?.name || '';
   const empDesignation = structure?.empDesignationOverride || employee?.designation || 'Staff';
   const empPan = structure?.empPan || employee?.pan || '';
-  const salaryDays = structure?.attendance?.salaryDays ?? 30;
-  const presentDays = structure?.attendance?.presentDays ?? 30;
+  const empOfficeLocation = structure?.empOfficeLocation || structure?.officeLocation || employee?.officeLocation || '';
+  const salaryDays = structure?.attendance?.salaryDays ?? structure?.salaryDays ?? employee?.salaryDays ?? DEFAULT_SALARY_DAYS;
+  const presentDays = structure?.attendance?.presentDays ?? salaryDays;
   const leavesTaken = structure?.attendance?.leavesTaken ?? 0;
   const allowedLeaves = structure?.attendance?.allowedLeaves ?? 0;
   const lopDays = structure?.attendance?.lopDays ?? 0;
@@ -170,111 +172,79 @@ export default function SalarySlipModal({
   const daysInSelectedMonth = useMemo(() => new Date(year, month + 1, 0).getDate(), [year, month]);
 
   const calculations = useMemo(() => {
-    const sDays = Math.max(0, Number(salaryDays) || 0);
-    const lop = Math.max(0, Number(lopDays) || 0);
-    const paidDays = Math.max(0, sDays - lop);
-    const factor = lop > 0 && daysInSelectedMonth > 0 ? paidDays / daysInSelectedMonth : 1;
-    const enabledList = Array.isArray(structure.enabledFields) ? structure.enabledFields : null;
-    const isEnabled = (key) => !enabledList || enabledList.includes(key);
+    const isSavedAlreadyProrated = Boolean(structure?.alreadyProrated);
+    const hasUnproratedBaseline = Boolean(
+      isSavedAlreadyProrated
+      && structure?.unprorated
+      && Number(structure.unprorated.gross || 0) > 0
+    );
 
-    const basic = isEnabled('baseSalary') ? round2(Number(structure.baseSalary || 0) * factor) : 0;
-    const da = isEnabled('da') ? round2(Number(structure.da || 0) * factor) : 0;
-    const hra = isEnabled('hra') ? round2(Number(structure.hra || 0) * factor) : 0;
-    const conveyance = (isEnabled('conveyance') || isEnabled('transportAllowance'))
-      ? round2(
-          (
-            (isEnabled('conveyance') ? Number(structure.conveyance || 0) : 0)
-            + (isEnabled('transportAllowance') ? Number(structure.transportAllowance || 0) : 0)
-          ) * factor
-        )
-      : 0;
-    const medical = isEnabled('medical') ? round2(Number(structure.medical || 0) * factor) : 0;
-    const security = isEnabled('securityAllowance') ? round2(Number(structure.securityAllowance || 0) * factor) : 0;
-    const special = (isEnabled('special') || isEnabled('otherAllowances'))
-      ? round2(
-          (
-            (isEnabled('special') ? Number(structure.special || 0) : 0)
-            + (isEnabled('otherAllowances') ? Number(structure.otherAllowances || 0) : 0)
-          ) * factor
-        )
-      : 0;
-    const bonus = round2(Number(structure.bonus || 0) * factor);
-
-    const customEarnings = (Array.isArray(structure.customFields) ? structure.customFields : [])
-      .filter((f) => f.category === 'earning' && f.enabled !== false)
-      .map((f) => ({ key: f.key, label: f.label, amount: round2(Number(f.amount || 0) * factor) }));
+    const calc = calculateSalarySlip({
+      ctc: structure?.monthlyCtc ?? 0,
+      ctcType: structure?.ctcType === 'annual' ? 'annual' : 'monthly',
+      baseComponents: {
+        basic: structure?.baseSalary || 0,
+        da: structure?.da || 0,
+        hra: structure?.hra || 0,
+        conveyance: structure?.conveyance || 0,
+        medical: structure?.medical || 0,
+        special: structure?.special || 0,
+      },
+      year,
+      monthIndex: month,
+      salaryDays,
+      presentDays,
+      leavesTaken,
+      allowedLeaves,
+      lopDays,
+      pf: structure?.pfDeduction || 0,
+      pt: structure?.ptDeduction || 0,
+      tds: structure?.taxDeduction || 0,
+      advance,
+      isAlreadyProrated: isSavedAlreadyProrated,
+    });
 
     const earningRows = [
-      ...(isEnabled('baseSalary') ? [['Basic Payment', basic]] : []),
-      ...(isEnabled('da') ? [['Dearness Allowance (DA)', da]] : []),
-      ...(isEnabled('hra') ? [['House Rent Allowance (HRA)', hra]] : []),
-      ...((isEnabled('conveyance') || isEnabled('transportAllowance')) ? [['Conveyance / Transport', conveyance]] : []),
-      ...(isEnabled('medical') ? [['Medical Allowance', medical]] : []),
-      ...(isEnabled('securityAllowance') ? [['Security Allowance', security]] : []),
-      ...((isEnabled('special') || isEnabled('otherAllowances')) ? [['Night / Special Allowance', special]] : []),
-      ...(bonus > 0 ? [['Bonus / Encashment', bonus]] : []),
-      ...customEarnings.map((f) => [f.label, f.amount]),
+      ['Basic Payment', calc.payable.basic],
+      ['Dearness Allowance (DA)', calc.payable.da],
+      ['House Rent Allowance (HRA)', calc.payable.hra],
+      ['Conveyance Allowance', calc.payable.conveyance],
+      ['Medical Allowance', calc.payable.medical],
+      ['Night / Special Allowance', calc.payable.special],
     ];
-
-    const customEarnTotal = customEarnings.reduce((s, f) => s + f.amount, 0);
-    const gross = round2(basic + da + hra + conveyance + medical + security + special + bonus + customEarnTotal);
-
-    const pf = isEnabled('pfDeduction') ? round2(structure.pfDeduction || 0) : 0;
-    const pt = isEnabled('ptDeduction') ? round2(structure.ptDeduction || 0) : 0;
-    const tax = isEnabled('taxDeduction') ? round2(structure.taxDeduction || 0) : 0;
-    const secDeposit = isEnabled('securityDeposit') ? round2(structure.securityDeposit || 0) : 0;
-    const unpaidLeave = round2(structure.unpaidLeave || 0);
-    const otherDeductions = isEnabled('otherDeductions') ? round2(structure.otherDeductions || 0) : 0;
-    const adv = round2(advance || 0);
-
-    const customDeductions = (Array.isArray(structure.customFields) ? structure.customFields : [])
-      .filter((f) => f.category === 'deduction' && f.enabled !== false)
-      .map((f) => ({ key: f.key, label: f.label, amount: round2(Number(f.amount || 0)) }));
 
     const deductionRows = [
-      ...(isEnabled('pfDeduction') ? [['Contribution to PF', pf]] : []),
-      ...(isEnabled('ptDeduction') ? [['Profession Tax (PT)', pt]] : []),
-      ...(isEnabled('taxDeduction') ? [['TDS / Income Tax', tax]] : []),
-      ...(isEnabled('securityDeposit') ? [['Security Deposit', secDeposit]] : []),
-      ...(adv > 0 || !enabledList ? [['Salary Advance Adjusted', adv]] : []),
-      ...((isEnabled('otherDeductions') || unpaidLeave > 0) ? [['Other Deductions', otherDeductions + unpaidLeave]] : []),
-      ...customDeductions.map((f) => [f.label, f.amount]),
+      ['Contribution to PF', calc.ded.pf],
+      ['Profession Tax (PT)', calc.ded.pt],
+      ['TDS / Income Tax', calc.ded.tds],
+      ['Salary Advance Adjusted', calc.advance],
     ];
 
-    const customDedTotal = customDeductions.reduce((s, f) => s + f.amount, 0);
-    const totalDedWithoutAdvance = round2(pf + pt + tax + secDeposit + unpaidLeave + otherDeductions + customDedTotal);
-    const totalDeductions = round2(totalDedWithoutAdvance + adv);
-    const salaryAfterDed = round2(gross - totalDedWithoutAdvance);
-    const netPay = Math.max(0, round2(salaryAfterDed - adv));
-    const netWords = `${numberToWordsIndian(netPay)} Only`;
-
     return {
-      basic,
-      da,
-      hra,
-      conveyance,
-      medical,
-      security,
-      special,
-      bonus,
-      gross,
-      pf,
-      pt,
-      tax,
-      secDeposit,
-      unpaidLeave,
-      otherDeductions,
-      adv,
+      basic: calc.payable.basic,
+      da: calc.payable.da,
+      hra: calc.payable.hra,
+      conveyance: calc.payable.conveyance,
+      medical: calc.payable.medical,
+      special: calc.payable.special,
+      baseline: hasUnproratedBaseline ? structure.unprorated : calc.baseline,
+      prorateFactor: isSavedAlreadyProrated ? Number(structure?.prorateFactor ?? 1) : calc.prorateFactor,
+      gross: calc.totalGross,
+      pf: calc.ded.pf,
+      pt: calc.ded.pt,
+      tax: calc.ded.tds,
+      adv: calc.advance,
       earningRows,
       deductionRows,
-      totalDedWithoutAdvance,
-      totalDeductions,
-      salaryAfterDed,
-      netPay,
-      netWords,
-      paidDays,
+      totalDedWithoutAdvance: calc.totalDed,
+      totalDeductions: calc.displayedTotalDeductions,
+      salaryAfterDed: calc.salaryAfterDed,
+      netPay: calc.netPay,
+      netWords: calc.netWords,
+      paidDays: calc.paidDays,
+      isSavedAlreadyProrated,
     };
-  }, [structure, salaryDays, lopDays, advance, daysInSelectedMonth]);
+  }, [structure, year, month, salaryDays, presentDays, leavesTaken, allowedLeaves, lopDays, advance]);
 
   // Seed default cheque payee/amount when switching to cheque tab if blank
   useEffect(() => {
@@ -296,37 +266,36 @@ export default function SalarySlipModal({
       const payload = {
         userId: employee._id,
         month: monthIso,
+        monthlyCtc: Number(structure?.monthlyCtc ?? calculations.baseline?.gross ?? calculations.gross ?? 0),
+        ctcType: structure?.ctcType === 'annual' ? 'annual' : 'monthly',
+        ctcSource: structure?.ctcSource || 'structure',
         baseSalary: calculations.basic,
         allowances: {
-          bonus: calculations.bonus,
           da: calculations.da,
           housing: calculations.hra,
           conveyance: calculations.conveyance,
-          transport: calculations.conveyance,
           medical: calculations.medical,
-          security: calculations.security,
           special: calculations.special,
-          other: calculations.special,
         },
         deductions: {
-          tax: calculations.tax,
-          pt: calculations.pt,
           pf: calculations.pf,
-          securityDeposit: calculations.secDeposit,
-          unpaidLeave: calculations.unpaidLeave,
+          pt: calculations.pt,
+          tax: calculations.tax,
           advance: calculations.adv,
-          other: calculations.otherDeductions,
         },
+        unprorated: calculations.baseline,
+        prorateFactor: calculations.prorateFactor,
         attendance: {
-          salaryDays: Number(salaryDays) || 30,
-          presentDays: Number(presentDays) || 0,
-          leavesTaken: Number(leavesTaken) || 0,
-          allowedLeaves: Number(allowedLeaves) || 0,
-          lopDays: Number(lopDays) || 0,
+          salaryDays: Number(salaryDays ?? DEFAULT_SALARY_DAYS),
+          presentDays: Number(presentDays ?? 0),
+          leavesTaken: Number(leavesTaken ?? 0),
+          allowedLeaves: Number(allowedLeaves ?? 0),
+          lopDays: Number(lopDays ?? 0),
         },
         empPan: empPan.trim().toUpperCase(),
         empNameOverride: empName.trim(),
         empDesignationOverride: empDesignation.trim(),
+        empOfficeLocation: empOfficeLocation.trim(),
         netPayInWords: calculations.netWords,
         netSalary: calculations.netPay,
       };
@@ -802,9 +771,17 @@ export default function SalarySlipModal({
           )}
 
           {activeTab === 'slip' && (
-            <div className="flex items-center gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                <Sparkles size={9} /> Spec: 6 Earnings · PF/PT/TDS + Advance
+              </span>
+              {Number(lopDays) > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700 text-[10px] font-bold">
+                  <Sparkles size={9} /> Proration: {(calculations.prorateFactor * 100).toFixed(1)}% ({calculations.paidDays}/{salaryDays} days)
+                </span>
+              )}
               <span className="font-semibold text-slate-600 dark:text-slate-300">
-                {MONTH_NAMES[month]} {year}
+                {MONTH_NAMES[month]} {year} ({daysInSelectedMonth}d)
               </span>
               {isMobileSlipScreen && (
                 <button
@@ -907,7 +884,7 @@ export default function SalarySlipModal({
                             {empPan || '—'}
                           </td>
                         </tr>
-                        <tr>
+                        <tr className="border-b border-[#e8dfcf]">
                           <td className="bg-[#f8f5ee] px-4 py-2.5 text-[9.5px] font-bold uppercase tracking-wider text-[#6b7280]">
                             DESIGNATION
                           </td>
@@ -920,6 +897,20 @@ export default function SalarySlipModal({
                           </td>
                           <td className="px-4 py-2.5 font-mono font-bold text-[#1a2d42] text-[12.5px]">
                             {letterhead.employerPan}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="bg-[#f8f5ee] px-4 py-2.5 text-[9.5px] font-bold uppercase tracking-wider text-[#6b7280]">
+                            OFFICE LOCATION
+                          </td>
+                          <td className="px-4 py-2.5 font-bold text-[#1a2d42] text-[12.5px] border-r border-[#e8dfcf]">
+                            {empOfficeLocation || '—'}
+                          </td>
+                          <td className="bg-[#f8f5ee] px-4 py-2.5 text-[9.5px] font-bold uppercase tracking-wider text-[#6b7280]">
+                            PAID / SALARY DAYS
+                          </td>
+                          <td className="px-4 py-2.5 font-mono font-bold text-[#1a2d42] text-[12.5px]">
+                            {calculations.paidDays} / {salaryDays}
                           </td>
                         </tr>
                       </tbody>
@@ -1166,7 +1157,7 @@ export default function SalarySlipModal({
                         const emp = employees.find((x) => x._id === e.target.value);
                         if (emp) {
                           setChequePayeeName(emp.name || '');
-                          setChequeAmount(String(emp.baseSalary || 0));
+                          setChequeAmount(String(emp.resolvedSalary?.netSalary ?? emp.baseSalary ?? 0));
                           setChequeDate(getTodayChequeDate());
                         }
                       }}
@@ -1175,7 +1166,7 @@ export default function SalarySlipModal({
                       <option value="">Select active employee…</option>
                       {employees.map((emp) => (
                         <option key={emp._id} value={emp._id}>
-                          {emp.name} — {formatCurrency(emp.baseSalary || 0)}
+                          {emp.name} — {formatCurrency(emp.resolvedSalary?.netSalary ?? emp.baseSalary ?? 0)}
                         </option>
                       ))}
                     </select>

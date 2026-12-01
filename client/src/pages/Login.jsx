@@ -2,27 +2,35 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import AuthCharactersIllustration from '../components/AuthCharactersIllustration';
 
 const Login = () => {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [focusField, setFocusField] = useState(null);
   const [error, setError] = useState('');
+  const [errorTrigger, setErrorTrigger] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const { login, user } = useAuth();
   const navigate = useNavigate();
 
   if (user) return <Navigate to="/" replace />;
 
+  const triggerError = (msg) => {
+    setError(msg);
+    setErrorTrigger((n) => n + 1);
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!identifier.trim()) {
-      setError('Please enter your email or username');
+      triggerError('Please enter your email or username');
       return;
     }
     if (!password) {
-      setError('Please enter your password');
+      triggerError('Please enter your password');
       return;
     }
 
@@ -32,13 +40,13 @@ const Login = () => {
     if (result.success) {
       navigate('/', { replace: true });
     } else {
-      setError(result.error || 'Failed to sign in');
+      triggerError(result.error || 'Failed to sign in');
     }
     setIsLoading(false);
   };
 
   const handleGoogleLogin = () => {
-    setError('Google Sign-In is not configured. Please sign in with your ERP account.');
+    triggerError('Google Sign-In is not configured. Please sign in with your ERP account.');
   };
 
   return (
@@ -87,16 +95,15 @@ const Login = () => {
       `}</style>
 
       <div className="w-full max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-16 items-center">
-        {/* Left column: Cartoon Characters (Ultra-HD, Crystal Clear) */}
+        {/* Left column: Interactive Animated SVG Characters */}
         <div className="flex items-center justify-center p-4 lg:p-12 order-2 md:order-1">
-          <div className="w-full max-w-[440px] lg:max-w-[480px] flex items-center justify-center">
-            <img
-              src="/auth-illustration.png"
-              alt="Team Illustration"
-              className="w-full h-auto object-contain select-none"
-              style={{ maxHeight: '460px' }}
-            />
-          </div>
+          <AuthCharactersIllustration
+            focusField={focusField}
+            showPassword={showPassword}
+            hasError={Boolean(error)}
+            errorTrigger={errorTrigger}
+            isSubmitting={isLoading}
+          />
         </div>
 
         {/* Right column: Login Form */}
@@ -136,6 +143,8 @@ const Login = () => {
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
+                  onFocus={() => setFocusField('identifier')}
+                  onBlur={() => setFocusField((prev) => (prev === 'identifier' ? null : prev))}
                   placeholder="Email address or username"
                   className="erp-auth-input"
                 />
@@ -150,6 +159,8 @@ const Login = () => {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  onFocus={() => setFocusField('password')}
+                  onBlur={() => setFocusField((prev) => (prev === 'password' ? null : prev))}
                   placeholder="Enter your account password"
                   className="erp-auth-input pr-8 tracking-widest"
                 />

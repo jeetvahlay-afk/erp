@@ -157,10 +157,10 @@ const EmployeeAttendance = () => {
         summary={`${pagination.total || 0} attendance entries`}
         toolbar={
           <>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">From:</span>
+            <div className="flex items-center gap-1.5 w-full xs:w-auto">
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium shrink-0">From:</span>
               <input
-                className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+                className="flex-1 min-w-0 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
                 type="date"
                 value={from}
                 onChange={(event) => {
@@ -169,10 +169,10 @@ const EmployeeAttendance = () => {
                 }}
               />
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">To:</span>
+            <div className="flex items-center gap-1.5 w-full xs:w-auto">
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium shrink-0">To:</span>
               <input
-                className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+                className="flex-1 min-w-0 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
                 type="date"
                 value={to}
                 onChange={(event) => {
@@ -182,7 +182,7 @@ const EmployeeAttendance = () => {
               />
             </div>
             <select
-              className="bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors focus:outline-none cursor-pointer"
+              className="w-full xs:w-auto bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors focus:outline-none cursor-pointer"
               value={status}
               onChange={(event) => {
                 setStatus(event.target.value);

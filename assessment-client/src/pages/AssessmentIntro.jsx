@@ -25,6 +25,14 @@ const AssessmentIntro = () => {
         }
         setData(resultData);
       } catch (err) {
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          sessionStorage.removeItem('assessment_candidate_token');
+          navigate('/assessment/signin', {
+            replace: true,
+            state: { candidateCode, sessionExpired: true },
+          });
+          return;
+        }
         setError(err.response?.data?.message || 'Failed to load assessment information.');
       } finally {
         setLoading(false);

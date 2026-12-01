@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { storedFileSchema } = require('./shared/storedFileSchema');
 
 const expenseSchema = new mongoose.Schema({
   stream: {
@@ -16,6 +17,7 @@ const expenseSchema = new mongoose.Schema({
   notes: { type: String, trim: true, maxlength: 500, default: '' },
   receiptUrl: { type: String, default: '' },
   receiptName: { type: String, default: '' },
+  receiptFile: { type: storedFileSchema, default: null },
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
   resident: { type: mongoose.Schema.Types.ObjectId, ref: 'PgResident', default: null, index: true },
   userName: { type: String, trim: true, maxlength: 160, default: '' },

@@ -6,25 +6,58 @@ const User = require('../models/User');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
+const { toStoredFile, sendStoredFile } = require('../models/shared/storedFileSchema');
 const { writeAuditLog } = require('../services/auditService');
+const {
+  isRestrictedScopeUser,
+  getDepartmentScopedUserIds,
+  isTargetUserInDepartmentScope,
+} = require('../utils/departmentScope');
 
 const VALID_STREAMS = ['vahlay_consulting', 'pg_expense', 'other_expense'];
 
-const filePublicPath = (file) => (file ? `/uploads/expenses/${file.filename}` : '');
+const sanitizeStoredRecord = (doc) => {
+  const obj = doc && typeof doc.toObject === 'function' ? doc.toObject() : { ...(doc || {}) };
+  if (obj.receiptFile && typeof obj.receiptFile === 'object') {
+    obj.receiptFile = { ...obj.receiptFile };
+    delete obj.receiptFile.data;
+  }
+  if (obj.aadhaarFile && typeof obj.aadhaarFile === 'object') {
+    obj.aadhaarFile = { ...obj.aadhaarFile };
+    delete obj.aadhaarFile.data;
+  }
+  return obj;
+};
 
 const getExpenses = asyncHandler(async (req, res) => {
   const query = {};
+  if (isRestrictedScopeUser(req.user)) {
+    const deptUserIds = await getDepartmentScopedUserIds(req.user);
+    if (req.query.userId === 'company' || req.query.residentId) {
+      return res.json({ items: [], summary: { totalInr: 0, totalUsd: 0, count: 0 } });
+    }
+    if (req.query.userId) {
+      const uid = validators.objectId(req.query.userId, 'userId');
+      if (!deptUserIds.some((id) => String(id) === String(uid))) {
+        return res.json({ items: [], summary: { totalInr: 0, totalUsd: 0, count: 0 } });
+      }
+      query.user = uid;
+    } else {
+      query.user = { $in: deptUserIds };
+    }
+  } else {
+    if (req.query.userId === 'company') {
+      query.user = null;
+      query.resident = null;
+    } else if (req.query.userId) {
+      query.user = validators.objectId(req.query.userId, 'userId');
+    }
+    if (req.query.residentId) {
+      query.resident = validators.objectId(req.query.residentId, 'residentId');
+    }
+  }
   if (req.query.stream && VALID_STREAMS.includes(String(req.query.stream))) {
     query.stream = String(req.query.stream);
-  }
-  if (req.query.userId === 'company') {
-    query.user = null;
-    query.resident = null;
-  } else if (req.query.userId) {
-    query.user = validators.objectId(req.query.userId, 'userId');
-  }
-  if (req.query.residentId) {
-    query.resident = validators.objectId(req.query.residentId, 'residentId');
   }
 
   const year = Number(req.query.year);
@@ -88,7 +121,16 @@ const createExpense = asyncHandler(async (req, res) => {
 
   let assignedUser = null;
   let assignedResident = null;
-  if (req.body.residentId) {
+  if (isRestrictedScopeUser(req.user)) {
+    if (req.body.residentId) {
+      throw new AppError('Scoped roles can only record expenses within their access scope', 403, 'FORBIDDEN');
+    }
+    const uid = req.body.userId ? validators.objectId(req.body.userId, 'userId') : req.user._id;
+    assignedUser = await User.findById(uid).select('name department role deletedAt').lean();
+    if (!assignedUser || assignedUser.deletedAt || !isTargetUserInDepartmentScope(req.user, assignedUser)) {
+      throw new AppError('You can only record expenses within your access scope', 403, 'FORBIDDEN');
+    }
+  } else if (req.body.residentId) {
     const rid = validators.objectId(req.body.residentId, 'residentId');
     assignedResident = await PgResident.findById(rid).select('fullName').lean();
   } else if (req.body.userId) {
@@ -96,7 +138,7 @@ const createExpense = asyncHandler(async (req, res) => {
     assignedUser = await User.findById(uid).select('name').lean();
   }
 
-  const item = await Expense.create({
+  const item = new Expense({
     stream,
     date,
     category,
@@ -105,21 +147,33 @@ const createExpense = asyncHandler(async (req, res) => {
     amount,
     description: validators.optionalString(req.body.description, 'description', { max: 500 }) || '',
     notes: validators.optionalString(req.body.notes, 'notes', { max: 500 }) || '',
-    receiptUrl: filePublicPath(req.file),
+    receiptUrl: '',
     receiptName: req.file?.originalname || '',
+    receiptFile: req.file ? toStoredFile(req.file) : null,
     user: assignedUser?._id || null,
     resident: assignedResident?._id || null,
     userName: assignedResident?.fullName || assignedUser?.name || '',
     createdBy: req.user._id,
   });
+  if (req.file) {
+    item.receiptUrl = `/api/expenses/file/expense/${item._id}`;
+  }
+  await item.save();
 
   await writeAuditLog(req, 'expense.created', 'Expense', item._id, { stream, amount, currency });
-  res.status(201).json(item);
+  res.status(201).json(sanitizeStoredRecord(item));
 });
 
 const updateExpense = asyncHandler(async (req, res) => {
   const item = await Expense.findById(req.params.id);
   if (!item) throw new AppError('Expense record not found', 404, 'EXPENSE_NOT_FOUND');
+
+  if (isRestrictedScopeUser(req.user)) {
+    const ownerUser = item.user ? await User.findById(item.user).select('department role').lean() : null;
+    if (!isTargetUserInDepartmentScope(req.user, ownerUser)) {
+      throw new AppError('You can only update expenses within your access scope', 403, 'FORBIDDEN');
+    }
+  }
 
   if (req.body.date !== undefined) {
     const date = new Date(req.body.date);
@@ -149,27 +203,42 @@ const updateExpense = asyncHandler(async (req, res) => {
     }
   } else if (req.body.userId !== undefined) {
     if (!req.body.userId) {
+      if (isRestrictedScopeUser(req.user)) {
+        throw new AppError('Scoped roles cannot assign company-wide expenses', 403, 'FORBIDDEN');
+      }
       item.user = null;
       if (!item.resident) item.userName = '';
     } else {
       const uid = validators.objectId(req.body.userId, 'userId');
-      const assignedUser = await User.findById(uid).select('name').lean();
+      const assignedUser = await User.findById(uid).select('name department role deletedAt').lean();
+      if (isRestrictedScopeUser(req.user) && (!assignedUser || assignedUser.deletedAt || !isTargetUserInDepartmentScope(req.user, assignedUser))) {
+        throw new AppError('You can only assign expenses within your access scope', 403, 'FORBIDDEN');
+      }
       item.user = assignedUser?._id || null;
       item.resident = null;
       item.userName = assignedUser?.name || '';
     }
   }
   if (req.file) {
-    item.receiptUrl = filePublicPath(req.file);
+    item.receiptFile = toStoredFile(req.file);
+    item.receiptUrl = `/api/expenses/file/expense/${item._id}`;
     item.receiptName = req.file.originalname || '';
   }
 
   await item.save();
   await writeAuditLog(req, 'expense.updated', 'Expense', item._id);
-  res.json(item);
+  res.json(sanitizeStoredRecord(item));
 });
 
 const deleteExpense = asyncHandler(async (req, res) => {
+  const existing = await Expense.findById(req.params.id).lean();
+  if (!existing) throw new AppError('Expense record not found', 404, 'EXPENSE_NOT_FOUND');
+  if (isRestrictedScopeUser(req.user)) {
+    const ownerUser = existing.user ? await User.findById(existing.user).select('department role').lean() : null;
+    if (!isTargetUserInDepartmentScope(req.user, ownerUser)) {
+      throw new AppError('You can only delete expenses within your access scope', 403, 'FORBIDDEN');
+    }
+  }
   const item = await Expense.findByIdAndDelete(req.params.id);
   if (!item) throw new AppError('Expense record not found', 404, 'EXPENSE_NOT_FOUND');
   await writeAuditLog(req, 'expense.deleted', 'Expense', item._id, { stream: item.stream, amount: item.amount });
@@ -211,6 +280,13 @@ const deleteExpenseConfig = asyncHandler(async (req, res) => {
 
 // PG Residents & Rent Management
 const getPgResidents = asyncHandler(async (req, res) => {
+  if (isRestrictedScopeUser(req.user)) {
+    return res.json({
+      items: [],
+      payments: [],
+      summary: { totalResidents: 0, activeResidents: 0, monthlyRentBase: 0, depositsHeld: 0, totalCollections: 0 },
+    });
+  }
   const query = {};
   if (req.query.status && ['active', 'vacated'].includes(String(req.query.status))) {
     query.status = String(req.query.status);
@@ -259,12 +335,19 @@ const getPgResidents = asyncHandler(async (req, res) => {
   });
 });
 
+const assertPgFullScopeAccess = (reqUser) => {
+  if (isRestrictedScopeUser(reqUser)) {
+    throw new AppError('PG resident records are only manageable with organization-wide scope', 403, 'FORBIDDEN');
+  }
+};
+
 const createPgResident = asyncHandler(async (req, res) => {
+  assertPgFullScopeAccess(req.user);
   const fullName = validators.requiredString(req.body.fullName, 'fullName', { max: 160 });
   const isFreeStay = req.body.isFreeStay === true || String(req.body.isFreeStay) === 'true';
   const noDepositRequired = req.body.noDepositRequired === true || String(req.body.noDepositRequired) === 'true';
 
-  const resident = await PgResident.create({
+  const resident = new PgResident({
     fullName,
     phone: validators.optionalString(req.body.phone, 'phone', { max: 40 }) || '',
     monthlyRent: isFreeStay ? 0 : Math.max(0, Number(req.body.monthlyRent || 0)),
@@ -272,17 +355,23 @@ const createPgResident = asyncHandler(async (req, res) => {
     securityDeposit: noDepositRequired ? 0 : Math.max(0, Number(req.body.securityDeposit || 0)),
     noDepositRequired,
     emergencyContact: validators.optionalString(req.body.emergencyContact, 'emergencyContact', { max: 240 }) || '',
-    aadhaarUrl: filePublicPath(req.file),
+    aadhaarUrl: '',
     aadhaarName: req.file?.originalname || '',
+    aadhaarFile: req.file ? toStoredFile(req.file) : null,
     status: 'active',
     createdBy: req.user._id,
   });
+  if (req.file) {
+    resident.aadhaarUrl = `/api/expenses/file/resident/${resident._id}`;
+  }
+  await resident.save();
 
   await writeAuditLog(req, 'pg_resident.created', 'PgResident', resident._id, { fullName });
-  res.status(201).json(resident);
+  res.status(201).json(sanitizeStoredRecord(resident));
 });
 
 const updatePgResident = asyncHandler(async (req, res) => {
+  assertPgFullScopeAccess(req.user);
   const resident = await PgResident.findById(req.params.id);
   if (!resident) throw new AppError('Resident not found', 404, 'RESIDENT_NOT_FOUND');
 
@@ -295,16 +384,18 @@ const updatePgResident = asyncHandler(async (req, res) => {
   if (req.body.emergencyContact !== undefined) resident.emergencyContact = String(req.body.emergencyContact || '').trim();
   if (req.body.status !== undefined) resident.status = validators.enumValue(req.body.status, ['active', 'vacated'], 'status');
   if (req.file) {
-    resident.aadhaarUrl = filePublicPath(req.file);
+    resident.aadhaarFile = toStoredFile(req.file);
+    resident.aadhaarUrl = `/api/expenses/file/resident/${resident._id}`;
     resident.aadhaarName = req.file.originalname || '';
   }
 
   await resident.save();
   await writeAuditLog(req, 'pg_resident.updated', 'PgResident', resident._id, { status: resident.status });
-  res.json(resident);
+  res.json(sanitizeStoredRecord(resident));
 });
 
 const deletePgResident = asyncHandler(async (req, res) => {
+  assertPgFullScopeAccess(req.user);
   const resident = await PgResident.findByIdAndDelete(req.params.id);
   if (!resident) throw new AppError('Resident not found', 404, 'RESIDENT_NOT_FOUND');
   await PgPayment.deleteMany({ resident: resident._id });
@@ -313,6 +404,7 @@ const deletePgResident = asyncHandler(async (req, res) => {
 });
 
 const createPgPayment = asyncHandler(async (req, res) => {
+  assertPgFullScopeAccess(req.user);
   const residentId = validators.objectId(req.body.residentId, 'residentId');
   const resident = await PgResident.findById(residentId);
   if (!resident) throw new AppError('Selected resident not found', 404, 'RESIDENT_NOT_FOUND');
@@ -328,27 +420,81 @@ const createPgPayment = asyncHandler(async (req, res) => {
   validators.ensure(Number.isFinite(amount) && amount > 0, 'Amount must be greater than 0', 'amount');
   const paymentMethod = validators.requiredString(req.body.paymentMethod, 'paymentMethod', { max: 100 });
 
-  const payment = await PgPayment.create({
+  const payment = new PgPayment({
     resident: resident._id,
     paymentType,
     paymentDate,
     amount,
     periodDescription: validators.optionalString(req.body.periodDescription, 'periodDescription', { max: 200 }) || '',
     paymentMethod,
-    receiptUrl: filePublicPath(req.file),
+    receiptUrl: '',
     receiptName: req.file?.originalname || '',
+    receiptFile: req.file ? toStoredFile(req.file) : null,
     createdBy: req.user._id,
   });
+  if (req.file) {
+    payment.receiptUrl = `/api/expenses/file/payment/${payment._id}`;
+  }
+  await payment.save();
 
   await writeAuditLog(req, 'pg_payment.created', 'PgPayment', payment._id, { residentId, amount, paymentType });
-  res.status(201).json(payment);
+  res.status(201).json(sanitizeStoredRecord(payment));
 });
 
 const deletePgPayment = asyncHandler(async (req, res) => {
+  assertPgFullScopeAccess(req.user);
   const payment = await PgPayment.findByIdAndDelete(req.params.id);
   if (!payment) throw new AppError('Payment record not found', 404, 'PAYMENT_NOT_FOUND');
   await writeAuditLog(req, 'pg_payment.deleted', 'PgPayment', payment._id);
   res.json({ message: 'Payment removed' });
+});
+
+const getExpenseFile = asyncHandler(async (req, res) => {
+  const kind = String(req.params.kind || '').trim();
+  const id = validators.objectId(req.params.id, 'file id');
+
+  if (kind === 'expense') {
+    const expense = await Expense.findById(id).select('+receiptFile.data user receiptName').lean();
+    if (!expense || !expense.receiptFile?.data) {
+      throw new AppError('Receipt file not found', 404, 'FILE_NOT_FOUND');
+    }
+    if (isRestrictedScopeUser(req.user)) {
+      const ownerUser = expense.user ? await User.findById(expense.user).select('department role').lean() : null;
+      if (!isTargetUserInDepartmentScope(req.user, ownerUser)) {
+        throw new AppError('You do not have permission to view this receipt', 403, 'FORBIDDEN');
+      }
+    }
+    if (!sendStoredFile(res, expense.receiptFile, { fallbackName: expense.receiptName || 'receipt' })) {
+      throw new AppError('Receipt file is empty or unavailable', 404, 'FILE_NOT_FOUND');
+    }
+    return;
+  }
+
+  if (kind === 'resident') {
+    assertPgFullScopeAccess(req.user);
+    const resident = await PgResident.findById(id).select('+aadhaarFile.data aadhaarName').lean();
+    if (!resident || !resident.aadhaarFile?.data) {
+      throw new AppError('Resident document not found', 404, 'FILE_NOT_FOUND');
+    }
+    if (!sendStoredFile(res, resident.aadhaarFile, { fallbackName: resident.aadhaarName || 'aadhaar' })) {
+      throw new AppError('Resident document is empty or unavailable', 404, 'FILE_NOT_FOUND');
+    }
+    return;
+  }
+
+  if (kind === 'payment') {
+    assertPgFullScopeAccess(req.user);
+    const payment = await PgPayment.findById(id).select('+receiptFile.data receiptName').lean();
+    if (!payment || !payment.receiptFile?.data) {
+      throw new AppError('Payment receipt not found', 404, 'FILE_NOT_FOUND');
+    }
+    if (!sendStoredFile(res, payment.receiptFile, { fallbackName: payment.receiptName || 'payment-receipt' })) {
+      throw new AppError('Payment receipt is empty or unavailable', 404, 'FILE_NOT_FOUND');
+    }
+    return;
+  }
+
+  throw new AppError('Invalid file category', 400, 'INVALID_FILE_KIND');
 });
 
 module.exports = {
@@ -356,6 +502,7 @@ module.exports = {
   createExpense,
   updateExpense,
   deleteExpense,
+  getExpenseFile,
   getExpenseConfigs,
   createExpenseConfig,
   deleteExpenseConfig,

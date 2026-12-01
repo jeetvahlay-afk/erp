@@ -1,7 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
+
+process.env.NODE_ENV = 'test';
+process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/teamhub_test';
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-with-at-least-thirty-two-characters';
+
 const Attendance = require('../src/models/Attendance');
+const Settings = require('../src/models/Settings');
+const { resolveShiftDetails } = require('../src/controllers/attendanceController');
+const { getISTComponents } = require('../src/utils/date');
 
 test('Attendance model: 3rd late penalty cuts 4.5 hours and sets status to Half Day', async () => {
   const loginTime = new Date('2026-11-21T09:30:00Z');
@@ -66,4 +74,26 @@ test('Attendance model: preserves lateReason and lateReasonSubmittedAt', async (
   assert.equal(attendance.lateReason, 'Heavy traffic on highway due to construction');
   assert.equal(attendance.lateReasonSubmittedAt.getTime(), submittedAt.getTime());
   assert.equal(attendance.isLateCheckIn, true);
+});
+
+test('resolveShiftDetails maps morning day-shift check-ins to current IST day and night-shift pre-cutoff to previous day', async (t) => {
+  t.mock.method(Settings, 'findOne', () => ({
+    lean: async () => ({
+      config: [
+        { id: 'day-1', shiftName: 'day shift', startTime: '09:30', endTime: '19:00', isNightShift: false },
+        { id: 'night-1', shiftName: 'night shift', startTime: '20:30', endTime: '06:00', isNightShift: true },
+      ],
+    }),
+  }));
+
+  // 2026-11-30 09:41 IST = 2026-11-30 04:11 UTC
+  const sampleNow = new Date('2026-11-30T04:11:00.000Z');
+
+  const dayShift = await resolveShiftDetails({ shift: 'day-1' }, sampleNow);
+  const dayIst = getISTComponents(dayShift.logicalDate);
+  assert.equal(`${dayIst.year}-${dayIst.month + 1}-${dayIst.date}`, '2026-11-30');
+
+  const nightShift = await resolveShiftDetails({ shift: 'night-1' }, sampleNow);
+  const nightIst = getISTComponents(nightShift.logicalDate);
+  assert.equal(`${nightIst.year}-${nightIst.month + 1}-${nightIst.date}`, '2026-11-29');
 });

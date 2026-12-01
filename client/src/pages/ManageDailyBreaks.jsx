@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { feedback } from '../lib/feedback';
 import {
   Avatar,
@@ -53,6 +54,8 @@ const isValidPickerDate = (val) => {
 };
 
 const ManageDailyBreaks = () => {
+  const { user } = useAuth();
+  const isDepartmentScoped = user?.dataScope === 'department' && Boolean(user?.department);
   const [selectedDate, setSelectedDate] = useState(today);
   const [dateInput, setDateInput] = useState(today);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -114,18 +117,39 @@ const ManageDailyBreaks = () => {
   };
 
   const save = () => {
-    if (!editing.breakType.trim() || !editing.fromTime || !editing.toTime) {
-      feedback.error('Break name and time window are required.');
+    const cleanName = String(editing?.breakType || '').trim();
+    const hasWindow = Boolean(editing?.fromTime && editing?.toTime);
+    const durationNum = editing?.duration !== undefined && editing?.duration !== null && editing?.duration !== ''
+      ? Number(editing.duration)
+      : null;
+    const hasValidDuration = durationNum !== null && Number.isFinite(durationNum) && durationNum >= 1 && durationNum <= 240;
+
+    if (!cleanName || (!hasWindow && !hasValidDuration)) {
+      feedback.error('Break name and a valid start/end time window are required.');
       return;
     }
-    if (editing.fromTime >= editing.toTime) {
+    if (hasWindow && editing.fromTime >= editing.toTime) {
       feedback.error('End time must be after start time.');
       return;
     }
-    const next = breaks.some((item) => item.id === editing.id)
-      ? breaks.map((item) => (item.id === editing.id ? editing : item))
-      : [...breaks, editing];
-    persist(next.sort((a, b) => a.fromTime.localeCompare(b.fromTime)));
+
+    const entry = {
+      ...editing,
+      breakType: cleanName,
+      ...(hasWindow ? { fromTime: editing.fromTime, toTime: editing.toTime } : {}),
+    };
+    if (hasWindow) delete entry.duration;
+
+    const next = breaks.some((item) => item.id === entry.id)
+      ? breaks.map((item) => (item.id === entry.id ? entry : item))
+      : [...breaks, entry];
+    persist(
+      next.sort(
+        (a, b) =>
+          String(a.fromTime || '').localeCompare(String(b.fromTime || ''))
+          || String(a.breakType || '').localeCompare(String(b.breakType || ''))
+      )
+    );
   };
 
   const remove = async (item) => {
@@ -215,6 +239,11 @@ const ManageDailyBreaks = () => {
         breadcrumbs={['Administration', 'Daily Breaks']}
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
+            {isDepartmentScoped && (
+              <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200/70 text-xs font-semibold">
+                {user.department} Department
+              </span>
+            )}
             <div className="inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xs overflow-hidden">
               <button
                 type="button"
@@ -260,7 +289,7 @@ const ManageDailyBreaks = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Break Windows */}
         <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-          <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
                 <Coffee size={20} />
@@ -310,7 +339,7 @@ const ManageDailyBreaks = () => {
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => setEditing({ ...item })}
+                        onClick={() => setEditing({ fromTime: '', toTime: '', ...item })}
                         className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
                       >
                         <Edit2 size={14} />
@@ -486,6 +515,7 @@ const ManageDailyBreaks = () => {
                           </strong>
                           <span className="text-[11px] text-slate-400">
                             {req.user?.employeeId || 'ID Pending'}
+                            {req.user?.department ? ` · ${req.user.department}` : ''}
                           </span>
                         </div>
                       </div>
@@ -565,19 +595,19 @@ const ManageDailyBreaks = () => {
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700">Break Name *</label>
               <input
-                value={editing.breakType}
+                value={editing.breakType || ''}
                 onChange={(e) => setEditing({ ...editing, breakType: e.target.value })}
                 placeholder="Enter break name"
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-700">Start Time *</label>
                 <input
                   type="time"
-                  value={editing.fromTime}
+                  value={editing.fromTime || ''}
                   onChange={(e) => setEditing({ ...editing, fromTime: e.target.value })}
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
                 />
@@ -587,7 +617,7 @@ const ManageDailyBreaks = () => {
                 <label className="text-xs font-semibold text-slate-700">End Time *</label>
                 <input
                   type="time"
-                  value={editing.toTime}
+                  value={editing.toTime || ''}
                   onChange={(e) => setEditing({ ...editing, toTime: e.target.value })}
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
                 />

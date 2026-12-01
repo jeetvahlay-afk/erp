@@ -1,5 +1,7 @@
 const bcrypt = require('bcryptjs');
 const SalaryStructure = require('../models/SalaryStructure');
+const Payroll = require('../models/Payroll');
+const RecruitmentManagement = require('../models/RecruitmentManagement');
 const Settings = require('../models/Settings');
 const User = require('../models/User');
 const asyncHandler = require('../utils/asyncHandler');
@@ -7,90 +9,193 @@ const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
 const pick = require('../utils/pick');
 const { writeAuditLog } = require('../services/auditService');
+const { buildDepartmentUserQuery, isTargetUserInDepartmentScope } = require('../utils/departmentScope');
+const {
+  DEFAULT_SALARY_DAYS,
+  calcFromCtc,
+  resolveEmployeeCtc,
+  round2,
+} = require('../utils/salaryStructure');
 
 const ACCESS_SETTINGS_TYPE = 'salary-structure-access';
 
 const MONEY_FIELDS = [
-  'monthlyCtc', 'baseSalary', 'da', 'hra', 'conveyance', 'transportAllowance', 'medical',
-  'securityAllowance', 'special', 'otherAllowances', 'pfDeduction', 'ptDeduction',
-  'taxDeduction', 'securityDeposit', 'otherDeductions',
+  'monthlyCtc', 'baseSalary', 'da', 'hra', 'conveyance', 'medical', 'special',
+  'pfDeduction', 'ptDeduction', 'taxDeduction', 'advance',
 ];
 
-const sanitizeCustomFields = (fields) => {
-  if (!Array.isArray(fields)) return [];
-  return fields
-    .filter((f) => f && f.key && f.label && (f.category === 'earning' || f.category === 'deduction'))
-    .slice(0, 30)
-    .map((f) => ({
-      key: String(f.key).trim().slice(0, 60),
-      label: String(f.label).trim().slice(0, 80),
-      category: f.category,
-      amount: Math.max(0, Number(f.amount || 0)),
-      enabled: f.enabled !== false,
-    }));
+const buildNormalizedSalaryPayload = ({ user, candidate = null, structure = null, latestSlip = null }) => {
+  const { ctc, ctcSource, hasExplicitSalary } = resolveEmployeeCtc({
+    employee: user,
+    candidate,
+    structure,
+    latestSlip,
+  });
+
+  const ctcType = structure?.ctcType === 'annual' ? 'annual' : 'monthly';
+  const split = calcFromCtc(ctc, ctcType);
+  const salaryDays = Number(structure?.salaryDays ?? user?.salaryDays ?? DEFAULT_SALARY_DAYS) || DEFAULT_SALARY_DAYS;
+  const officeLocation = structure?.officeLocation || user?.officeLocation || candidate?.branch || '';
+
+  const hasSavedStructure = Boolean(structure && structure._id);
+  const compSum = hasSavedStructure
+    ? round2(
+        Number(structure.baseSalary || 0)
+        + Number(structure.da || 0)
+        + Number(structure.hra || 0)
+        + Number(structure.conveyance || 0)
+        + Number(structure.medical || 0)
+        + Number(structure.special || 0)
+      )
+    : 0;
+
+  const useStructureComponents = hasSavedStructure && compSum > 0;
+  const baseSalary = useStructureComponents ? round2(structure.baseSalary) : split.basic;
+  const da = useStructureComponents ? round2(structure.da) : split.da;
+  const hra = useStructureComponents ? round2(structure.hra) : split.hra;
+  const conveyance = useStructureComponents ? round2(structure.conveyance) : split.conveyance;
+  const medical = useStructureComponents ? round2(structure.medical) : split.medical;
+  const special = useStructureComponents ? round2(structure.special) : split.special;
+
+  const pfDeduction = round2(structure?.pfDeduction || 0);
+  const ptDeduction = round2(structure?.ptDeduction || 0);
+  const taxDeduction = round2(structure?.taxDeduction || 0);
+  const advance = round2(structure?.advance || 0);
+
+  const totalAllowance = round2(da + hra + conveyance + medical + special);
+  const totalDeduction = round2(pfDeduction + ptDeduction + taxDeduction);
+  const gross = round2(baseSalary + totalAllowance);
+  const netSalary = Math.max(0, round2(gross - totalDeduction - advance));
+
+  return {
+    user: user._id,
+    monthlyCtc: ctc,
+    ctcType,
+    ctcSource,
+    hasExplicitSalary,
+    autoSplitApplied: !useStructureComponents,
+    baseSalary,
+    da,
+    hra,
+    conveyance,
+    medical,
+    special,
+    pfDeduction,
+    ptDeduction,
+    taxDeduction,
+    advance,
+    salaryDays,
+    officeLocation,
+    totalAllowance,
+    totalDeduction,
+    grossSalary: gross,
+    netSalary,
+    pan: user?.pan || '',
+    designation: user?.designation || '',
+  };
 };
+
+const getSalaryRoster = asyncHandler(async (req, res) => {
+  const userQuery = buildDepartmentUserQuery(req.user, { isActive: true, deletedAt: null });
+
+  const users = await User.find(userQuery)
+    .select('_id name employeeId email role department designation pan baseSalary salaryDays officeLocation probationCandidateId profileImage isActive')
+    .sort({ name: 1 })
+    .lean();
+
+  const userIds = users.map((u) => u._id);
+  const candidateIds = users.map((u) => u.probationCandidateId).filter(Boolean);
+
+  const [structures, latestSlips, candidates] = await Promise.all([
+    SalaryStructure.find({ user: { $in: userIds } }).lean(),
+    Payroll.aggregate([
+      { $match: { user: { $in: userIds } } },
+      { $sort: { month: -1, createdAt: -1 } },
+      { $group: { _id: '$user', doc: { $first: '$$ROOT' } } },
+    ]),
+    candidateIds.length
+      ? RecruitmentManagement.find({ _id: { $in: candidateIds } }).select('_id branch salaryStructure').lean()
+      : [],
+  ]);
+
+  const structureByUser = new Map(structures.map((s) => [String(s.user), s]));
+  const slipByUser = new Map(latestSlips.map((entry) => [String(entry._id), entry.doc]));
+  const candidateById = new Map(candidates.map((c) => [String(c._id), c]));
+
+  const roster = users.map((user) => {
+    const structure = structureByUser.get(String(user._id)) || null;
+    const latestSlip = slipByUser.get(String(user._id)) || null;
+    const candidate = user.probationCandidateId ? candidateById.get(String(user.probationCandidateId)) || null : null;
+    const resolved = buildNormalizedSalaryPayload({ user, candidate, structure, latestSlip });
+    return {
+      ...user,
+      officeLocation: resolved.officeLocation,
+      salaryDays: resolved.salaryDays,
+      resolvedSalary: resolved,
+    };
+  });
+
+  res.json(roster);
+});
 
 const getSalaryStructure = asyncHandler(async (req, res) => {
   validators.objectId(req.params.userId, 'user id');
-  const targetUser = await User.findById(req.params.userId).select('department pan designation baseSalary').lean();
-  if (req.user?.dataScope === 'department' && req.user.department) {
-    if (!targetUser || targetUser.department !== req.user.department) {
-      throw new AppError('You can only view salary structures for employees in your department', 403, 'FORBIDDEN');
-    }
+  const targetUser = await User.findById(req.params.userId)
+    .select('_id department role pan designation baseSalary salaryDays officeLocation probationCandidateId')
+    .lean();
+  if (!targetUser) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+
+  if (!isTargetUserInDepartmentScope(req.user, targetUser)) {
+    throw new AppError('You can only view salary structures for employees in your department', 403, 'FORBIDDEN');
   }
-  const structure = await SalaryStructure.findOne({ user: req.params.userId }).lean();
-  res.json(structure ? {
-    ...structure,
-    pan: targetUser?.pan || '',
-    designation: targetUser?.designation || '',
-  } : {
-    user: req.params.userId,
-    monthlyCtc: targetUser?.baseSalary || 0,
-    baseSalary: 0,
-    da: 0,
-    hra: 0,
-    conveyance: 0,
-    transportAllowance: 0,
-    medical: 0,
-    securityAllowance: 0,
-    special: 0,
-    otherAllowances: 0,
-    pfDeduction: 0,
-    ptDeduction: 0,
-    taxDeduction: 0,
-    securityDeposit: 0,
-    otherDeductions: 0,
-    totalAllowance: 0,
-    totalDeduction: 0,
-    netSalary: 0,
-    pan: targetUser?.pan || '',
-    designation: targetUser?.designation || '',
+
+  const [structure, latestSlip, candidate] = await Promise.all([
+    SalaryStructure.findOne({ user: req.params.userId }).lean(),
+    Payroll.findOne({ user: req.params.userId }).sort({ month: -1, createdAt: -1 }).lean(),
+    targetUser.probationCandidateId
+      ? RecruitmentManagement.findById(targetUser.probationCandidateId).select('branch salaryStructure').lean()
+      : null,
+  ]);
+
+  const payload = buildNormalizedSalaryPayload({
+    user: targetUser,
+    candidate,
+    structure,
+    latestSlip,
   });
+
+  res.json(structure ? { ...structure, ...payload } : payload);
 });
 
 const upsertSalaryStructure = asyncHandler(async (req, res) => {
   validators.objectId(req.body.userId, 'user id');
   const user = await User.findOne({ _id: req.body.userId, deletedAt: null });
   if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
-  if (req.user?.dataScope === 'department' && req.user.department && user.department !== req.user.department) {
+  if (!isTargetUserInDepartmentScope(req.user, user)) {
     throw new AppError('You can only update salary structures for employees in your department', 403, 'FORBIDDEN');
   }
 
   const values = pick(req.body, MONEY_FIELDS);
   MONEY_FIELDS.forEach((field) => {
-    values[field] = validators.number(values[field] ?? 0, field, { min: 0 });
+    values[field] = round2(validators.number(values[field] ?? 0, field, { min: 0 }));
   });
 
-  const enabledFields = Array.isArray(req.body.enabledFields)
-    ? req.body.enabledFields.map((k) => String(k).trim()).filter(Boolean)
-    : undefined;
-  const customFields = Array.isArray(req.body.customFields)
-    ? sanitizeCustomFields(req.body.customFields)
-    : undefined;
+  const ctcType = req.body.ctcType === 'annual' ? 'annual' : 'monthly';
+  const salaryDays = validators.number(req.body.salaryDays ?? user.salaryDays ?? DEFAULT_SALARY_DAYS, 'salaryDays', {
+    min: 0,
+    max: 31,
+  });
+  const officeLocation = req.body.officeLocation !== undefined
+    ? String(req.body.officeLocation || '').trim().slice(0, 120)
+    : (user.officeLocation || '');
 
-  const updateSet = { ...values, updatedBy: req.user._id };
-  if (enabledFields !== undefined) updateSet.enabledFields = enabledFields;
-  if (customFields !== undefined) updateSet.customFields = customFields;
+  const updateSet = {
+    ...values,
+    ctcType,
+    salaryDays,
+    officeLocation,
+    updatedBy: req.user._id,
+  };
 
   const structure = await SalaryStructure.findOneAndUpdate(
     { user: req.body.userId },
@@ -98,45 +203,38 @@ const upsertSalaryStructure = asyncHandler(async (req, res) => {
     { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
   );
 
-  const isEnabled = (fieldKey) => !Array.isArray(structure.enabledFields) || structure.enabledFields.includes(fieldKey);
-  const customEarnSum = (structure.customFields || [])
-    .filter((f) => f.category === 'earning' && f.enabled !== false)
-    .reduce((sum, f) => sum + Number(f.amount || 0), 0);
-  const customDedSum = (structure.customFields || [])
-    .filter((f) => f.category === 'deduction' && f.enabled !== false)
-    .reduce((sum, f) => sum + Number(f.amount || 0), 0);
+  const monthlyEquivalentCtc = ctcType === 'annual'
+    ? calcFromCtc(structure.monthlyCtc, 'annual').gross
+    : round2(structure.monthlyCtc ?? (structure.baseSalary + structure.totalAllowance));
 
-  structure.totalAllowance =
-    (isEnabled('da') ? structure.da || 0 : 0)
-    + (isEnabled('hra') ? structure.hra || 0 : 0)
-    + (isEnabled('conveyance') ? structure.conveyance || 0 : 0)
-    + (isEnabled('transportAllowance') ? structure.transportAllowance || 0 : 0)
-    + (isEnabled('medical') ? structure.medical || 0 : 0)
-    + (isEnabled('securityAllowance') ? structure.securityAllowance || 0 : 0)
-    + (isEnabled('special') ? structure.special || 0 : 0)
-    + (isEnabled('otherAllowances') ? structure.otherAllowances || 0 : 0)
-    + customEarnSum;
-  structure.totalDeduction =
-    (isEnabled('pfDeduction') ? structure.pfDeduction || 0 : 0)
-    + (isEnabled('ptDeduction') ? structure.ptDeduction || 0 : 0)
-    + (isEnabled('taxDeduction') ? structure.taxDeduction || 0 : 0)
-    + (isEnabled('securityDeposit') ? structure.securityDeposit || 0 : 0)
-    + (isEnabled('otherDeductions') ? structure.otherDeductions || 0 : 0)
-    + customDedSum;
-  const activeBase = isEnabled('baseSalary') ? (structure.baseSalary || 0) : 0;
-  structure.netSalary = Math.max(0, activeBase + structure.totalAllowance - structure.totalDeduction);
-  await structure.save();
-
-  const userUpdate = { baseSalary: structure.monthlyCtc || structure.baseSalary };
+  const userUpdate = {
+    baseSalary: monthlyEquivalentCtc,
+    salaryDays,
+    officeLocation,
+  };
   if (req.body.pan !== undefined) {
     userUpdate.pan = String(req.body.pan || '').trim().toUpperCase().slice(0, 20);
   }
   if (req.body.designation !== undefined && String(req.body.designation).trim()) {
     userUpdate.designation = String(req.body.designation).trim().slice(0, 120);
   }
+
   await User.findByIdAndUpdate(req.body.userId, { $set: userUpdate });
-  await writeAuditLog(req, 'salary.updated', 'SalaryStructure', structure._id, { userId: req.body.userId });
-  res.status(200).json({ ...structure.toObject(), pan: userUpdate.pan ?? user.pan ?? '' });
+  await writeAuditLog(req, 'salary.updated', 'SalaryStructure', structure._id, {
+    userId: req.body.userId,
+    ctcType,
+  });
+
+  res.status(200).json({
+    ...structure.toObject(),
+    pan: userUpdate.pan ?? user.pan ?? '',
+    designation: userUpdate.designation ?? user.designation ?? '',
+    officeLocation,
+    salaryDays,
+    ctcSource: 'structure',
+    hasExplicitSalary: true,
+    grossSalary: round2((structure.baseSalary || 0) + (structure.totalAllowance || 0)),
+  });
 });
 
 const getSalaryAccessStatus = asyncHandler(async (_req, res) => {
@@ -199,6 +297,7 @@ const updateSalaryAccessCredentials = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  getSalaryRoster,
   getSalaryStructure,
   upsertSalaryStructure,
   getSalaryAccessStatus,

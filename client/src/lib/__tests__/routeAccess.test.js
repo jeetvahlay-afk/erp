@@ -2,18 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { canAccessRoute, firstAssignedRoute, isAdministrator } from '../routeAccess';
 
 describe('route access', () => {
-  it('keeps administrator recovery access independent of route assignments', () => {
+  it('keeps administrator recovery access independent of route assignments and lands everyone on employee dashboard', () => {
     const admin = { role: 'Admin', allowedRoutes: [] };
     expect(isAdministrator(admin)).toBe(true);
     expect(canAccessRoute(admin, '/configurations')).toBe(true);
-    expect(firstAssignedRoute(admin)).toBe('/dashboard/admin');
+    expect(firstAssignedRoute(admin)).toBe('/dashboard/employee');
   });
 
-  it('requires explicit route assignment for non-administrators', () => {
+  it('requires explicit route assignment for non-administrators while defaulting home to employee dashboard', () => {
     const employee = { role: 'user', allowedRoutes: ['/attendance'] };
     expect(canAccessRoute(employee, '/attendance')).toBe(true);
     expect(canAccessRoute(employee, '/leaves')).toBe(false);
-    expect(firstAssignedRoute(employee)).toBe('/attendance');
+    expect(canAccessRoute(employee, '/dashboard/employee')).toBe(true);
+    expect(firstAssignedRoute(employee)).toBe('/dashboard/employee');
   });
 
   it('maps detail URLs to their assigned parent route', () => {
@@ -23,14 +24,15 @@ describe('route access', () => {
     expect(canAccessRoute(hr, '/interview/507f1f77bcf86cd799439011')).toBe(false);
   });
 
-  it('uses sidebar module assignments for task and mail sub-pages', () => {
-    const employee = { role: 'user', allowedRoutes: ['/tasks', '/mail/inbox'] };
+  it('uses sidebar module assignments for task sub-pages', () => {
+    const employee = { role: 'user', allowedRoutes: ['/tasks'] };
     expect(canAccessRoute(employee, '/tasks/kanban')).toBe(true);
-    expect(canAccessRoute(employee, '/mail/sent')).toBe(true);
+    expect(canAccessRoute(employee, '/tasks/pending')).toBe(true);
   });
 
-  it('sends an unassigned employee to the restricted page', () => {
-    expect(firstAssignedRoute({ role: 'user', allowedRoutes: [] })).toBe('/unauthorized');
+  it('lands users without extra assigned routes on the employee dashboard by default', () => {
+    expect(firstAssignedRoute({ role: 'user', allowedRoutes: [] })).toBe('/dashboard/employee');
+    expect(canAccessRoute({ role: 'user', allowedRoutes: [] }, '/dashboard/employee')).toBe(true);
   });
 
   it('allows appearance and theme settings for all users while restricting system configurations', () => {

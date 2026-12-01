@@ -1,14 +1,57 @@
 const crypto = require('crypto');
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
+const env = require('../config/env');
 const AssessmentCandidate = require('../models/AssessmentCandidate');
 const Interview = require('../models/Interview');
 const assessmentData = require('../data/assessmentQuestions.json');
 const AppError = require('../utils/AppError');
+const { toStoredFile } = require('../models/shared/storedFileSchema');
 const { sendSystemEmail } = require('../services/mailService');
 const { writeAuditLog } = require('../services/auditService');
 const logger = require('../utils/logger');
+
+const signCandidateToken = (candidate) => jwt.sign(
+  {
+    type: 'assessment_candidate',
+    candidateId: String(candidate._id),
+    candidateCode: String(candidate.candidateCode || '').toUpperCase(),
+    email: candidate.email,
+  },
+  env.jwtSecret,
+  {
+    expiresIn: '6h',
+    issuer: 'teamhub-erp',
+    audience: 'teamhub-assessment',
+  },
+);
+
+const requireCandidateAuth = (req, _res, next) => {
+  try {
+    const authorization = req.get('authorization') || '';
+    const [scheme, bearerToken] = authorization.split(' ');
+    if (scheme !== 'Bearer' || !bearerToken) {
+      return next(new AppError('Candidate authentication is required. Please sign in at the Assessment Desk.', 401, 'CANDIDATE_AUTH_REQUIRED'));
+    }
+    const decoded = jwt.verify(bearerToken, env.jwtSecret, {
+      issuer: 'teamhub-erp',
+      audience: 'teamhub-assessment',
+    });
+    const requestedCode = String(req.params.candidateCode || '').trim().toUpperCase();
+    if (
+      decoded?.type !== 'assessment_candidate' ||
+      (requestedCode && String(decoded.candidateCode || '').toUpperCase() !== requestedCode)
+    ) {
+      return next(new AppError('You do not have permission to access this assessment session.', 403, 'FORBIDDEN'));
+    }
+    req.assessmentCandidate = decoded;
+    return next();
+  } catch (_err) {
+    return next(new AppError('Your assessment session has expired. Please sign in again.', 401, 'INVALID_CANDIDATE_TOKEN'));
+  }
+};
 
 const POSITION_TITLES = {
   digital_marketing: 'Digital Marketing Executive',
@@ -241,6 +284,13 @@ const syncCandidateToRecruitment = async (candidate) => {
           ],
         };
 
+    let cvFile = candidate.cvFile && candidate.cvFile.data ? candidate.cvFile : null;
+    if (!cvFile && candidate._id && candidate.cvUrl) {
+      const q = AssessmentCandidate.findById(candidate._id);
+      const withCv = typeof q?.select === 'function' ? await q.select('+cvFile.data').lean() : await q;
+      if (withCv?.cvFile?.data) cvFile = withCv.cvFile;
+    }
+
     const updateDoc = {
       candidateName: candidate.fullName.trim(),
       email: candidate.email.trim().toLowerCase(),
@@ -257,6 +307,7 @@ const syncCandidateToRecruitment = async (candidate) => {
       experience: candidate.totalExperience || (candidate.course ? `Course: ${candidate.course} (${candidate.college || 'N/A'})` : '') || 'Fresher',
       experienceType: candidate.candidateType || 'Fresher',
       cvUrl: candidate.cvUrl || '',
+      ...(cvFile ? { cvFile } : {}),
       address: candidate.currentLocation || '',
       interviewScore: scoreStr,
       assessmentScore: scoreStr,
@@ -278,6 +329,18 @@ const syncCandidateToRecruitment = async (candidate) => {
       { $set: updateDoc },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
+
+    if (interviewDoc && cvFile) {
+      const dbCvUrl = `/api/interviews/${interviewDoc._id}/cv`;
+      if (interviewDoc.cvUrl !== dbCvUrl) {
+        await Interview.updateOne({ _id: interviewDoc._id }, { $set: { cvUrl: dbCvUrl } });
+        interviewDoc.cvUrl = dbCvUrl;
+      }
+      if (candidate.cvUrl !== dbCvUrl) {
+        candidate.cvUrl = dbCvUrl;
+        await AssessmentCandidate.updateOne({ _id: candidate._id }, { $set: { cvUrl: dbCvUrl } });
+      }
+    }
 
     if (interviewDoc && (!candidate.interviewId || String(candidate.interviewId) !== String(interviewDoc._id))) {
       candidate.interviewId = interviewDoc._id;
@@ -566,8 +629,9 @@ const registerCandidate = async (req, res, next) => {
       if (religion) candidate.religion = religion.trim();
       if (department) candidate.department = department.trim();
       if (driveLocation) candidate.driveLocation = driveLocation.trim();
-      if (req.file) {
-        candidate.cvUrl = `/uploads/documents/${req.file.filename}`;
+      if (req.file && req.file.buffer) {
+        candidate.cvFile = toStoredFile(req.file);
+        candidate.cvUrl = `/api/interviews/${candidate.interviewId || candidate._id}/cv`;
       }
       if (password && password.length >= 10) {
         const salt = await bcrypt.genSalt(10);
@@ -634,10 +698,12 @@ const registerCandidate = async (req, res, next) => {
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    // Uploaded CV URL if uploaded, or pull from Daily Candidate
+    // Uploaded CV stored in database, or pull from Daily Candidate
     let cvUrl = '';
-    if (req.file) {
-      cvUrl = `/uploads/documents/${req.file.filename}`;
+    let cvFile = null;
+    if (req.file && req.file.buffer) {
+      cvFile = toStoredFile(req.file);
+      cvUrl = dailyCandidate ? `/api/interviews/${dailyCandidate._id}/cv` : '';
     } else if (dailyCandidate && dailyCandidate.cvUrl) {
       cvUrl = dailyCandidate.cvUrl;
     }
@@ -668,6 +734,7 @@ const registerCandidate = async (req, res, next) => {
       totalExperience: totalExperience ? totalExperience.trim() : '',
       currentLocation: currentLocation ? currentLocation.trim() : '',
       cvUrl,
+      cvFile,
       isEmailVerified: false,
       verificationOtp,
       otpExpiresAt,
@@ -922,10 +989,13 @@ const loginCandidate = async (req, res, next) => {
       }
     }
 
+    const token = signCandidateToken(candidate);
+
     return res.status(200).json({
       success: true,
       message: 'Authentication successful.',
       data: {
+        token,
         candidateCode: candidate.candidateCode,
         fullName: candidate.fullName,
         email: candidate.email,
@@ -1041,24 +1111,27 @@ const startOrGetExam = async (req, res, next) => {
     // Sort questions by questionNumber
     flatQuestions.sort((a, b) => a.questionNumber - b.questionNumber);
 
-    // Calculate remaining seconds
+    // Calculate remaining seconds; auto-submit instead of resetting if timer expired
     const totalDurationSeconds = (assessmentConfig.timeMinutes || 50) * 60;
     let remainingSeconds = totalDurationSeconds;
     if (candidate.startedAt) {
       const elapsedSeconds = Math.floor((Date.now() - new Date(candidate.startedAt).getTime()) / 1000);
       if (elapsedSeconds >= totalDurationSeconds) {
-        if (candidate.status !== 'Completed') {
-          // If expired without formal submission, restart timer so candidate is not locked out
-          candidate.startedAt = new Date();
-          candidate.tabSwitchCount = 0;
-          await candidate.save();
-          remainingSeconds = totalDurationSeconds;
-        } else {
-          remainingSeconds = 0;
-        }
-      } else {
-        remainingSeconds = Math.max(60, totalDurationSeconds - elapsedSeconds);
+        const graded = await gradeAndFinalizeCandidate(candidate);
+        return res.status(200).json({
+          success: true,
+          message: 'Assessment time expired and was submitted automatically.',
+          data: {
+            candidateCode: candidate.candidateCode,
+            fullName: candidate.fullName,
+            status: 'Completed',
+            autoSubmitted: true,
+            autoSubmittedReason: 'time_expired',
+            ...graded,
+          },
+        });
       }
+      remainingSeconds = Math.max(1, totalDurationSeconds - elapsedSeconds);
     }
 
     // Convert candidate answers map to plain object
@@ -1107,6 +1180,15 @@ const saveAnswer = async (req, res, next) => {
 
     if (candidate.status === 'Completed') {
       return next(new AppError('Assessment is already completed and answers cannot be modified.', 400));
+    }
+
+    const assessmentConfig = assessmentData.assessments[candidate.assessmentKey];
+    if (candidate.startedAt && assessmentConfig) {
+      const totalDurationSeconds = (assessmentConfig.timeMinutes || 50) * 60;
+      const elapsedSeconds = Math.floor((Date.now() - new Date(candidate.startedAt).getTime()) / 1000);
+      if (elapsedSeconds > totalDurationSeconds + 15) {
+        return next(new AppError('Assessment time limit has expired.', 400, 'ASSESSMENT_EXPIRED'));
+      }
     }
 
     if (!candidate.answers) {
@@ -1162,59 +1244,68 @@ const recordTabSwitch = async (req, res, next) => {
   }
 };
 
+// Shared grading & finalization helper used by submit, tab-switch limit, and timer expiry
+const gradeAndFinalizeCandidate = async (candidate) => {
+  const assessmentConfig = assessmentData.assessments[candidate.assessmentKey];
+  if (!assessmentConfig) {
+    throw new AppError('Assessment config not found for grading', 500);
+  }
+
+  const targetCount = assessmentConfig.totalQuestions || 30;
+  const answerKey = {};
+  if (Array.isArray(assessmentConfig.sections)) {
+    assessmentConfig.sections.forEach((sec) => {
+      if (Array.isArray(sec.questions)) {
+        sec.questions.forEach((q) => {
+          if (q.questionNumber <= targetCount) {
+            answerKey[String(q.questionNumber)] = String(q.correctAnswer).trim().toUpperCase();
+          }
+        });
+      }
+    });
+  }
+
+  let score = 0;
+  if (candidate.answers) {
+    for (const [qNum, selOpt] of candidate.answers.entries()) {
+      const correct = answerKey[String(qNum)];
+      if (correct && String(selOpt).trim().toUpperCase() === correct) {
+        score += 1;
+      }
+    }
+  }
+
+  const percentage = Math.round((score / targetCount) * 100);
+
+  let colorCategory = 'Red';
+  if (percentage >= 75) {
+    colorCategory = 'Green';
+  } else if (percentage >= 50) {
+    colorCategory = 'Yellow';
+  }
+
+  candidate.score = score;
+  candidate.totalQuestions = targetCount;
+  candidate.percentage = percentage;
+  candidate.colorCategory = colorCategory;
+  candidate.status = 'Completed';
+  candidate.completedAt = new Date();
+  await candidate.save();
+
+  await syncCandidateToRecruitment(candidate);
+
+  return {
+    score,
+    totalQuestions: targetCount,
+    percentage,
+    colorCategory,
+  };
+};
+
 // Helper: Perform evaluation & submit
 const performSubmission = async (candidate, res, next) => {
   try {
-    const assessmentConfig = assessmentData.assessments[candidate.assessmentKey];
-    if (!assessmentConfig) {
-      return next(new AppError('Assessment config not found for grading', 500));
-    }
-
-    // Build answer key according to totalQuestions defined in JSON file
-    const targetCount = assessmentConfig.totalQuestions || 30;
-    const answerKey = {};
-    if (Array.isArray(assessmentConfig.sections)) {
-      assessmentConfig.sections.forEach(sec => {
-        if (Array.isArray(sec.questions)) {
-          sec.questions.forEach(q => {
-            if (q.questionNumber <= targetCount) {
-              answerKey[String(q.questionNumber)] = String(q.correctAnswer).trim().toUpperCase();
-            }
-          });
-        }
-      });
-    }
-
-    // Calculate score
-    let score = 0;
-    if (candidate.answers) {
-      for (const [qNum, selOpt] of candidate.answers.entries()) {
-        const correct = answerKey[String(qNum)];
-        if (correct && String(selOpt).trim().toUpperCase() === correct) {
-          score += 1;
-        }
-      }
-    }
-
-    const percentage = Math.round((score / targetCount) * 100);
-
-    let colorCategory = 'Red';
-    if (percentage >= 75) {
-      colorCategory = 'Green';
-    } else if (percentage >= 50) {
-      colorCategory = 'Yellow';
-    }
-
-    candidate.score = score;
-    candidate.totalQuestions = targetCount;
-    candidate.percentage = percentage;
-    candidate.colorCategory = colorCategory;
-    candidate.status = 'Completed';
-    candidate.completedAt = new Date();
-    await candidate.save();
-
-    // Reliably sync to Recruitment Management
-    await syncCandidateToRecruitment(candidate);
+    const graded = await gradeAndFinalizeCandidate(candidate);
 
     return res.status(200).json({
       success: true,
@@ -1222,10 +1313,7 @@ const performSubmission = async (candidate, res, next) => {
       data: {
         candidateCode: candidate.candidateCode,
         fullName: candidate.fullName,
-        score,
-        totalQuestions: targetCount,
-        percentage,
-        colorCategory,
+        ...graded,
         tabSwitchCount: candidate.tabSwitchCount,
         status: candidate.status,
       },
@@ -1430,4 +1518,7 @@ module.exports = {
   syncCandidateToRecruitment,
   lookupDailyCandidate,
   findMatchingDailyCandidate,
+  requireCandidateAuth,
+  signCandidateToken,
+  gradeAndFinalizeCandidate,
 };

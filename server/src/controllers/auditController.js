@@ -1,10 +1,15 @@
 const AuditLog = require('../models/AuditLog');
 const asyncHandler = require('../utils/asyncHandler');
+const { isRestrictedScopeUser, getDepartmentScopedUserIds } = require('../utils/departmentScope');
 
 const getAuditLogs = asyncHandler(async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
   const query = {};
+  if (isRestrictedScopeUser(req.user)) {
+    const deptUserIds = await getDepartmentScopedUserIds(req.user);
+    query.actor = { $in: deptUserIds };
+  }
   if (req.query.action) query.action = req.query.action;
   if (req.query.entityType) query.entityType = req.query.entityType;
 

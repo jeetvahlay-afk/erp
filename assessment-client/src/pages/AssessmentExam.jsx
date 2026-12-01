@@ -9,6 +9,7 @@ const AssessmentExam = () => {
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
+  const [examError, setExamError] = useState('');
   const [examData, setExamData] = useState(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState({});
@@ -94,8 +95,20 @@ const AssessmentExam = () => {
 
         const res = await axios.get(`/api/assessment/${candidateCode}/exam${isRetake ? '?retake=true' : ''}`);
         const raw = res.data?.data;
-        const data = (raw && raw.questions) ? raw : (raw?.data || raw);
-        if (!data || !Array.isArray(data.questions)) return;
+        const data = (raw && (raw.questions || raw.status)) ? raw : (raw?.data || raw);
+
+        if (data?.status === 'Completed') {
+          navigate(`/assessment/${candidateCode}/complete`, {
+            replace: true,
+            state: data.autoSubmittedReason ? { autoSubmittedReason: data.autoSubmittedReason } : undefined,
+          });
+          return;
+        }
+
+        if (!data || !Array.isArray(data.questions)) {
+          setExamError('Unable to load examination questions.');
+          return;
+        }
 
         setExamData(data);
         const secs = Number(data.remainingSeconds);
@@ -106,13 +119,16 @@ const AssessmentExam = () => {
         if (data.savedAnswers && typeof data.savedAnswers === 'object') {
           setAnswers(data.savedAnswers);
         }
-
-        if (data.status === 'Completed') {
-          navigate(`/assessment/${candidateCode}/complete`, { replace: true });
+      } catch (err) {
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          sessionStorage.removeItem('assessment_candidate_token');
+          navigate('/assessment/signin', {
+            replace: true,
+            state: { candidateCode, sessionExpired: true },
+          });
           return;
         }
-      } catch (err) {
-        console.error('Failed to load exam:', err);
+        setExamError(err.response?.data?.message || 'Failed to load assessment.');
       } finally {
         setLoading(false);
       }
@@ -327,6 +343,24 @@ const AssessmentExam = () => {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
+  if (examError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#fafafa] px-4">
+        <div className="max-w-md w-full bg-white p-8 rounded-2xl shadow-sm border border-red-200 text-center">
+          <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-3" />
+          <h2 className="text-xl font-bold text-gray-900 mb-2">Unable to Start Assessment</h2>
+          <p className="text-sm text-gray-600 mb-6">{examError}</p>
+          <button
+            onClick={() => navigate('/assessment/signin')}
+            className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition cursor-pointer"
+          >
+            Go to Desk Sign In
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (loading || !examData) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#fafafa]">
@@ -346,14 +380,14 @@ const AssessmentExam = () => {
 
       {/* Top Banner if user exits Fullscreen */}
       {!isFullscreen && (
-        <div className="relative z-30 bg-blue-600 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-xs">
+        <div className="relative z-30 bg-blue-600 text-white px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shadow-xs">
           <div className="flex items-center space-x-2">
             <AlertTriangle className="w-4 h-4 text-amber-300 flex-shrink-0" />
             <span>Fullscreen mode is required for this examination. Please keep the window maximized.</span>
           </div>
           <button
             onClick={requestFullscreen}
-            className="bg-white text-blue-600 hover:bg-blue-50 px-3 py-1 rounded-md text-xs font-bold transition flex items-center space-x-1 cursor-pointer flex-shrink-0 ml-3"
+            className="bg-white text-blue-600 hover:bg-blue-50 px-3 py-1 rounded-md text-xs font-bold transition flex items-center space-x-1 cursor-pointer flex-shrink-0 sm:ml-3"
           >
             <Maximize2 className="w-3.5 h-3.5" />
             <span>Return to Fullscreen</span>
@@ -362,7 +396,7 @@ const AssessmentExam = () => {
       )}
 
       {/* TOP HEADER */}
-      <header className="relative z-10 w-full max-w-6xl mx-auto flex items-center justify-between px-6 py-4">
+      <header className="relative z-10 w-full max-w-6xl mx-auto flex items-center justify-between gap-2 px-4 sm:px-6 py-3 sm:py-4">
         {/* Logo */}
         <div className="flex items-center space-x-3">
           <VahlayEmblem />
@@ -407,7 +441,7 @@ const AssessmentExam = () => {
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-4">
         <div
           style={{ borderTopColor: 'var(--erp-primary, #2563eb)' }}
-          className="w-full max-w-5xl bg-white rounded-2xl shadow-sm border border-gray-100 border-t-4 p-6 sm:p-8"
+          className="w-full max-w-5xl bg-white rounded-2xl shadow-sm border border-gray-100 border-t-4 p-4 sm:p-8"
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             
@@ -451,7 +485,7 @@ const AssessmentExam = () => {
               </div>
 
               {/* Legend */}
-              <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-500">
+              <div className="mt-6 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
                 <div className="flex items-center space-x-1.5">
                   <span
                     style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}

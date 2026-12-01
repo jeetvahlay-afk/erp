@@ -69,16 +69,11 @@ const MyPayroll = () => {
       .filter((record) => record.paymentStatus === 'paid')
       .reduce((sum, record) => sum + Number(record.netSalary || 0), 0);
     const deductions = records.reduce((sum, record) => sum + totalValues(record.deductions), 0);
-    const securityDeposit = records.reduce(
-      (sum, record) => sum + Number(record.deductions?.securityDeposit || 0),
-      0
-    );
 
     return {
       latest,
       paid,
       deductions,
-      securityDeposit,
       statements: records.length,
     };
   }, [records]);
@@ -103,10 +98,20 @@ const MyPayroll = () => {
 
   const exportRows = filteredRecords.map((record) => ({
     month: record.month,
-    baseSalary: record.baseSalary,
-    allowances: totalValues(record.allowances),
-    deductions: totalValues(record.deductions),
+    basicPayment: record.baseSalary || 0,
+    da: record.allowances?.da || 0,
+    hra: record.allowances?.housing || 0,
+    conveyance: record.allowances?.conveyance || 0,
+    medical: record.allowances?.medical || 0,
+    special: record.allowances?.special || 0,
+    grossSalary: record.grossSalary || ((record.baseSalary || 0) + totalValues(record.allowances)),
+    pf: record.deductions?.pf || 0,
+    pt: record.deductions?.pt || 0,
+    tds: record.deductions?.tax || 0,
+    advance: record.deductions?.advance || 0,
+    totalDeductions: totalValues(record.deductions),
     netSalary: record.netSalary,
+    lopDays: record.attendance?.lopDays ?? 0,
     paymentStatus: record.paymentStatus,
     paymentDate: record.paymentDate || '',
     referenceNumber: record.referenceNumber || '',
@@ -179,15 +184,8 @@ const MyPayroll = () => {
         />
       </div>
 
-      {/* 3. Secondary Metrics: Security Deposit & Leave Balances */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-3.5">
-        <MetricCard
-          label="Accumulated Deposit"
-          value={formatCurrency(totals.securityDeposit)}
-          helper="Total security deposit deducted"
-          icon={WalletCards}
-          tone="blue"
-        />
+      {/* 3. Secondary Metrics: Leave Balances */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
         <MetricCard
           label="Unused Paid Leaves"
           value={unusedPaidLeaves !== null ? `${unusedPaidLeaves} Days` : 'Unlimited'}
@@ -263,7 +261,16 @@ const MyPayroll = () => {
                 return (
                   <Fragment key={record._id}>
                     <tr className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-2.5 pl-4 sm:pl-5 pr-2.5 font-bold text-slate-900">{record.month}</td>
+                      <td className="py-2.5 pl-4 sm:pl-5 pr-2.5 font-bold text-slate-900">
+                        <div className="flex items-center gap-1.5">
+                          <span>{record.month}</span>
+                          {Number(record.attendance?.lopDays || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[9px] font-bold">
+                              LOP {record.attendance.lopDays}d
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-2.5 px-2.5 text-slate-600">
                         {formatCurrency(record.baseSalary)}
                       </td>
@@ -326,40 +333,30 @@ const MyPayroll = () => {
                         <td colSpan={9} className="py-4 px-6">
                           <div className="bg-white p-4.5 rounded-xl border border-slate-200/80 space-y-4">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                              <div>
-                                <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block mb-2">
-                                  Earnings Breakdown
-                                </span>
-                                <div className="space-y-1.5 text-xs text-slate-600">
-                                  <div className="flex justify-between">
-                                    <span>Basic Salary:</span>
-                                    <strong>{formatCurrency(record.baseSalary)}</strong>
+                                <div>
+                                  <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block mb-2">
+                                    Earnings Breakdown (6 Core Components)
+                                  </span>
+                                  <div className="space-y-1.5 text-xs text-slate-600">
+                                    <div className="flex justify-between"><span>Basic Payment:</span><strong>{formatCurrency(record.baseSalary)}</strong></div>
+                                    <div className="flex justify-between"><span>Dearness Allowance (DA):</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.da || 0)}</strong></div>
+                                    <div className="flex justify-between"><span>House Rent Allowance (HRA):</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.housing || 0)}</strong></div>
+                                    <div className="flex justify-between"><span>Conveyance Allowance:</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.conveyance || 0)}</strong></div>
+                                    <div className="flex justify-between"><span>Medical Allowance:</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.medical || 0)}</strong></div>
+                                    <div className="flex justify-between"><span>Night / Special Allowance:</span><strong className="text-emerald-600">+{formatCurrency(record.allowances?.special || 0)}</strong></div>
                                   </div>
-                                  {Object.entries(record.allowances || {}).map(([key, val]) => (
-                                    <div key={key} className="flex justify-between">
-                                      <span className="capitalize">{key}:</span>
-                                      <strong className="text-emerald-600">
-                                        +{formatCurrency(val)}
-                                      </strong>
-                                    </div>
-                                  ))}
                                 </div>
-                              </div>
-                              <div>
-                                <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider block mb-2">
-                                  Deductions Breakdown
-                                </span>
-                                <div className="space-y-1.5 text-xs text-slate-600">
-                                  {Object.entries(record.deductions || {}).map(([key, val]) => (
-                                    <div key={key} className="flex justify-between">
-                                      <span className="capitalize">{key}:</span>
-                                      <strong className="text-rose-600">
-                                        −{formatCurrency(val)}
-                                      </strong>
-                                    </div>
-                                  ))}
+                                <div>
+                                  <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider block mb-2">
+                                    Deductions &amp; Advance Breakdown
+                                  </span>
+                                  <div className="space-y-1.5 text-xs text-slate-600">
+                                    <div className="flex justify-between"><span>Contribution to PF:</span><strong className="text-rose-600">−{formatCurrency(record.deductions?.pf || 0)}</strong></div>
+                                    <div className="flex justify-between"><span>Profession Tax (PT):</span><strong className="text-rose-600">−{formatCurrency(record.deductions?.pt || 0)}</strong></div>
+                                    <div className="flex justify-between"><span>TDS / Income Tax:</span><strong className="text-rose-600">−{formatCurrency(record.deductions?.tax || 0)}</strong></div>
+                                    <div className="flex justify-between"><span>Salary Advance Adjusted:</span><strong className="text-rose-600">−{formatCurrency(record.deductions?.advance || 0)}</strong></div>
+                                  </div>
                                 </div>
-                              </div>
                             </div>
 
                             {/* Action footer inside breakdown */}
@@ -410,30 +407,29 @@ const MyPayroll = () => {
               : authUser || { name: 'Employee' }
           }
           structure={{
+            payrollId: slipRecord._id,
+            alreadyProrated: true,
+            monthlyCtc: slipRecord.monthlyCtc,
+            ctcType: slipRecord.ctcType || 'monthly',
+            ctcSource: slipRecord.ctcSource || 'structure',
+            unprorated: slipRecord.unprorated,
+            prorateFactor: slipRecord.prorateFactor ?? 1,
             month: slipRecord.month,
             empPan: slipRecord.empPan || slipRecord.user?.pan,
             empNameOverride: slipRecord.empNameOverride,
             empDesignationOverride: slipRecord.empDesignationOverride,
+            empOfficeLocation: slipRecord.empOfficeLocation || slipRecord.user?.officeLocation,
             attendance: slipRecord.attendance,
             baseSalary: slipRecord.baseSalary || 0,
             da: slipRecord.allowances?.da || 0,
             hra: slipRecord.allowances?.housing || 0,
             conveyance: slipRecord.allowances?.conveyance || 0,
-            transportAllowance: slipRecord.allowances?.transport || 0,
             medical: slipRecord.allowances?.medical || 0,
-            securityAllowance: slipRecord.allowances?.security || 0,
             special: slipRecord.allowances?.special || 0,
-            otherAllowances: slipRecord.allowances?.other || 0,
-            bonus: slipRecord.allowances?.bonus || 0,
             pfDeduction: slipRecord.deductions?.pf || 0,
             ptDeduction: slipRecord.deductions?.pt || 0,
             taxDeduction: slipRecord.deductions?.tax || 0,
-            securityDeposit: slipRecord.deductions?.securityDeposit || 0,
-            unpaidLeave: slipRecord.deductions?.unpaidLeave || 0,
             advance: slipRecord.deductions?.advance || 0,
-            otherDeductions:
-              (slipRecord.deductions?.insurance || 0) +
-              (slipRecord.deductions?.other || 0),
           }}
         />
       )}

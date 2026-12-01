@@ -21,6 +21,7 @@ import {
 } from '../components/ui/EnterpriseUI';
 import PhoneInputField from '../components/PhoneInputField';
 import { parsePhoneNumber, validatePhoneNumber } from '../constants/countryCodes';
+import { to12HourTime, to24HourTime } from '../utils/date';
 
 const BRANCH_OPTIONS = [
   'Ahmedabad',
@@ -52,7 +53,7 @@ const STATUS_GROUPS = [
   },
   {
     label: 'Assessment Stage',
-    options: ['Pending', 'Running', 'Red', 'Yellow', 'Green', 'Assessment Done'],
+    options: ['Pending', 'Running', 'Red', 'Yellow', 'Green'],
   },
   {
     label: 'Interview Rounds',
@@ -220,6 +221,7 @@ const EditCandidate = () => {
 
     const formData = new FormData();
     formData.append('file', file);
+    if (id) formData.append('candidateId', id);
 
     try {
       setUploadingCv(true);
@@ -649,10 +651,10 @@ const EditCandidate = () => {
                 <div>
                   <label className={labelClass}>Scheduled Interview Time</label>
                   <input
-                    className={inputClass}
-                    value={form.interviewTime}
-                    onChange={(e) => setField('interviewTime', e.target.value)}
-                    placeholder="Enter interview time (e.g. 10:00 AM)"
+                    type="time"
+                    className={`${inputClass} cursor-pointer`}
+                    value={to24HourTime(form.interviewTime)}
+                    onChange={(e) => setField('interviewTime', to12HourTime(e.target.value))}
                   />
                 </div>
 

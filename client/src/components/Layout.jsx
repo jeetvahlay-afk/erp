@@ -141,6 +141,9 @@ const Layout = () => {
   const [oldBreakPasskey, setOldBreakPasskey] = useState('');
   const [newBreakPasskey, setNewBreakPasskey] = useState('');
   const [confirmBreakPasskey, setConfirmBreakPasskey] = useState('');
+  const [showOldBreakPin, setShowOldBreakPin] = useState(false);
+  const [showNewBreakPin, setShowNewBreakPin] = useState(false);
+  const [showConfirmBreakPin, setShowConfirmBreakPin] = useState(false);
   const [savingBreakPasskey, setSavingBreakPasskey] = useState(false);
 
   const handleSaveBreakPasskey = async (e) => {
@@ -400,7 +403,9 @@ const Layout = () => {
       }
     }
     setNotificationsOpen(false);
-    if (item.link) {
+    const deadLinkPrefixes = ['/team-chat', '/direct-chat', '/mail/', '/mail-config'];
+    const isDeadLink = deadLinkPrefixes.some((prefix) => String(item.link || '').startsWith(prefix));
+    if (item.link && !isDeadLink) {
       navigate(item.link);
     }
   };
@@ -1131,12 +1136,14 @@ const Layout = () => {
                 >
                   <input
                     type={showBreakPassword ? 'text' : 'password'}
+                    name="navbar-break-start-pin"
                     value={breakPassword}
                     onChange={(e) => setBreakPassword(e.target.value)}
-                    placeholder="Enter your account password to authorize break"
+                    placeholder="Enter break PIN (default: 000000) or password"
                     className="w-full text-xs sm:text-sm bg-transparent text-slate-900 dark:text-white placeholder-slate-400 outline-none"
                     autoFocus
-                    autoComplete="current-password"
+                    autoComplete="new-password"
+                    data-lpignore="true"
                   />
                   <button
                     type="button"
@@ -1244,15 +1251,17 @@ const Layout = () => {
                 >
                   <input
                     type={showBreakOutPassword ? 'text' : 'password'}
+                    name="navbar-break-end-pin"
                     value={breakOutPassword}
                     onChange={(e) => {
                       setBreakOutPassword(e.target.value);
                       if (breakOutPasswordError) setBreakOutPasswordError('');
                     }}
-                    placeholder="Enter your account password to resume shift"
+                    placeholder="Enter break PIN (default: 000000) or password"
                     className="w-full text-xs sm:text-sm bg-transparent text-slate-900 dark:text-white placeholder-slate-400 outline-none"
                     autoFocus
-                    autoComplete="current-password"
+                    autoComplete="new-password"
+                    data-lpignore="true"
                   />
                   <button
                     type="button"
@@ -2635,47 +2644,61 @@ const Layout = () => {
               </div>
 
               <form onSubmit={handleSaveBreakPasskey} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Old PIN
-                  </label>
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    value={oldBreakPasskey}
-                    onChange={(e) => setOldBreakPasskey(e.target.value)}
-                    placeholder="Enter old PIN"
-                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[var(--erp-primary,#2563eb)]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    New PIN
-                  </label>
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    value={newBreakPasskey}
-                    onChange={(e) => setNewBreakPasskey(e.target.value)}
-                    placeholder="Enter new PIN (6 digits only)"
-                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[var(--erp-primary,#2563eb)]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Confirm PIN
-                  </label>
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    value={confirmBreakPasskey}
-                    onChange={(e) => setConfirmBreakPasskey(e.target.value)}
-                    placeholder="Re-enter new PIN"
-                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[var(--erp-primary,#2563eb)]"
-                  />
-                </div>
+                {[
+                  {
+                    label: 'Old PIN',
+                    name: 'old-break-pin',
+                    value: oldBreakPasskey,
+                    setValue: setOldBreakPasskey,
+                    visible: showOldBreakPin,
+                    toggle: () => setShowOldBreakPin((v) => !v),
+                    placeholder: 'Enter old PIN',
+                  },
+                  {
+                    label: 'New PIN',
+                    name: 'new-break-pin',
+                    value: newBreakPasskey,
+                    setValue: setNewBreakPasskey,
+                    visible: showNewBreakPin,
+                    toggle: () => setShowNewBreakPin((v) => !v),
+                    placeholder: 'Enter new PIN (4–20 characters)',
+                  },
+                  {
+                    label: 'Confirm PIN',
+                    name: 'confirm-break-pin',
+                    value: confirmBreakPasskey,
+                    setValue: setConfirmBreakPasskey,
+                    visible: showConfirmBreakPin,
+                    toggle: () => setShowConfirmBreakPin((v) => !v),
+                    placeholder: 'Re-enter new PIN',
+                  },
+                ].map((field) => (
+                  <div key={field.name}>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      {field.label}
+                    </label>
+                    <div className="flex items-center bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-1.5 focus-within:border-[var(--erp-primary,#2563eb)]">
+                      <input
+                        type={field.visible ? 'text' : 'password'}
+                        name={field.name}
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        value={field.value}
+                        onChange={(e) => field.setValue(e.target.value)}
+                        placeholder={field.placeholder}
+                        className="w-full bg-transparent text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={field.toggle}
+                        className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer shrink-0"
+                        aria-label={field.visible ? `Hide ${field.label}` : `Show ${field.label}`}
+                      >
+                        {field.visible ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
+                  </div>
+                ))}
 
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button

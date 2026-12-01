@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { storedFileSchema } = require('./shared/storedFileSchema');
 
 const pgResidentSchema = new mongoose.Schema({
   fullName: { type: String, required: true, trim: true, maxlength: 160 },
@@ -10,6 +11,7 @@ const pgResidentSchema = new mongoose.Schema({
   emergencyContact: { type: String, trim: true, maxlength: 240, default: '' },
   aadhaarUrl: { type: String, default: '' },
   aadhaarName: { type: String, default: '' },
+  aadhaarFile: { type: storedFileSchema, default: null },
   status: { type: String, enum: ['active', 'vacated'], default: 'active', index: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
