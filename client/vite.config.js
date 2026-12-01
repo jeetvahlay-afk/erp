@@ -141,6 +141,7 @@ export default defineConfig(({ mode }) => ({
     host: true,
     port: 5173,
     strictPort: true,
+    allowedHosts: ['.up.railway.app'],
     proxy: mode === 'development' ? {
       '/api': {
         target: process.env.VITE_DEV_API_PROXY || 'http://localhost:5000',
@@ -162,7 +163,7 @@ export default defineConfig(({ mode }) => ({
       },
     } : undefined,
   },
-  preview: { host: true, port: 4173, strictPort: true },
+  preview: { host: true, port: 4173, strictPort: true, allowedHosts: ['.up.railway.app'] },
   build: {
     sourcemap: false,
     target: 'es2022',
