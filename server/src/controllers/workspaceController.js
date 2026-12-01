@@ -60,8 +60,8 @@ const createContent = asyncHandler(async (req, res) => {
   res.status(201).json(item);
 });
 
-const getBirthdays = asyncHandler(async (req, res) => {
-  const users = await User.find(buildDepartmentUserQuery(req.user, { deletedAt: null, isActive: true, dob: { $ne: null } }))
+const getBirthdays = asyncHandler(async (_req, res) => {
+  const users = await User.find({ deletedAt: null, isActive: true, dob: { $ne: null } })
     .select('name dob designation department profileImage')
     .lean();
   const now = new Date();

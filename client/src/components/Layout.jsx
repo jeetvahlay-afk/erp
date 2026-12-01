@@ -492,30 +492,6 @@ const Layout = () => {
     attendanceStatus.isLatePending
   );
 
-  const autoCheckedInRef = useRef(false);
-  useEffect(() => {
-    if (!user?._id || attendanceStatus.loading) return;
-    if (attendanceStatus.isPunchedIn || attendanceStatus.isShiftCompleted) return;
-    if (attendanceStatus.isLatePending) return; // Do NOT auto-check-in if late!
-
-    if (!autoCheckedInRef.current) {
-      autoCheckedInRef.current = true;
-      punch('in').then(() => {
-        feedback.success(`Welcome back, ${user.name || 'there'}! Automatically checked in on time.`);
-      }).catch((err) => {
-        console.warn('Auto check-in not performed:', err);
-      });
-    }
-  }, [
-    user?._id,
-    user?.name,
-    attendanceStatus.loading,
-    attendanceStatus.isPunchedIn,
-    attendanceStatus.isShiftCompleted,
-    attendanceStatus.isLatePending,
-    punch,
-  ]);
-
   const handleSelectReasonPill = (pill) => {
     setLateReasonText((prev) => {
       if (!prev.trim()) return pill;

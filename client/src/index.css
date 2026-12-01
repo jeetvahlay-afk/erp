@@ -20,6 +20,21 @@
   --erp-primary: #2563eb;
 }
 
+@layer base {
+  /* Hide blinking text caret on static UI text while keeping normal carets in inputs & rich-text editors */
+  * {
+    caret-color: transparent;
+  }
+
+  input,
+  textarea,
+  select,
+  [contenteditable],
+  [contenteditable] * {
+    caret-color: auto;
+  }
+}
+
 .bg-\[\#2563eb\],
 .bg-blue-600,
 .bg-blue-500,
