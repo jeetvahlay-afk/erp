@@ -108,7 +108,7 @@ async function main() {
 
   if (!port5000) {
     console.log('  \x1b[32m✔ Starting Backend API (server)...\x1b[0m');
-    startService({ name: 'Backend', dir: 'server', color: '\x1b[35m', port: 5000 });
+    startService({ name: 'Backend', dir: 'server', color: '\x1b[35m', port: 5000, extraEnv: { PORT: '5000' } });
   }
 
   if (!port5173) {
@@ -124,7 +124,7 @@ async function main() {
 
   if (!port5174) {
     console.log('  \x1b[32m✔ Starting Assessment Portal (assessment-client)...\x1b[0m');
-    startService({ name: 'Assessment', dir: 'assessment-client', color: '\x1b[36m', port: 5174 });
+    startService({ name: 'Assessment', dir: 'assessment-client', color: '\x1b[36m', port: 5174, extraEnv: { PORT: '5174' } });
   }
 
   console.log('\n\x1b[32mReady! Services accessible at:\x1b[0m');
