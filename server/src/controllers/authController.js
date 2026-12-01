@@ -1,7 +1,10 @@
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Role = require('../models/Role');
+const AssessmentCandidate = require('../models/AssessmentCandidate');
+const RecruitmentManagement = require('../models/RecruitmentManagement');
 const env = require('../config/env');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
@@ -10,6 +13,13 @@ const validators = require('../validation/validators');
 const { writeAuditLog } = require('../services/auditService');
 const { permissionsForRoutes, sanitizeRoutes } = require('../utils/routePermissions');
 const { sendSystemEmail } = require('../services/mailService');
+const {
+  ensureTraineeUserForCandidate,
+  hasCandidateSignedPreJoiningAgreement,
+  isTrainingStageOrStatus,
+  isDroppedOrTerminalStatus,
+  isProbationOrJoinedStatus,
+} = require('../services/trainingMilestoneService');
 const {
   isDepartmentScopedUser,
   isSelfScopedUser,
@@ -152,14 +162,93 @@ const registerUser = asyncHandler(async (req, res) => {
   });
 });
 
+const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const authenticateAssessmentTrainee = async (rawIdentifier, password) => {
+  const clean = String(rawIdentifier || '').trim();
+  if (!clean) return null;
+
+  const candidates = await AssessmentCandidate.find({
+    $or: [
+      { candidateCode: clean.toUpperCase() },
+      { email: clean.toLowerCase() },
+    ],
+  }).sort({ updatedAt: -1 });
+
+  let matchedAssessment = null;
+  for (const cand of candidates) {
+    if (!cand.password) continue;
+    const ok = await bcrypt.compare(password, cand.password).catch(() => false);
+    if (ok) {
+      matchedAssessment = cand;
+      break;
+    }
+  }
+  if (!matchedAssessment) return null;
+
+  const recOr = [];
+  if (matchedAssessment.interviewId) recOr.push({ _id: matchedAssessment.interviewId });
+  if (matchedAssessment.candidateCode) {
+    recOr.push({ candidateCode: matchedAssessment.candidateCode });
+    recOr.push({ candidateReference: matchedAssessment.candidateCode });
+  }
+  if (matchedAssessment.email) {
+    recOr.push({ email: new RegExp(`^${escapeRegex(matchedAssessment.email)}$`, 'i') });
+  }
+
+  const recruitmentCandidate = recOr.length
+    ? await RecruitmentManagement.findOne({ $or: recOr }).sort({ updatedAt: -1 })
+    : null;
+
+  if (!recruitmentCandidate) {
+    throw new AppError('No training record found for this Assessment ID. Please contact HR.', 403, 'TRAINING_NOT_STARTED');
+  }
+  if (isDroppedOrTerminalStatus(recruitmentCandidate)) {
+    throw new AppError('Your training or recruitment status is inactive. Please contact HR.', 403, 'ACCOUNT_DISABLED');
+  }
+
+  const alreadyEmployee = isProbationOrJoinedStatus(recruitmentCandidate);
+  const hasSigned = await hasCandidateSignedPreJoiningAgreement(recruitmentCandidate);
+  if (!alreadyEmployee && !hasSigned) {
+    throw new AppError(
+      'Please sign your pre-joining agreement first to enter 8-day training and log into the ERP.',
+      403,
+      'PRE_JOINING_AGREEMENT_REQUIRED',
+    );
+  }
+
+  const inTrainingOrEmployee = isTrainingStageOrStatus(recruitmentCandidate) || alreadyEmployee;
+  if (!inTrainingOrEmployee) {
+    throw new AppError('Your 8-day training has not started yet. Please contact HR.', 403, 'TRAINING_NOT_STARTED');
+  }
+
+  const traineeUser = await ensureTraineeUserForCandidate(recruitmentCandidate, matchedAssessment);
+  if (!recruitmentCandidate.convertedUserId || String(recruitmentCandidate.convertedUserId) !== String(traineeUser._id)) {
+    recruitmentCandidate.convertedUserId = traineeUser._id;
+    await recruitmentCandidate.save();
+  }
+
+  return User.findById(traineeUser._id).select('+password +tokenVersion +failedLoginAttempts +lockUntil');
+};
+
 const loginUser = asyncHandler(async (req, res) => {
-  const identifier = String(req.body.username || req.body.email || '').trim().toLowerCase();
-  validators.ensure(identifier, 'Username or email is required', 'username');
+  const rawIdentifier = String(req.body.username || req.body.email || '').trim();
+  const identifier = rawIdentifier.toLowerCase();
+  validators.ensure(identifier, 'Username, email, or Assessment ID is required', 'username');
   const password = validators.requiredString(req.body.password, 'password', { max: 128 });
   const query = identifier.includes('@')
     ? { email: identifier, deletedAt: null }
     : { $or: [{ username: identifier }, { email: identifier }], deletedAt: null };
-  const user = await User.findOne(query).select('+password +tokenVersion +failedLoginAttempts +lockUntil');
+  let user = await User.findOne(query).select('+password +tokenVersion +failedLoginAttempts +lockUntil');
+
+  let authenticatedViaAssessment = false;
+  if (!user || !(await user.matchPassword(password))) {
+    const traineeUser = await authenticateAssessmentTrainee(rawIdentifier, password);
+    if (traineeUser) {
+      user = traineeUser;
+      authenticatedViaAssessment = true;
+    }
+  }
 
   if (!user) {
     throw new AppError('Invalid username or password', 401, 'INVALID_CREDENTIALS');
@@ -171,7 +260,7 @@ const loginUser = asyncHandler(async (req, res) => {
     throw new AppError('This account has been disabled. Contact an administrator', 403, 'ACCOUNT_DISABLED');
   }
 
-  if (!(await user.matchPassword(password))) {
+  if (!authenticatedViaAssessment && !(await user.matchPassword(password))) {
     await user.recordFailedLogin();
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }

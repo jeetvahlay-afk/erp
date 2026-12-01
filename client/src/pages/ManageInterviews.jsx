@@ -237,7 +237,11 @@ const getTrainingLifecycle = (record) => {
       empProbStatus === 'extended' ||
       norm.includes('probation') ||
       tNorm.includes('probation') ||
-      (Boolean(record?.convertedUserId && emp) && empType !== 'full time' && empProbStatus !== 'completed'));
+      (Boolean(record?.convertedUserId && emp) &&
+        empType !== 'full time' &&
+        empType !== 'intern' &&
+        empProbStatus !== 'completed' &&
+        empProbStatus !== 'none'));
 
   const isOfficial =
     !isDropped &&

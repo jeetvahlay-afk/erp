@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   Award,
@@ -43,6 +43,7 @@ export default function CandidateAgreementSign() {
   const [typedSignature, setTypedSignature] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [isSignedSuccess, setIsSignedSuccess] = useState(false);
+  const [enteredTraining, setEnteredTraining] = useState(false);
   const [autoDownloaded, setAutoDownloaded] = useState(false);
 
   // Canvas ref for drawing
@@ -183,12 +184,16 @@ export default function CandidateAgreementSign() {
 
     try {
       setSubmitting(true);
-      await api.post(`/api/agreements/public/${id}/sign`, {
+      const signRes = await api.post(`/api/agreements/public/${id}/sign`, {
         candidateName: signerName.trim(),
         candidateSignatureImage: signatureImg,
         questionAnswers: answers,
         termsAccepted: true,
       });
+
+      if (signRes.data?.enteredTraining) {
+        setEnteredTraining(true);
+      }
 
       const updatedDoc = {
         ...agreement,
@@ -431,7 +436,9 @@ export default function CandidateAgreementSign() {
               Agreement Signed Successfully
             </h3>
             <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300 max-w-xl mx-auto leading-relaxed">
-              Your digital signature has been verified and recorded in the repository.
+              {enteredTraining
+                ? 'Your digital signature is verified, your 8-day training has started, and you can now log into the ERP using your Assessment ID and password.'
+                : 'Your digital signature has been verified and recorded in the repository.'}
             </p>
             {autoDownloaded && (
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-100/90 dark:bg-emerald-900/80 text-emerald-900 dark:text-emerald-200 text-xs font-semibold border border-emerald-300 dark:border-emerald-700">
@@ -454,6 +461,14 @@ export default function CandidateAgreementSign() {
               >
                 Print Document
               </button>
+              {agreement.recipientType !== 'employee' && (
+                <Link
+                  to="/login"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition-colors"
+                >
+                  Login to ERP
+                </Link>
+              )}
             </div>
           </div>
         )}

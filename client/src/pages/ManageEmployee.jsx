@@ -10,7 +10,6 @@ import {
   Download,
   Edit3,
   Eye,
-  MoreVertical,
   Plus,
   RotateCcw,
   Search,
@@ -245,14 +244,6 @@ const ManageEmployee = () => {
           >
             <Download size={15} />
             <span>Export</span>
-          </button>
-
-          <button
-            type="button"
-            className="bg-white border border-slate-200 text-slate-600 p-1.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer shadow-2xs"
-            title="More Options"
-          >
-            <MoreVertical size={16} />
           </button>
         </div>
       </div>

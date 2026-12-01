@@ -145,7 +145,7 @@ const Login = () => {
                   onChange={(e) => setIdentifier(e.target.value)}
                   onFocus={() => setFocusField('identifier')}
                   onBlur={() => setFocusField((prev) => (prev === 'identifier' ? null : prev))}
-                  placeholder="Email address or username"
+                  placeholder="Email, username, or Assessment ID"
                   className="erp-auth-input"
                 />
               </div>

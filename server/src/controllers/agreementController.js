@@ -23,6 +23,12 @@ const {
   sendPreJoiningDispatchEmail,
 } = require('../services/agreementMailService');
 const {
+  ensureTraineeUserForCandidate,
+  isTrainingStageOrStatus,
+  isDroppedOrTerminalStatus,
+  isProbationOrJoinedStatus,
+} = require('../services/trainingMilestoneService');
+const {
   isDepartmentScopedUser,
   isSelfScopedUser,
   departmentMatch,
@@ -551,7 +557,8 @@ const signAgreement = asyncHandler(async (req, res) => {
   agreement.signedUserAgent = req.headers['user-agent'] || '';
   await agreement.save();
 
-  // If linked to candidate in RecruitmentManagement, record milestone note
+  // If linked to candidate in RecruitmentManagement, record milestone note and enter 8-day training
+  let enteredTraining = false;
   if (agreement.candidate) {
     try {
       const candidateRecord = await RecruitmentManagement.findById(agreement.candidate);
@@ -563,6 +570,25 @@ const signAgreement = asyncHandler(async (req, res) => {
           verified: true,
         };
         candidateRecord.markModified('stageNotes');
+
+        if (
+          !isTrainingStageOrStatus(candidateRecord) &&
+          !isProbationOrJoinedStatus(candidateRecord) &&
+          !isDroppedOrTerminalStatus(candidateRecord)
+        ) {
+          candidateRecord.stage = 'Training Candidates';
+          candidateRecord.status = 'In Training';
+          candidateRecord.trainingStatus = 'Ongoing';
+          if (!candidateRecord.trainingStartDate) {
+            candidateRecord.trainingStartDate = new Date();
+          }
+          const traineeUser = await ensureTraineeUserForCandidate(candidateRecord);
+          if (traineeUser?._id) {
+            candidateRecord.convertedUserId = traineeUser._id;
+          }
+          enteredTraining = true;
+        }
+
         await candidateRecord.save();
       }
     } catch (candErr) {
@@ -602,7 +628,10 @@ const signAgreement = asyncHandler(async (req, res) => {
   });
 
   res.json({
-    message: 'Agreement signed and verified successfully',
+    message: enteredTraining
+      ? 'Agreement signed and verified successfully. Your 8-day training has started and ERP access is now active.'
+      : 'Agreement signed and verified successfully',
+    enteredTraining,
     agreement: {
       _id: agreement._id,
       status: agreement.status,

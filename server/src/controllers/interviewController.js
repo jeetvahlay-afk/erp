@@ -7,7 +7,14 @@ const validators = require('../validation/validators');
 const pick = require('../utils/pick');
 const { toStoredFile, sendStoredFile } = require('../models/shared/storedFileSchema');
 const { writeAuditLog } = require('../services/auditService');
-const { convertCandidateToProbationEmployee, checkTrainingDay8Milestones } = require('../services/trainingMilestoneService');
+const {
+  convertCandidateToProbationEmployee,
+  checkTrainingDay8Milestones,
+  ensureTraineeUserForCandidate,
+  hasCandidateSignedPreJoiningAgreement,
+  isTrainingStageOrStatus,
+  isProbationOrJoinedStatus,
+} = require('../services/trainingMilestoneService');
 const { isDepartmentScopedUser, isSelfScopedUser, departmentMatch, isSameDepartment } = require('../utils/departmentScope');
 
 const assertInterviewAccess = (reqUser, interview, errorMessage = 'Access forbidden') => {
@@ -151,6 +158,13 @@ const createInterview = asyncHandler(async (req, res) => {
   if (payload.branch && !['Ahmedabad', 'Vadodara'].includes(payload.branch)) {
     throw new AppError('Branch must be either Ahmedabad or Vadodara', 400, 'VALIDATION_ERROR');
   }
+  if (isTrainingStageOrStatus(payload) && !isProbationOrJoinedStatus(payload)) {
+    throw new AppError(
+      'Candidate must sign the pre-joining agreement before entering 8-day training.',
+      400,
+      'PRE_JOINING_AGREEMENT_REQUIRED',
+    );
+  }
   const interview = await Interview.create({ ...payload, createdBy: req.user._id, updatedBy: req.user._id });
   await writeAuditLog(req, 'interview.created', 'Interview', interview._id, { candidateName: interview.candidateName });
   if (String(interview.stage || '').toLowerCase().includes('training')) {
@@ -167,15 +181,49 @@ const updateInterview = asyncHandler(async (req, res) => {
   if (!existing) throw new AppError('Interview not found', 404, 'INTERVIEW_NOT_FOUND');
   assertInterviewAccess(req.user, existing, 'You can only update candidates within your access scope');
 
+  const nextStage = payload.stage ?? existing.stage;
+  const nextStatus = payload.status ?? existing.status;
+  const nextTrainingStatus = payload.trainingStatus ?? existing.trainingStatus;
+  const targetIsTraining = isTrainingStageOrStatus({
+    stage: nextStage,
+    status: nextStatus,
+    trainingStatus: nextTrainingStatus,
+  }) && !isProbationOrJoinedStatus({
+    stage: nextStage,
+    status: nextStatus,
+    trainingStatus: nextTrainingStatus,
+  });
+
+  if (targetIsTraining) {
+    const alreadyInTrainingOrBeyond = isTrainingStageOrStatus(existing) || isProbationOrJoinedStatus(existing);
+    if (!alreadyInTrainingOrBeyond) {
+      const hasSigned = await hasCandidateSignedPreJoiningAgreement(existing);
+      if (!hasSigned) {
+        throw new AppError(
+          'Candidate must sign the pre-joining agreement before entering 8-day training.',
+          400,
+          'PRE_JOINING_AGREEMENT_REQUIRED',
+        );
+      }
+    }
+    if (!payload.trainingStartDate && !existing.trainingStartDate) {
+      payload.trainingStartDate = new Date();
+    }
+    if (!existing.convertedUserId && !payload.convertedUserId) {
+      const traineeUser = await ensureTraineeUserForCandidate(existing);
+      if (traineeUser?._id) {
+        payload.convertedUserId = traineeUser._id;
+      }
+    }
+  }
+
   // If candidate is moved to probation, automatically convert to probation employee
   const targetStatus = String(payload.status || existing.status || '').toLowerCase();
   if (['probation', 'moved to probation'].includes(targetStatus)) {
     payload.trainingStatus = 'Moved to Probation';
     payload.trainingDay8Decision = 'Moved to Probation';
-    if (!existing.convertedUserId) {
-      const probationEmployee = await convertCandidateToProbationEmployee(existing, req.user);
-      payload.convertedUserId = probationEmployee._id;
-    }
+    const probationEmployee = await convertCandidateToProbationEmployee(existing, req.user);
+    payload.convertedUserId = probationEmployee._id;
     if (!payload.probationStartDate && !existing.probationStartDate) {
       payload.probationStartDate = new Date();
     }

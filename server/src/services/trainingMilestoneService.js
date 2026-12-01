@@ -1,22 +1,98 @@
+const crypto = require('crypto');
 const RecruitmentManagement = require('../models/RecruitmentManagement');
+const Agreement = require('../models/Agreement');
+const AssessmentCandidate = require('../models/AssessmentCandidate');
 const User = require('../models/User');
 const Role = require('../models/Role');
 const Task = require('../models/Task');
 const { notifyActiveRoles, dispatchNotifications } = require('./notificationService');
-const { sanitizeRoutes, permissionsForRoutes } = require('../utils/routePermissions');
+const { SELF_SERVICE_ROUTES, sanitizeRoutes, permissionsForRoutes } = require('../utils/routePermissions');
 const { departmentMatch } = require('../utils/departmentScope');
 const logger = require('../utils/logger');
 
 const TRAINING_CREDITED_DAYS = 8;
 
-/**
- * Converts a candidate into an active Employee with employmentType: 'Probation'.
- * Sets probation period for 3 months with probationStartDate and counts the 8-day training period.
- */
-const convertCandidateToProbationEmployee = async (candidate, performedByUser) => {
-  const probationStart = candidate.probationStartDate || new Date();
+const TRAINING_STATUS_SET = new Set([
+  'in training',
+  'training candidates',
+  'training',
+  'all trainees',
+  'ongoing',
+]);
 
-  // 1. Check if user already exists
+const DROPPED_STATUS_SET = new Set([
+  'rejected',
+  'ineligible',
+  'left',
+  'discontinued',
+]);
+
+const PROBATION_OR_JOINED_SET = new Set([
+  'probation',
+  'moved to probation',
+  'completed',
+  'joined',
+]);
+
+const isTrainingStageOrStatus = ({ stage, status, trainingStatus } = {}) => {
+  const stageLower = String(stage || '').trim().toLowerCase();
+  const statusLower = String(status || '').trim().toLowerCase();
+  const trainingLower = String(trainingStatus || '').trim().toLowerCase();
+  return (
+    stageLower.includes('training') ||
+    TRAINING_STATUS_SET.has(statusLower) ||
+    TRAINING_STATUS_SET.has(trainingLower)
+  );
+};
+
+const isDroppedOrTerminalStatus = ({ status, trainingStatus } = {}) => {
+  const statusLower = String(status || '').trim().toLowerCase();
+  const trainingLower = String(trainingStatus || '').trim().toLowerCase();
+  return DROPPED_STATUS_SET.has(statusLower) || DROPPED_STATUS_SET.has(trainingLower);
+};
+
+const isProbationOrJoinedStatus = ({ stage, status, trainingStatus } = {}) => {
+  const stageLower = String(stage || '').trim().toLowerCase();
+  const statusLower = String(status || '').trim().toLowerCase();
+  const trainingLower = String(trainingStatus || '').trim().toLowerCase();
+  return (
+    stageLower === 'joined candidates' ||
+    PROBATION_OR_JOINED_SET.has(statusLower) ||
+    PROBATION_OR_JOINED_SET.has(trainingLower)
+  );
+};
+
+/**
+ * Verifies whether a candidate has signed their pre-joining agreement.
+ * Signed if at least one candidate Agreement is signed, OR (when no agreements
+ * were issued) the Pre-Joining onboarding dossier was completed.
+ */
+const hasCandidateSignedPreJoiningAgreement = async (candidate) => {
+  if (!candidate?._id) return false;
+  const agreements = await Agreement.find({ candidate: candidate._id })
+    .select('status candidateHasSigned')
+    .lean();
+  const hasSignedAgreement = agreements.some(
+    (ag) => ag.status === 'signed' || ag.candidateHasSigned === true
+  );
+  if (hasSignedAgreement) return true;
+  if (agreements.length > 0) return false;
+  return candidate.preJoiningStatus === 'completed';
+};
+
+const findLinkedAssessmentCandidate = async (candidate) => {
+  if (!candidate) return null;
+  const orQueries = [];
+  if (candidate._id) orQueries.push({ interviewId: candidate._id });
+  const code = String(candidate.candidateCode || candidate.candidateReference || '').trim().toUpperCase();
+  if (code) orQueries.push({ candidateCode: code });
+  const email = String(candidate.email || '').trim().toLowerCase();
+  if (email) orQueries.push({ email });
+  if (!orQueries.length) return null;
+  return AssessmentCandidate.findOne({ $or: orQueries }).sort({ updatedAt: -1 }).lean();
+};
+
+const findExistingUserForCandidate = async (candidate) => {
   let user = null;
   if (candidate.convertedUserId) {
     user = await User.findById(candidate.convertedUserId);
@@ -27,28 +103,17 @@ const convertCandidateToProbationEmployee = async (candidate, performedByUser) =
   if (!user && candidate.phoneNumber) {
     user = await User.findOne({ phone: candidate.phoneNumber.trim(), deletedAt: null });
   }
+  return user;
+};
 
-  if (user) {
-    user.employmentType = 'Probation';
-    user.probationStartDate = probationStart;
-    user.probationDurationMonths = 3;
-    user.probationTrainingDays = TRAINING_CREDITED_DAYS;
-    user.probationStatus = 'In Probation';
-    user.probation3MonthNotified = false;
-    user.probationCandidateId = candidate._id;
-    if (!user.designation && candidate.candidatePost) user.designation = candidate.candidatePost;
-    if (!user.department && (candidate.department || candidate.branch)) user.department = candidate.department || candidate.branch;
-    await user.save({ validateBeforeSave: false });
-    return user;
-  }
-
-  // 2. Create new employee user
+const buildCandidateUserPayload = async (candidate, { preferredUsername = '', password = 'Welcome@123' } = {}) => {
   const fullName = String(candidate.candidateName || 'Candidate').trim();
   const nameParts = fullName.split(/\s+/);
   const firstName = nameParts[0] || 'Employee';
   const lastName = nameParts.slice(1).join(' ') || '';
 
-  const baseUsername = fullName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 15) || 'emp';
+  const sanitizedPreferred = String(preferredUsername || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30);
+  const baseUsername = sanitizedPreferred || fullName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 15) || 'emp';
   let username = baseUsername;
   let counter = 1;
   while (await User.exists({ username })) {
@@ -62,19 +127,102 @@ const convertCandidateToProbationEmployee = async (candidate, performedByUser) =
 
   const defaultRole = 'user';
   const roleDoc = await Role.findOne({ name: defaultRole, isActive: true });
-  const allowedRoutes = roleDoc?.allowedRoutes || [];
-  const permissions = roleDoc?.permissions || permissionsForRoutes(allowedRoutes);
+  const rawRoutes = roleDoc?.allowedRoutes?.length ? roleDoc.allowedRoutes : SELF_SERVICE_ROUTES;
+  const allowedRoutes = sanitizeRoutes(rawRoutes);
+  const permissions = roleDoc?.permissions?.length
+    ? roleDoc.permissions
+    : permissionsForRoutes(allowedRoutes);
 
-  user = await User.create({
+  return {
     name: fullName,
     firstName,
     lastName,
     username,
     email,
-    password: 'Welcome@123',
+    password,
     role: defaultRole,
     phone: candidate.phoneNumber || '',
     department: candidate.department || candidate.branch || 'Operations',
+    allowedRoutes,
+    permissions: [...new Set(permissions)],
+    isActive: true,
+  };
+};
+
+/**
+ * Ensures a Trainee User account exists for a candidate during the 8-day training period.
+ * Uses employmentType: 'Intern' and probationStatus: 'None' so attendance and dashboards
+ * treat them as an active Trainee without prematurely starting 3-month probation.
+ */
+const ensureTraineeUserForCandidate = async (candidate, assessmentCandidate = null) => {
+  const trainingStart = candidate.trainingStartDate || candidate.candidateJoinedOn || new Date();
+  let user = await findExistingUserForCandidate(candidate);
+
+  if (user) {
+    if (!user.probationCandidateId) {
+      user.probationCandidateId = candidate._id;
+    }
+    if (!user.designation && candidate.candidatePost) {
+      user.designation = candidate.candidatePost;
+    }
+    if (!user.department && (candidate.department || candidate.branch)) {
+      user.department = candidate.department || candidate.branch;
+    }
+    await user.save({ validateBeforeSave: false });
+    return user;
+  }
+
+  const linkedAssessment = assessmentCandidate || (await findLinkedAssessmentCandidate(candidate));
+  const preferredUsername = linkedAssessment?.candidateCode || candidate.candidateCode || '';
+  const randomPass = `${crypto.randomBytes(12).toString('base64url')}A1!`;
+  const basePayload = await buildCandidateUserPayload(candidate, {
+    preferredUsername,
+    password: randomPass,
+  });
+
+  user = await User.create({
+    ...basePayload,
+    designation: candidate.candidatePost || 'Trainee',
+    joiningDate: trainingStart,
+    employmentType: 'Intern',
+    probationStatus: 'None',
+    probationTrainingDays: 0,
+    probationCandidateId: candidate._id,
+  });
+
+  return user;
+};
+
+/**
+ * Converts a candidate into an active Employee with employmentType: 'Probation'.
+ * Sets probation period for 3 months with probationStartDate and counts the 8-day training period.
+ */
+const convertCandidateToProbationEmployee = async (candidate, performedByUser) => {
+  const probationStart = candidate.probationStartDate || new Date();
+  let user = await findExistingUserForCandidate(candidate);
+
+  if (user) {
+    user.employmentType = 'Probation';
+    user.probationStartDate = probationStart;
+    user.probationDurationMonths = 3;
+    user.probationTrainingDays = TRAINING_CREDITED_DAYS;
+    user.probationStatus = 'In Probation';
+    user.probation3MonthNotified = false;
+    user.probationCandidateId = candidate._id;
+    if (!user.designation || user.designation === 'Trainee') {
+      user.designation = candidate.candidatePost || 'Probation Trainee';
+    }
+    if (!user.department && (candidate.department || candidate.branch)) {
+      user.department = candidate.department || candidate.branch;
+    }
+    await user.save({ validateBeforeSave: false });
+    return user;
+  }
+
+  const basePayload = await buildCandidateUserPayload(candidate, { password: 'Welcome@123' });
+
+  user = await User.create({
+    ...basePayload,
     designation: candidate.candidatePost || 'Probation Trainee',
     joiningDate: probationStart,
     employmentType: 'Probation',
@@ -84,9 +232,6 @@ const convertCandidateToProbationEmployee = async (candidate, performedByUser) =
     probationStatus: 'In Probation',
     probation3MonthNotified: false,
     probationCandidateId: candidate._id,
-    allowedRoutes: sanitizeRoutes(allowedRoutes),
-    permissions: [...new Set(permissions)],
-    isActive: true,
   });
 
   return user;
@@ -351,4 +496,10 @@ module.exports = {
   checkTrainingDay8Milestones,
   checkProbation3MonthMilestones,
   convertCandidateToProbationEmployee,
+  ensureTraineeUserForCandidate,
+  hasCandidateSignedPreJoiningAgreement,
+  findLinkedAssessmentCandidate,
+  isTrainingStageOrStatus,
+  isDroppedOrTerminalStatus,
+  isProbationOrJoinedStatus,
 };
