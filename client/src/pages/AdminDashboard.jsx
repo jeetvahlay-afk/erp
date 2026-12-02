@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import useLiveData from '../hooks/useLiveData';
-import api, { getApiError, resolveAvatarUrl } from '../lib/api';
+import api, { getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import { LoadingState, ErrorState } from '../components/ui/EnterpriseUI';
 import DashboardDateSelector from '../components/DashboardDateSelector';
@@ -118,11 +118,9 @@ const AdminDashboard = () => {
         const start = leave.startDate ? new Date(leave.startDate) : null;
         const end = leave.endDate ? new Date(leave.endDate) : null;
         const days = start && end ? Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1) : 1;
-        const avatar = leave.user?.profileImage ? resolveAvatarUrl(leave.user.profileImage, leave.user._id, 'api') : '';
         return {
           id: leave._id,
           name: leave.user?.name || 'Staff Member',
-          avatar,
           leaveType: leave.leaveType || 'Leave',
           from: start ? start.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) : '—',
           to: end ? end.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) : '—',
@@ -703,22 +701,9 @@ const AdminDashboard = () => {
                     pendingLeaves.map((leave) => (
                       <tr key={leave.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors">
                         <td className="py-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            {leave.avatar ? (
-                              <img
-                                src={leave.avatar}
-                                alt=""
-                                className="w-6 h-6 rounded-full object-cover shrink-0"
-                              />
-                            ) : (
-                              <div className="w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center text-[10px] font-bold shrink-0">
-                                {leave.name?.slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                            <span className="font-semibold text-slate-900 dark:text-white text-xs truncate">
-                              {leave.name}
-                            </span>
-                          </div>
+                          <span className="font-semibold text-slate-900 dark:text-white text-xs truncate block max-w-[160px]">
+                            {leave.name}
+                          </span>
                         </td>
                         <td className="py-2 text-slate-600 dark:text-slate-300">{leave.leaveType}</td>
                         <td className="py-2 text-slate-500 whitespace-nowrap">{leave.from}</td>
@@ -765,7 +750,6 @@ const AdminDashboard = () => {
             <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Recruitment Pipeline</h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Live candidate tracking status</p>
               </div>
               <button
                 type="button"

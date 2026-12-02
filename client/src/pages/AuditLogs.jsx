@@ -150,7 +150,6 @@ const AuditLogs = () => {
       {/* 3. Table */}
       <TableShell
         title="Security & System Activity"
-        summary="Append-only audit record of sensitive and administrative workforce actions"
         toolbar={
           <>
             <div className="flex items-center gap-1.5">

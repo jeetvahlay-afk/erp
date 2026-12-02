@@ -4,6 +4,11 @@ const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
 const { subscribe } = require('../services/realtimeService');
 const { dispatchNotifications } = require('../services/notificationService');
+const {
+  isHrDepartmentOrRoleUser,
+  getTomorrowJoiningReminder,
+  getHrPendingMilestones,
+} = require('../services/joiningReminderService');
 const User = require('../models/User');
 
 const streamNotifications = asyncHandler(async (req, res) => {
@@ -91,9 +96,36 @@ const deleteNotification = asyncHandler(async (req, res) => {
   res.status(204).send();
 });
 
+const getTomorrowJoiningReminders = asyncHandler(async (req, res) => {
+  if (!isHrDepartmentOrRoleUser(req.user)) {
+    return res.json({
+      eligible: false,
+      hasReminder: false,
+      todayDate: '',
+      todayFormattedDate: '',
+      todayTimes: [],
+      tomorrowDate: '',
+      formattedDate: '',
+      times: [],
+      milestones: [],
+    });
+  }
+  const [reminder, milestones] = await Promise.all([
+    getTomorrowJoiningReminder(),
+    getHrPendingMilestones(req.user._id),
+  ]);
+  return res.json({
+    eligible: true,
+    ...reminder,
+    hasReminder: reminder.hasReminder || milestones.length > 0,
+    milestones,
+  });
+});
+
 module.exports = {
   streamNotifications,
   getMyNotifications,
+  getTomorrowJoiningReminders,
   markNotificationRead,
   markAllNotificationsRead,
   deleteNotification,

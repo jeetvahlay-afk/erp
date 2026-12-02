@@ -609,7 +609,6 @@ const InterviewDetails = () => {
                   <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                     Assessment Scorecard
                   </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Online 30 MCQ test results</p>
                 </div>
               </div>
               <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${

@@ -20,7 +20,6 @@ import { useAuth } from '../context/AuthContext';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
 import {
-  Avatar,
   EmptyState,
   ErrorState,
   formatDate,
@@ -359,13 +358,6 @@ const ManageLeaves = () => {
             ? `Leave Decision History (${filtered.length})`
             : `All Leave Applications (${filtered.length})`
         }
-        summary={
-          tab === 'pending'
-            ? 'Requests awaiting management approval or rejection'
-            : tab === 'history'
-            ? 'Archived record of approved and rejected leave applications'
-            : 'Complete directory of all employee leave applications'
-        }
         toolbar={
           <>
             <SearchInput
@@ -427,16 +419,13 @@ const ManageLeaves = () => {
                   <tr key={leave._id} className="hover:bg-slate-50/80 transition-colors">
                     {/* Employee */}
                     <td className="py-2.5 pl-4 sm:pl-5 pr-2.5">
-                      <div className="flex items-center gap-3">
-                        <Avatar user={leave.user} size="sm" />
-                        <div>
-                          <strong className="text-slate-900 block font-semibold leading-tight">
-                            {leave.user?.name}
-                          </strong>
-                          <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
-                            {leave.user?.department || leave.user?.employeeId}
-                          </span>
-                        </div>
+                      <div>
+                        <strong className="text-slate-900 block font-semibold leading-tight">
+                          {leave.user?.name}
+                        </strong>
+                        <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
+                          {leave.user?.department || leave.user?.employeeId}
+                        </span>
                       </div>
                     </td>
 

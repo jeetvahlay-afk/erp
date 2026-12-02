@@ -18,7 +18,6 @@ import { feedback } from '../lib/feedback';
 import SalarySlipModal from '../components/SalarySlipModal';
 import { MONTH_NAMES } from '../utils/payrollUtils';
 import {
-  Avatar,
   EmptyState,
   ErrorState,
   formatCurrency,
@@ -379,23 +378,20 @@ const ManagePayrolls = () => {
                   <Fragment key={record._id}>
                     <tr className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 pl-4 sm:pl-5 pr-2.5">
-                        <div className="flex items-center gap-3">
-                          <Avatar user={record.user} size="sm" />
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <strong className="block text-slate-900 dark:text-white font-bold leading-tight">
-                                {record.empNameOverride || record.user?.name}
-                              </strong>
-                              {hasLop && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[9px] font-bold">
-                                  LOP {record.attendance.lopDays}d
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
-                              {record.user?.employeeId} · {record.empOfficeLocation || record.user?.department || 'General'}
-                            </span>
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <strong className="block text-slate-900 dark:text-white font-bold leading-tight">
+                              {record.empNameOverride || record.user?.name}
+                            </strong>
+                            {hasLop && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[9px] font-bold">
+                                LOP {record.attendance.lopDays}d
+                              </span>
+                            )}
                           </div>
+                          <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
+                            {record.user?.employeeId} · {record.empOfficeLocation || record.user?.department || 'General'}
+                          </span>
                         </div>
                       </td>
                       <td className="py-2.5 px-2.5 font-semibold text-slate-700 dark:text-slate-200">{record.month}</td>

@@ -14,7 +14,6 @@ import {
 import useLiveData from '../hooks/useLiveData';
 import DashboardDateSelector from '../components/DashboardDateSelector';
 import {
-  Avatar,
   ColumnChart,
   EmptyState,
   ErrorState,
@@ -193,7 +192,6 @@ const HRDashboard = () => {
               <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight">
                 Workforce Status
               </h2>
-              <p className="text-[11px] text-slate-500 mt-0.2">Active vs Inactive ratio</p>
             </div>
             <button
               type="button"
@@ -283,7 +281,6 @@ const HRDashboard = () => {
             <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 mb-2.5">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Late Arrivals Today</h3>
-                <p className="text-[11px] text-slate-500 mt-0.2">Arrivals after shift start</p>
               </div>
               <button
                 type="button"
@@ -300,7 +297,6 @@ const HRDashboard = () => {
                 {data.lateArrivals.map((row) => (
                   <div className="py-2.5 flex items-center justify-between gap-3" key={row._id}>
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Avatar user={row.user} size="sm" />
                       <div className="min-w-0">
                         <strong className="text-slate-900 dark:text-white block truncate font-semibold text-xs">{row.user?.name}</strong>
                         <span className="text-[11px] text-slate-500 block truncate">{row.user?.department || 'Unassigned'}</span>
@@ -332,7 +328,6 @@ const HRDashboard = () => {
             <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 mb-2.5">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Recruitment Pipeline</h3>
-                <p className="text-[11px] text-slate-500 mt-0.2">Applicant tracking summary</p>
               </div>
               <button
                 type="button"
@@ -490,7 +485,6 @@ const HRDashboard = () => {
             <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 mb-2.5">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Upcoming Interviews</h3>
-                <p className="text-[11px] text-slate-500 mt-0.2">Scheduled candidate evaluations</p>
               </div>
               <button
                 type="button"
@@ -561,9 +555,6 @@ const HRDashboard = () => {
             <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight">
               Pending Leave Approvals
             </h2>
-            <p className="text-[11px] text-slate-500 mt-0.2">
-              Staff leave requests awaiting manager review
-            </p>
           </div>
           <button
             type="button"
@@ -580,7 +571,6 @@ const HRDashboard = () => {
             {data.pendingApprovals.map((leave) => (
               <div className="py-2.5 flex items-center justify-between gap-3" key={leave._id}>
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Avatar user={leave.user} size="sm" />
                   <div className="min-w-0">
                     <strong className="text-slate-900 dark:text-white block truncate font-semibold text-xs">{leave.user?.name}</strong>
                     <span className="text-[11px] text-slate-500 block truncate">

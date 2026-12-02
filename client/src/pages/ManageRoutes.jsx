@@ -16,7 +16,6 @@ import api, { asArray, getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import { useAuth } from '../context/AuthContext';
 import {
-  Avatar,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -170,9 +169,6 @@ const ManageRoutes = () => {
         <div className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white">
           <div>
             <h2 className="text-base font-bold text-slate-900">Employee Route Access</h2>
-            <p className="text-xs text-slate-500 mt-0.5 font-normal">
-              Every non-administrator sees only the routes assigned here. Administrators retain full access.
-            </p>
           </div>
           <span className="text-xs text-slate-400 font-medium whitespace-nowrap self-start sm:self-auto">
             Showing {filtered.length} of {users.length} employees
@@ -199,16 +195,13 @@ const ManageRoutes = () => {
                     <tr key={user._id} className="hover:bg-slate-50/70 transition-colors">
                       {/* Employee Column */}
                       <td className="py-2.5 pl-4 sm:pl-5 pr-2.5">
-                        <div className="flex items-center gap-3">
-                          <Avatar user={user} size="sm" />
-                          <div className="min-w-0">
-                            <span className="font-bold text-slate-900 block truncate text-xs">
-                              {user.name}
-                            </span>
-                            <span className="text-[11px] text-slate-400 block truncate mt-0.5">
-                              {user.email} {user.employeeId ? `· ${user.employeeId}` : ''}
-                            </span>
-                          </div>
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-900 block truncate text-xs">
+                            {user.name}
+                          </span>
+                          <span className="text-[11px] text-slate-400 block truncate mt-0.5">
+                            {user.email} {user.employeeId ? `· ${user.employeeId}` : ''}
+                          </span>
                         </div>
                       </td>
 

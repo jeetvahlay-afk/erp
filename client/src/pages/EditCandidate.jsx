@@ -357,9 +357,6 @@ const EditCandidate = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">Personal Information</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Individual identity and direct contact details.
-                  </p>
                 </div>
               </div>
 
@@ -485,9 +482,6 @@ const EditCandidate = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">Position & Department</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Hiring role, department alignment, and designated branch location.
-                  </p>
                 </div>
               </div>
 
@@ -587,9 +581,6 @@ const EditCandidate = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pipeline Stage & Schedule</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Recruitment pipeline progression, interview evaluation score, and schedule.
-                  </p>
                 </div>
               </div>
 
@@ -702,9 +693,6 @@ const EditCandidate = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">Academic Qualifications</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Highest degree, university or institute name, and academic credentials.
-                  </p>
                 </div>
               </div>
 
@@ -736,9 +724,6 @@ const EditCandidate = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">Work Experience</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Professional track record, experience level, and tenure.
-                  </p>
                 </div>
               </div>
 
@@ -780,9 +765,6 @@ const EditCandidate = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">Resume / CV Document</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Upload candidate resume file (PDF, Word, DOCX) or provide an external document link.
-                  </p>
                 </div>
               </div>
 
@@ -892,9 +874,6 @@ const EditCandidate = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">Multi-Round Stage Notes</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Level-wise interview feedback and historical stage notes.
-                  </p>
                 </div>
               </div>
 

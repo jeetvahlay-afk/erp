@@ -12,7 +12,6 @@ import {
 import api, { asArray, getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import {
-  Avatar,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -467,7 +466,6 @@ const ManageShift = () => {
                       onChange={() => toggleEmployee(emp._id)}
                       className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
                     />
-                    <Avatar user={emp} size="sm" />
                     <div className="min-w-0">
                       <strong className="block text-xs font-bold text-slate-900 dark:text-slate-100 leading-tight truncate">
                         {emp.name}

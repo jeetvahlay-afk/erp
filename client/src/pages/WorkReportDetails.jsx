@@ -179,9 +179,6 @@ const WorkReportDetails = () => {
                   year: 'numeric',
                 })}
               </h2>
-              <p className="text-xs text-slate-500">
-                Click any submitted day to inspect employee accomplishments, deliverables, and tasks.
-              </p>
             </div>
           </div>
           <div className="flex items-center gap-3 text-xs">

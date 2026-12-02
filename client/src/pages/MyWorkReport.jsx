@@ -150,9 +150,6 @@ const MyWorkReport = () => {
               <h2 className="text-base font-bold text-slate-900">
                 {new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' })}
               </h2>
-              <p className="text-xs text-slate-500">
-                Click on today to submit notes. Past dates are view-only.
-              </p>
             </div>
           </div>
           <div className="flex items-center gap-3 text-xs">

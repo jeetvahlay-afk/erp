@@ -364,9 +364,6 @@ const EditEmployee = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Profile Image</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Photo displayed on employee profile card, directory, and system badges.
-                  </p>
                 </div>
               </div>
 
@@ -425,9 +422,6 @@ const EditEmployee = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Personal Information</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Individual identity and direct contact details.
-                  </p>
                 </div>
               </div>
 
@@ -558,9 +552,6 @@ const EditEmployee = () => {
               <div className="mb-4 pb-2 border-b border-slate-100 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Employment Details</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Organizational role, department, and work assignment.
-                  </p>
                 </div>
               </div>
 
@@ -734,9 +725,6 @@ const EditEmployee = () => {
           <div className="space-y-6">
             <div className="pb-2 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900">Bank Account Details</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Official bank coordinates for payroll disbursements.
-              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -835,9 +823,6 @@ const EditEmployee = () => {
             <div className="pb-2 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Family Members</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Emergency contacts and dependents records.
-                </p>
               </div>
               <ToolbarButton primary icon={Plus} onClick={addFamilyMember}>
                 Add Member
@@ -928,9 +913,6 @@ const EditEmployee = () => {
             <div className="pb-2 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Education Details</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Academic qualifications and degrees.
-                </p>
               </div>
               <ToolbarButton primary icon={Plus} onClick={addEducation}>
                 Add Education
@@ -1035,9 +1017,6 @@ const EditEmployee = () => {
             <div className="pb-2 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Work Experience</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Prior employment history and job titles.
-                </p>
               </div>
               <ToolbarButton primary icon={Plus} onClick={addExperience}>
                 Add Experience

@@ -243,7 +243,6 @@ const EmployeeDashboard = () => {
                 </div>
                 <div>
                   <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Shift &amp; Attendance Tracker</h2>
-                  <p className="text-[11px] text-slate-500 mt-0.2">Real-time daily work hours tracking</p>
                 </div>
               </div>
 
@@ -357,7 +356,6 @@ const EmployeeDashboard = () => {
             <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 mb-2">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Recent Attendance Records</h3>
-                <p className="text-[11px] text-slate-500 mt-0.2">Your latest recorded logins and shifts</p>
               </div>
               <button
                 type="button"

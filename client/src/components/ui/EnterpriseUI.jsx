@@ -48,17 +48,16 @@ export const PageHeader = ({ title, eyebrow: _eyebrow, breadcrumbs: _breadcrumbs
   </header>
 );
 
-export const Panel = ({ title, subtitle, action, children, className = '', dark = false, noPadding = false, style, ...props }) => (
+export const Panel = ({ title, subtitle: _subtitle, action, children, className = '', dark = false, noPadding = false, style, ...props }) => (
   <section
     className={`bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden ${dark ? 'bg-slate-900 text-white border-slate-800' : ''} ${className}`.trim()}
     style={style}
     {...props}
   >
-    {(title || subtitle || action) && (
+    {(title || action) && (
       <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800">
         <div>
           {title && <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight">{title}</h2>}
-          {subtitle && <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.2">{subtitle}</p>}
         </div>
         {action && <div className="flex items-center gap-2">{action}</div>}
       </div>
@@ -154,7 +153,7 @@ const statusTone = (value = '') => {
   return 'info';
 };
 
-export const StatusBadge = ({ children, tone }) => {
+export const StatusBadge = ({ children, tone, className = '' }) => {
   const resolvedTone = tone || statusTone(children);
   const styles = {
     success: 'bg-[#ecfdf5] text-[#059669]',
@@ -171,8 +170,8 @@ export const StatusBadge = ({ children, tone }) => {
   const currentStyle = styles[resolvedTone] || styles.info;
   const currentDot = dotStyles[resolvedTone] || dotStyles.info;
   return (
-    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${currentStyle}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${currentDot}`} />
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 ${currentStyle} ${className}`.trim()}>
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${currentDot}`} />
       {children}
     </span>
   );

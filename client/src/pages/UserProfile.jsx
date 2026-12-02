@@ -329,9 +329,6 @@ const UserProfile = () => {
                 <h3 className="text-base font-bold text-slate-900">
                   Personal & Contact Information
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Click the edit icon to submit changes that require HR approval.
-                </p>
               </div>
             </div>
 
@@ -396,9 +393,6 @@ const UserProfile = () => {
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-900">Bank Information</h3>
-                <p className="text-xs text-slate-500">
-                  Registered bank account for salary disbursal.
-                </p>
               </div>
             </div>
 
@@ -459,9 +453,6 @@ const UserProfile = () => {
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
             <div className="p-5 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900">Profile Change Requests</h3>
-              <p className="text-xs text-slate-500">
-                Track HR approvals and statuses of your requested modifications.
-              </p>
             </div>
 
             <div className="p-5">

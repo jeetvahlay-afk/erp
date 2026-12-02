@@ -19,7 +19,7 @@ import {
   Users,
   UserX,
 } from 'lucide-react';
-import api, { asArray, getApiError, resolveAvatarUrl } from '../lib/api';
+import api, { asArray, getApiError } from '../lib/api';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
 import { LoadingState, ErrorState } from '../components/ui/EnterpriseUI';
@@ -53,7 +53,6 @@ const ManageEmployee = () => {
         employeeId: u.employeeId || `EMP${String(i + 1).padStart(3, '0')}`,
         name: u.name,
         email: u.email,
-        avatar: u.profileImage ? resolveAvatarUrl(u.profileImage, u._id, 'api') : '',
         department: u.department || 'General',
         designation: u.designation || u.role || 'Staff',
         role: String(u.role || 'user').trim(),
@@ -467,39 +466,19 @@ const ManageEmployee = () => {
                       {emp.employeeId}
                     </td>
 
-                    {/* Employee Avatar + Name + Email */}
+                    {/* Employee Name + Email */}
                     <td className="py-2.5 px-2.5">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 ring-1 ring-slate-200 bg-slate-100 flex items-center justify-center">
-                          {emp.avatar ? (
-                            <img
-                              src={emp.avatar}
-                              alt={emp.name}
-                              className="w-full h-full object-cover"
-                              onError={(e) => {
-                                e.currentTarget.style.display = 'none';
-                                if (e.currentTarget.nextElementSibling) {
-                                  e.currentTarget.nextElementSibling.style.display = 'flex';
-                                }
-                              }}
-                            />
-                          ) : null}
-                          <span className={`w-full h-full flex items-center justify-center bg-slate-100 text-slate-600 font-bold text-xs ${emp.avatar ? 'hidden' : 'flex'}`}>
-                            {emp.name?.slice(0, 2).toUpperCase()}
-                          </span>
-                        </div>
-                        <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/employee/${emp._id}`)}
-                            className="font-bold text-slate-900 hover:text-blue-600 transition-colors text-left block leading-tight cursor-pointer"
-                          >
-                            {emp.name}
-                          </button>
-                          <span className="text-[11px] text-slate-400 font-normal block leading-tight mt-0.5">
-                            {emp.email}
-                          </span>
-                        </div>
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/employee/${emp._id}`)}
+                          className="font-bold text-slate-900 hover:text-blue-600 transition-colors text-left block leading-tight cursor-pointer"
+                        >
+                          {emp.name}
+                        </button>
+                        <span className="text-[11px] text-slate-400 font-normal block leading-tight mt-0.5">
+                          {emp.email}
+                        </span>
                       </div>
                     </td>
 

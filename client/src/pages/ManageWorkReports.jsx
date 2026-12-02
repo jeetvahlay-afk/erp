@@ -205,11 +205,6 @@ const ManageWorkReports = () => {
       {/* 3. TableShell with Tabs */}
       <TableShell
         title={tab === 'overview' ? 'Employee Work Reports & Tasks' : 'All Employee Daily Tasks Feed'}
-        summary={
-          tab === 'overview'
-            ? 'Select an employee to view their monthly calendar breakdown, reported hours, and assigned daily tasks.'
-            : 'Live stream of daily tasks assigned across team members with priority and completion statuses.'
-        }
         toolbar={
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
             <SearchInput
@@ -272,16 +267,13 @@ const ManageWorkReports = () => {
                     className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
                   >
                     <td className="py-2.5 pl-4 sm:pl-5 pr-2.5">
-                      <div className="flex items-center gap-3">
-                        <Avatar user={employee} size="sm" />
-                        <div>
-                          <strong className="block text-slate-900 font-bold group-hover:text-blue-600 transition-colors leading-tight">
-                            {employee.name}
-                          </strong>
-                          <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
-                            {employee.employeeId || '—'} · {employee.designation || 'Staff'}
-                          </span>
-                        </div>
+                      <div>
+                        <strong className="block text-slate-900 font-bold group-hover:text-blue-600 transition-colors leading-tight">
+                          {employee.name}
+                        </strong>
+                        <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
+                          {employee.employeeId || '—'} · {employee.designation || 'Staff'}
+                        </span>
                       </div>
                     </td>
                     <td className="py-2.5 px-2.5 font-medium text-slate-700">
@@ -380,12 +372,9 @@ const ManageWorkReports = () => {
                       </div>
                     </td>
                     <td className="py-2.5 px-2.5">
-                      <div className="flex items-center gap-2">
-                        <Avatar user={task.assignee} size="sm" />
-                        <span className="font-medium text-slate-800">
-                          {task.assignee?.name || 'Unassigned'}
-                        </span>
-                      </div>
+                      <span className="font-medium text-slate-800">
+                        {task.assignee?.name || 'Unassigned'}
+                      </span>
                     </td>
                     <td className="py-2.5 px-2.5 text-slate-600 font-medium">
                       {task.assignedBy?.name || 'Self'}

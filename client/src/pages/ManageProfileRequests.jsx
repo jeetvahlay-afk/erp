@@ -444,16 +444,13 @@ const ManageProfileRequests = () => {
                     >
                       {/* Employee Info */}
                       <td className="py-3 pl-4 sm:pl-5 pr-2.5">
-                        <div className="flex items-center gap-3">
-                          <Avatar user={request.user} size="sm" />
-                          <div>
-                            <strong className="block text-slate-900 dark:text-white font-bold leading-tight">
-                              {request.user?.name || 'Staff Member'}
-                            </strong>
-                            <span className="text-[11px] text-slate-400 dark:text-slate-500 block leading-tight mt-0.5">
-                              {request.user?.employeeId || 'No ID'} • {request.user?.department || 'General'}
-                            </span>
-                          </div>
+                        <div>
+                          <strong className="block text-slate-900 dark:text-white font-bold leading-tight">
+                            {request.user?.name || 'Staff Member'}
+                          </strong>
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500 block leading-tight mt-0.5">
+                            {request.user?.employeeId || 'No ID'} • {request.user?.department || 'General'}
+                          </span>
                         </div>
                       </td>
 

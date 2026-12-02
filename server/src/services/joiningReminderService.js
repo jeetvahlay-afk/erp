@@ -1,0 +1,166 @@
+const Settings = require('../models/Settings');
+const Task = require('../models/Task');
+const Notification = require('../models/Notification');
+const { getISTComponents, createFromIST } = require('../utils/date');
+
+const HR_MEMBER_REGEX = /\b(hr|human\s*resources?|recruit(?:ment|er|ing|s)?)\b/i;
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MILESTONE_TASK_REGEX = /^Review\s+(8-Day Training|90-Day Probation):\s*(.+)$/i;
+
+const pad2 = (value) => String(value).padStart(2, '0');
+
+const formatTime12h = (timeStr) => {
+  const match = String(timeStr || '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return String(timeStr || '').trim();
+  const h24 = Number(match[1]);
+  if (Number.isNaN(h24) || h24 < 0 || h24 > 23) return String(timeStr || '').trim();
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${pad2(h12)}:${match[2]} ${period}`;
+};
+
+const isHrDepartmentOrRoleUser = (user) => Boolean(
+  HR_MEMBER_REGEX.test(String(user?.department || ''))
+  || HR_MEMBER_REGEX.test(String(user?.role || '')),
+);
+
+const getJoiningDayWindow = (now = new Date()) => {
+  const ist = getISTComponents(now);
+  if (!ist) return null;
+  const todayStart = createFromIST(ist.year, ist.month, ist.date, 0, 0, 0, 0);
+  const tomorrowStart = createFromIST(ist.year, ist.month, ist.date + 1, 0, 0, 0, 0);
+  const today = getISTComponents(todayStart);
+  const tomorrow = getISTComponents(tomorrowStart);
+  return {
+    todayDate: `${today.year}-${pad2(today.month + 1)}-${pad2(today.date)}`,
+    todayFormattedDate: `${pad2(today.date)} ${MONTHS_SHORT[today.month]} ${today.year}`,
+    tomorrowDate: `${tomorrow.year}-${pad2(tomorrow.month + 1)}-${pad2(tomorrow.date)}`,
+    formattedDate: `${pad2(tomorrow.date)} ${MONTHS_SHORT[tomorrow.month]} ${tomorrow.year}`,
+  };
+};
+
+const getTomorrowJoiningIso = (now = new Date()) => getJoiningDayWindow(now);
+
+const getTomorrowJoiningReminder = async (now = new Date()) => {
+  const win = getJoiningDayWindow(now);
+  if (!win) {
+    return {
+      hasReminder: false,
+      todayDate: '',
+      todayFormattedDate: '',
+      todayTimes: [],
+      tomorrowDate: '',
+      formattedDate: '',
+      times: [],
+    };
+  }
+
+  const doc = await Settings.findOne({ type: 'joining-schedules' }).lean();
+  const schedules = Array.isArray(doc?.config) ? doc.config : [];
+  const todayTimes = schedules
+    .filter((item) => item && String(item.date || '').trim() === win.todayDate)
+    .map((item) => formatTime12h(item.time))
+    .filter(Boolean)
+    .sort();
+  const times = schedules
+    .filter((item) => item && String(item.date || '').trim() === win.tomorrowDate)
+    .map((item) => formatTime12h(item.time))
+    .filter(Boolean)
+    .sort();
+
+  return {
+    hasReminder: todayTimes.length > 0 || times.length > 0,
+    todayDate: win.todayDate,
+    todayFormattedDate: win.todayFormattedDate,
+    todayTimes,
+    tomorrowDate: win.tomorrowDate,
+    formattedDate: win.formattedDate,
+    times,
+  };
+};
+
+const getHrPendingMilestones = async (userId) => {
+  if (!userId) return [];
+
+  const [allTasks, unreadNotifs] = await Promise.all([
+    Task.find({
+      assignee: userId,
+      isManagementTask: true,
+      title: MILESTONE_TASK_REGEX,
+    })
+      .select('title status createdAt')
+      .sort({ createdAt: -1 })
+      .lean(),
+    Notification.find({
+      recipient: userId,
+      readAt: null,
+      'metadata.category': { $in: ['training_probation_check', 'probation_official_check'] },
+    })
+      .select('title metadata createdAt')
+      .sort({ createdAt: -1 })
+      .lean(),
+  ]);
+
+  const completedKeys = new Set();
+  for (const task of allTasks) {
+    if (task.status !== 'completed') continue;
+    const match = String(task.title || '').match(MILESTONE_TASK_REGEX);
+    if (!match) continue;
+    const kind = match[1].toLowerCase().includes('8-day') ? 'training_8' : 'probation_90';
+    completedKeys.add(`${kind}:${match[2].trim().toLowerCase()}`);
+  }
+
+  const seenKeys = new Set();
+  const milestones = [];
+
+  for (const task of allTasks) {
+    if (task.status === 'completed') continue;
+    const match = String(task.title || '').match(MILESTONE_TASK_REGEX);
+    if (!match) continue;
+    const isTraining = match[1].toLowerCase().includes('8-day');
+    const name = match[2].trim();
+    const kind = isTraining ? 'training_8' : 'probation_90';
+    const key = `${kind}:${name.toLowerCase()}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    milestones.push({
+      id: String(task._id),
+      kind,
+      name,
+      text: isTraining
+        ? `${name}'s 8 days training is completed.`
+        : `${name}'s 90 days probation cycle is over.`,
+    });
+  }
+
+  for (const notif of unreadNotifs) {
+    const category = notif?.metadata?.category;
+    const isTraining = category === 'training_probation_check';
+    const name = String(
+      notif?.metadata?.candidateName || notif?.metadata?.employeeName || '',
+    ).trim();
+    if (!name) continue;
+    const kind = isTraining ? 'training_8' : 'probation_90';
+    const key = `${kind}:${name.toLowerCase()}`;
+    if (completedKeys.has(key) || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    milestones.push({
+      id: String(notif._id),
+      kind,
+      name,
+      text: isTraining
+        ? `${name}'s 8 days training is completed.`
+        : `${name}'s 90 days probation cycle is over.`,
+    });
+  }
+
+  return milestones;
+};
+
+module.exports = {
+  isHrDepartmentOrRoleUser,
+  getJoiningDayWindow,
+  getTomorrowJoiningIso,
+  getTomorrowJoiningReminder,
+  getHrPendingMilestones,
+};

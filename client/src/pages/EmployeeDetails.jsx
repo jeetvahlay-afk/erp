@@ -1032,9 +1032,6 @@ const EmployeeDetails = () => {
                     </div>
                     <div>
                       <h4 className="font-bold text-xs text-slate-900">Shift Details</h4>
-                      <p className="text-[11px] text-slate-500">
-                        Operational shift timings, daily duration target, and attendance grace policy
-                      </p>
                     </div>
                   </div>
                   <button
@@ -1323,9 +1320,6 @@ const EmployeeDetails = () => {
                     </div>
                     <div>
                       <h4 className="font-bold text-xs text-slate-900">Employee Documents</h4>
-                      <p className="text-xs text-slate-500">
-                        Employment contract, certificates, and ID proofs
-                      </p>
                     </div>
                   </div>
 

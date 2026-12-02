@@ -837,9 +837,6 @@ const AccountsConfig = () => {
                 <Database size={16} className="text-blue-600 dark:text-blue-400" />
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Redis & Queue Workers</h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Stored encrypted in MongoDB Settings. Enables caching, pub/sub, and background workers.
-                  </p>
                 </div>
               </div>
               <ToolbarButton primary icon={Save} disabled={savingRuntime} onClick={handleSaveRuntime}>
@@ -952,9 +949,6 @@ const AccountsConfig = () => {
                 <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Debouncing, Throttling & Caching Timings
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Controlled from database Settings and applied dynamically across search inputs, actions, dashboards, and API cache.
-                </p>
               </div>
             </div>
 

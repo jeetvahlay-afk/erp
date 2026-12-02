@@ -1444,36 +1444,17 @@ const ManageAttendance = () => {
                           {rec.employeeId}
                         </td>
 
-                        {/* Employee Avatar + Name + Email */}
+                        {/* Employee Name + Email */}
                         <td className="py-2.5 px-2.5">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 ring-1 ring-slate-200 dark:ring-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
-                              {rec.avatar ? (
-                                <img
-                                  src={rec.avatar}
-                                  alt={rec.name}
-                                  className="w-full h-full object-cover"
-                                  onError={(e) => {
-                                    e.currentTarget.style.display = 'none';
-                                    if (e.currentTarget.nextElementSibling) {
-                                      e.currentTarget.nextElementSibling.style.display = 'flex';
-                                    }
-                                  }}
-                                />
-                              ) : null}
-                              <span className={`w-full h-full flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold text-xs ${rec.avatar ? 'hidden' : 'flex'}`}>
-                                {rec.name?.slice(0, 2).toUpperCase()}
-                              </span>
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}?date=${rec.dateKey || selectedDateKey}`)}
-                                  className="font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left block leading-tight cursor-pointer"
-                                >
-                                  {rec.name}
-                                </button>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}?date=${rec.dateKey || selectedDateKey}`)}
+                                className="font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left block leading-tight cursor-pointer"
+                              >
+                                {rec.name}
+                              </button>
                                 {rec.isTrainee ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shadow-2xs shrink-0">
                                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
@@ -1489,7 +1470,6 @@ const ManageAttendance = () => {
                                 {rec.email}
                               </span>
                             </div>
-                          </div>
                         </td>
 
                         {/* Department */}
@@ -1775,44 +1755,24 @@ const ManageAttendance = () => {
                         <tr key={emp.userId || emp.employeeId} className="hover:bg-blue-50/20 dark:hover:bg-slate-800/40 transition-colors">
                           {/* Sticky Employee Column */}
                           <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 px-3 py-2 text-left border-r border-slate-200/80 dark:border-slate-800 shadow-xs">
-                            <div className="flex items-center gap-2">
-                              <div className="w-7 h-7 rounded-full overflow-hidden shrink-0 ring-1 ring-slate-200 dark:ring-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
-                                {emp.avatar ? (
-                                  <img
-                                    src={emp.avatar}
-                                    alt={emp.name}
-                                    className="w-full h-full object-cover"
-                                    onError={(e) => {
-                                      e.currentTarget.style.display = 'none';
-                                      if (e.currentTarget.nextElementSibling) {
-                                        e.currentTarget.nextElementSibling.style.display = 'flex';
-                                      }
-                                    }}
-                                  />
-                                ) : null}
-                                <span className={`w-full h-full flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold text-[10px] ${emp.avatar ? 'hidden' : 'flex'}`}>
-                                  {emp.name?.slice(0, 2).toUpperCase()}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-slate-900 dark:text-white block leading-tight text-xs truncate max-w-[130px]">
+                                  {emp.name}
                                 </span>
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-bold text-slate-900 dark:text-white block leading-tight text-xs truncate max-w-[130px]">
-                                    {emp.name}
+                                {emp.isTrainee ? (
+                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800 shrink-0">
+                                    Trainee
                                   </span>
-                                  {emp.isTrainee ? (
-                                    <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800 shrink-0">
-                                      Trainee
-                                    </span>
-                                  ) : emp.role ? (
-                                    <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
-                                      {emp.role}
-                                    </span>
-                                  ) : null}
-                                </div>
-                                <span className="text-[10px] text-slate-400 dark:text-slate-500 block leading-tight mt-0.5">
-                                  {emp.employeeId} • {emp.department}
-                                </span>
+                                ) : emp.role ? (
+                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                                    {emp.role}
+                                  </span>
+                                ) : null}
                               </div>
+                              <span className="text-[10px] text-slate-400 dark:text-slate-500 block leading-tight mt-0.5">
+                                {emp.employeeId} • {emp.department}
+                              </span>
                             </div>
                           </td>
 

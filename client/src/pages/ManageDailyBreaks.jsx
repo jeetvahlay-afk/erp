@@ -18,7 +18,6 @@ import api, { asArray, getApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { feedback } from '../lib/feedback';
 import {
-  Avatar,
   EmptyState,
   ErrorState,
   formatDate,
@@ -403,11 +402,7 @@ const ManageDailyBreaks = () => {
             : `All Break Requests (${filteredRequests.length})`
         }
         summary={
-          requestTab === 'pending'
-            ? 'Ad-hoc employee break requests awaiting approval or rejection'
-            : requestTab === 'history'
-            ? 'Archived record of approved and rejected custom break submissions'
-            : `${requests.length} total ad-hoc break submissions`
+          requestTab === 'all' ? `${requests.length} total ad-hoc break submissions` : undefined
         }
         toolbar={
           <div className="flex flex-wrap items-center gap-2">
@@ -507,17 +502,14 @@ const ManageDailyBreaks = () => {
                 filteredRequests.map((req) => (
                   <tr key={req._id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        <Avatar user={req.user || { name: 'Staff' }} size="xs" />
-                        <div>
-                          <strong className="block text-slate-900 font-semibold">
-                            {req.user?.name || 'Staff Member'}
-                          </strong>
-                          <span className="text-[11px] text-slate-400">
-                            {req.user?.employeeId || 'ID Pending'}
-                            {req.user?.department ? ` · ${req.user.department}` : ''}
-                          </span>
-                        </div>
+                      <div>
+                        <strong className="block text-slate-900 font-semibold">
+                          {req.user?.name || 'Staff Member'}
+                        </strong>
+                        <span className="text-[11px] text-slate-400">
+                          {req.user?.employeeId || 'ID Pending'}
+                          {req.user?.department ? ` · ${req.user.department}` : ''}
+                        </span>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-slate-700 font-medium">{req.reason || req.breakType || 'Break'}</td>

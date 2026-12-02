@@ -218,7 +218,6 @@ const BreakConfig = () => {
 
       <TableShell
         title="Shift Break Templates"
-        summary="Define break types and allotted durations per shift."
         footer={<span>Showing {filteredBreaks.length} configured break templates</span>}
       >
         {filteredBreaks.length ? (

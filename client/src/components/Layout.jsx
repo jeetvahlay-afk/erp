@@ -60,8 +60,25 @@ import {
 import BreakOverlay from './BreakOverlay';
 import ShiftOvertimeModal from './ShiftOvertimeModal';
 import BirthdayCelebrationOverlay from './BirthdayCelebrationOverlay';
+import JoiningReminderModal from './JoiningReminderModal';
 import { useTheme } from '../context/ThemeContext';
 import { canAccessRoute } from '../lib/routeAccess';
+
+const HR_MEMBER_REGEX = /\b(hr|human\s*resources?|recruit(?:ment|er|ing|s)?)\b/i;
+
+const isHrTeamMember = (u) => Boolean(
+  HR_MEMBER_REGEX.test(String(u?.department || ''))
+  || HR_MEMBER_REGEX.test(String(u?.role || '')),
+);
+
+const getJoiningReminderDismissKey = (userId, data) => {
+  const todayKey = Array.isArray(data?.todayTimes) ? data.todayTimes.join(',') : '';
+  const timesKey = Array.isArray(data?.times) ? data.times.join(',') : '';
+  const milestoneKey = Array.isArray(data?.milestones)
+    ? data.milestones.map((m) => m.id).join(',')
+    : '';
+  return `teamhub_hr_popup:${userId}:${data?.todayDate || ''}:${todayKey}:${data?.tomorrowDate || ''}:${timesKey}:${milestoneKey}`;
+};
 
 const formatTimeAgo = (dateStr) => {
   if (!dateStr) return '';
@@ -136,6 +153,7 @@ const Layout = () => {
   const [showBirthdayCelebration, setShowBirthdayCelebration] = useState(false);
   const [birthdayCelebrant, setBirthdayCelebrant] = useState(null);
   const [selectedBirthdayPerson, setSelectedBirthdayPerson] = useState(null);
+  const [joiningReminder, setJoiningReminder] = useState(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [breakPasskeyModalOpen, setBreakPasskeyModalOpen] = useState(false);
   const [oldBreakPasskey, setOldBreakPasskey] = useState('');
@@ -308,6 +326,37 @@ const Layout = () => {
   const knownNotificationIdsRef = useRef(new Set());
   const isInitialNotificationFetchRef = useRef(true);
 
+  const fetchJoiningReminder = useCallback(async () => {
+    if (!user?._id || !isHrTeamMember(user)) {
+      setJoiningReminder(null);
+      return;
+    }
+    try {
+      const res = await api.get('/api/notifications/joining-reminders');
+      const data = res.data;
+      if (!data?.eligible || !data?.hasReminder) {
+        setJoiningReminder(null);
+        return;
+      }
+      const dismissKey = getJoiningReminderDismissKey(user._id, data);
+      if (window.localStorage.getItem(dismissKey) === '1') {
+        setJoiningReminder(null);
+        return;
+      }
+      setJoiningReminder(data);
+    } catch {
+      // ignore background reminder check
+    }
+  }, [user]);
+
+  const handleDismissJoiningReminder = useCallback(() => {
+    if (joiningReminder && user?._id) {
+      const dismissKey = getJoiningReminderDismissKey(user._id, joiningReminder);
+      window.localStorage.setItem(dismissKey, '1');
+    }
+    setJoiningReminder(null);
+  }, [joiningReminder, user?._id]);
+
   const fetchNotifications = useCallback(async () => {
     try {
       const res = await api.get('/api/notifications?limit=15');
@@ -320,8 +369,15 @@ const Layout = () => {
         isInitialNotificationFetchRef.current = false;
       } else {
         const newUnread = items.filter((item) => item._id && !item.readAt && !knownNotificationIdsRef.current.has(item._id));
+        let hasMilestoneAlert = false;
         newUnread.forEach((item) => {
           knownNotificationIdsRef.current.add(item._id);
+          if (
+            item?.metadata?.category === 'training_probation_check'
+            || item?.metadata?.category === 'probation_official_check'
+          ) {
+            hasMilestoneAlert = true;
+          }
           feedback.notification({
             title: item.title || 'New Notification',
             message: item.message,
@@ -331,12 +387,15 @@ const Layout = () => {
             else setNotificationsOpen(true);
           });
         });
+        if (hasMilestoneAlert) {
+          fetchJoiningReminder();
+        }
         items.forEach((item) => item._id && knownNotificationIdsRef.current.add(item._id));
       }
     } catch {
       // silently ignore background poll
     }
-  }, [navigate]);
+  }, [fetchJoiningReminder, navigate]);
 
   const fetchBirthdayCelebrants = useCallback(async () => {
     try {
@@ -380,6 +439,26 @@ const Layout = () => {
     const interval = window.setInterval(fetchNotifications, 25000);
     return () => window.clearInterval(interval);
   }, [fetchNotifications, user?._id]);
+
+  useEffect(() => {
+    if (!user?._id) return undefined;
+    fetchJoiningReminder();
+    const interval = window.setInterval(fetchJoiningReminder, 30000);
+    const onRefresh = () => {
+      if (document.visibilityState !== 'hidden') {
+        fetchJoiningReminder();
+      }
+    };
+    window.addEventListener('joining-schedules-updated', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    document.addEventListener('visibilitychange', onRefresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('joining-schedules-updated', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+      document.removeEventListener('visibilitychange', onRefresh);
+    };
+  }, [fetchJoiningReminder, user?._id]);
 
   const handleMarkAllRead = async () => {
     try {
@@ -902,6 +981,11 @@ const Layout = () => {
           setShowBirthdayCelebration(false);
           setSelectedBirthdayPerson(null);
         }}
+      />
+      <JoiningReminderModal
+        reminder={joiningReminder}
+        isOpen={Boolean(joiningReminder?.hasReminder)}
+        onClose={handleDismissJoiningReminder}
       />
 
       {/* Uncloseable Late Check-In Reason Modal */}

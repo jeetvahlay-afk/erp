@@ -311,9 +311,6 @@ const TakeBreak = () => {
         <div className="lg:col-span-7 bg-white dark:bg-slate-800 rounded-xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
           <div className="mb-3">
             <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Available Breaks</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Scheduled break windows for the current logical shift day.
-            </p>
           </div>
 
           {data.breaks.length || approvedRequests.length ? (

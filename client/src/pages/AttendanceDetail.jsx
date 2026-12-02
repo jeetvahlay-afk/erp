@@ -363,7 +363,6 @@ const AttendanceDetail = () => {
           <div className="p-3.5 sm:p-4 border-b border-slate-100 flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-slate-900">Monthly Attendance</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Select a day to inspect its complete activity.</p>
             </div>
             <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Green = 7+ hours
@@ -465,7 +464,6 @@ const AttendanceDetail = () => {
                   />
                 </div>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">Complete activity log</p>
             </div>
             <div className="flex items-center gap-2">
               <StatusBadge

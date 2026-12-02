@@ -964,7 +964,6 @@ const SalaryConfiguration = () => {
                         isCurrent ? 'bg-blue-50/70 dark:bg-blue-950/40 border-l-3 border-blue-600' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                       }`}
                     >
-                      <Avatar user={emp} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <p className={`text-xs font-semibold truncate ${isCurrent ? 'text-blue-700 dark:text-blue-400' : 'text-slate-900 dark:text-white'}`}>
@@ -1703,10 +1702,8 @@ const SalaryConfiguration = () => {
                       <Fragment key={record._id}>
                         <tr className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                           <td className="py-2.5 pl-4 sm:pl-5 pr-2.5">
-                            <div className="flex items-center gap-3">
-                              <Avatar user={record.user} size="sm" />
-                              <div>
-                                <div className="flex items-center gap-1.5">
+                            <div>
+                              <div className="flex items-center gap-1.5">
                                   <strong className="text-slate-900 dark:text-white font-semibold">
                                     {record.empNameOverride || record.user?.name || 'Employee'}
                                   </strong>
@@ -1724,7 +1721,6 @@ const SalaryConfiguration = () => {
                                     : ''}
                                 </span>
                               </div>
-                            </div>
                           </td>
                           <td className="py-2.5 px-2.5 font-semibold text-slate-700 dark:text-slate-200">
                             <span>{periodLabel}</span>
