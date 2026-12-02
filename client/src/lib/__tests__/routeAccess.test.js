@@ -30,13 +30,6 @@ describe('route access', () => {
     expect(canAccessRoute(employee, '/tasks/pending')).toBe(true);
   });
 
-  it('lets assigned CRM staff open their customer workspace without granting access to other routes', () => {
-    const salesUser = { role: 'user', allowedRoutes: ['/crm'] };
-    expect(canAccessRoute(salesUser, '/crm')).toBe(true);
-    expect(canAccessRoute(salesUser, '/crm/opportunity')).toBe(true);
-    expect(canAccessRoute({ role: 'user', allowedRoutes: [] }, '/crm')).toBe(false);
-  });
-
   it('lands users without extra assigned routes on the employee dashboard by default', () => {
     expect(firstAssignedRoute({ role: 'user', allowedRoutes: [] })).toBe('/dashboard/employee');
     expect(canAccessRoute({ role: 'user', allowedRoutes: [] }, '/dashboard/employee')).toBe(true);

@@ -12,7 +12,6 @@ import {
   ChevronDown,
   CircleUserRound,
   Clock,
-  Contact,
   Coffee,
   CreditCard,
   Eye,
@@ -253,7 +252,6 @@ const Layout = () => {
   const canAttendance = hasRole(user, HR_ROLES) || hasPermission(user, ['attendance.read', 'attendance.write']);
   const canLeave = hasRole(user, HR_ROLES) || hasPermission(user, ['leaves.read', 'leaves.write']);
   const canRecruit = hasRole(user, RECRUITMENT_ROLES) || hasPermission(user, ['recruitment.read', 'recruitment.create', 'recruitment.write']);
-  const canCRM = isAdmin || hasPermission(user, ['crm.read', 'crm.create', 'crm.write', 'crm.manage']);
   const canPayroll = isAdmin || hasPermission(user, ['payroll.read', 'payroll.write']);
   const canRoles = isAdmin || hasPermission(user, ['roles.read', 'roles.create', 'roles.write']);
   const canSettings = isAdmin || hasPermission(user, ['settings.read', 'settings.write']);
@@ -277,7 +275,6 @@ const Layout = () => {
     showRoute('/manage-breaks', canBreaks) ||
     showRoute('/manage-leaves', canLeave) ||
     showRoute('/manage-interviews', canRecruit) ||
-    showRoute('/crm', canCRM) ||
     showRoute('/profile-requests', canEmployees) ||
     showRoute('/work-reports', canEmployees) ||
     showRoute('/payrolls', canPayroll) ||
@@ -1494,15 +1491,6 @@ const Layout = () => {
               <div>
                 <div className="erp-sb-section-title">HR MANAGEMENT</div>
                 <div className="space-y-1">
-                  {showRoute('/crm', canCRM) && (
-                    <NavLink
-                      to="/crm"
-                      className={({ isActive }) => `erp-sb-link ${isActive ? 'active' : ''}`}
-                    >
-                      <Contact size={16} />
-                      <span>Sales CRM</span>
-                    </NavLink>
-                  )}
                   {showRoute('/manage-employee', canEmployees) && (
                     <NavLink
                       to="/manage-employee"
