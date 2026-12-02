@@ -8,26 +8,32 @@ const rootDir = path.resolve(__dirname, '..');
 const isWin = process.platform === 'win32';
 const npmCmd = isWin ? 'npm.cmd' : 'npm';
 
-function readEnvPort(dir, keys, fallback) {
-  for (const key of keys) {
-    const fromProc = Number(process.env[key]);
-    if (Number.isInteger(fromProc) && fromProc > 0 && fromProc <= 65535) return fromProc;
-  }
+function readEnvFilePort(dir, keys) {
   try {
     const envPath = path.resolve(rootDir, dir, '.env');
-    if (fs.existsSync(envPath)) {
-      const content = fs.readFileSync(envPath, 'utf8');
-      for (const key of keys) {
-        const match = content.match(new RegExp(`^\\s*${key}\\s*=\\s*["']?(\\d+)["']?`, 'm'));
-        if (match) {
-          const parsed = Number(match[1]);
-          if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) return parsed;
-        }
+    if (!fs.existsSync(envPath)) return null;
+    const content = fs.readFileSync(envPath, 'utf8');
+    for (const key of keys) {
+      const match = content.match(new RegExp(`^\\s*${key}\\s*=\\s*["']?(\\d+)["']?`, 'm'));
+      if (match) {
+        const parsed = Number(match[1]);
+        if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) return parsed;
       }
     }
   } catch {
-    // ignore env parse errors and use fallback
+    // ignore env parse errors
   }
+  return null;
+}
+
+function readEnvPort(dir, keys, fallback, { allowGenericProcessPort = false } = {}) {
+  for (const key of keys) {
+    if (key === 'PORT' && !allowGenericProcessPort) continue;
+    const fromProc = Number(process.env[key]);
+    if (Number.isInteger(fromProc) && fromProc > 0 && fromProc <= 65535) return fromProc;
+  }
+  const fromFile = readEnvFilePort(dir, keys);
+  if (fromFile) return fromFile;
   return fallback;
 }
 
@@ -74,9 +80,9 @@ function killTree(pid) {
 
 const processes = [];
 
-function startService({ name, dir, color, port, extraEnv = {} }) {
+function startService({ name, dir, color, script = 'dev', extraEnv = {} }) {
   const fullDir = path.resolve(rootDir, dir);
-  const child = spawn(npmCmd, ['run', 'dev'], {
+  const child = spawn(npmCmd, ['run', script], {
     cwd: fullDir,
     env: { ...process.env, ...extraEnv },
     stdio: ['inherit', 'pipe', 'pipe'],
@@ -120,15 +126,26 @@ async function main() {
   console.log('   TeamHub ERP & Assessment Portal - Unified Environment');
   console.log('='.repeat(62) + '\x1b[0m');
 
-  const serverPort = readEnvPort('server', ['SERVER_PORT', 'PORT'], 5000);
-  const clientPort = readEnvPort('client', ['CLIENT_PORT', 'VITE_PORT', 'PORT'], 5173);
-  const assessmentPort = readEnvPort('assessment-client', ['ASSESSMENT_PORT', 'VITE_PORT', 'PORT'], 5174);
+  // On single-server hosting, generic PORT (e.g. 8080) belongs to the main web Frontend.
+  // Backend & Assessment keep their internal non-colliding ports (default 5000 & 5174).
+  const clientPort = readEnvPort('client', ['CLIENT_PORT', 'VITE_PORT', 'PORT'], 5173, { allowGenericProcessPort: true });
+  let serverPort = readEnvPort('server', ['SERVER_PORT', 'BACKEND_PORT', 'PORT'], 5000, { allowGenericProcessPort: false });
+  if (serverPort === clientPort) {
+    serverPort = clientPort === 5000 ? 5001 : 5000;
+  }
+  let assessmentPort = readEnvPort('assessment-client', ['ASSESSMENT_PORT', 'PORT'], 5174, { allowGenericProcessPort: false });
+  while (assessmentPort === clientPort || assessmentPort === serverPort) {
+    assessmentPort += 1;
+  }
 
   const [serverActive, clientActive, assessmentActive] = await Promise.all([
     checkPort(serverPort),
     checkPort(clientPort),
     checkPort(assessmentPort),
   ]);
+
+  const isProd = process.env.NODE_ENV === 'production';
+  const apiProxyTarget = `http://127.0.0.1:${serverPort}`;
 
   console.log('Checking service ports...');
   if (serverActive) console.log(`  \x1b[33m- Port ${serverPort} (Backend API) is already active.\x1b[0m`);
@@ -137,7 +154,13 @@ async function main() {
 
   if (!serverActive) {
     console.log('  \x1b[32m✔ Starting Backend API (server)...\x1b[0m');
-    startService({ name: 'Backend', dir: 'server', color: '\x1b[35m', port: serverPort, extraEnv: { PORT: String(serverPort) } });
+    startService({
+      name: 'Backend',
+      dir: 'server',
+      color: '\x1b[35m',
+      script: isProd ? 'start' : 'dev',
+      extraEnv: { PORT: String(serverPort) },
+    });
   }
 
   if (!clientActive) {
@@ -146,14 +169,32 @@ async function main() {
       name: 'Frontend',
       dir: 'client',
       color: '\x1b[32m',
-      port: clientPort,
-      extraEnv: { DISABLE_AUTO_ASSESSMENT: '1', PORT: String(clientPort), VITE_PORT: String(clientPort) },
+      script: 'dev',
+      extraEnv: {
+        DISABLE_AUTO_ASSESSMENT: '1',
+        PORT: String(clientPort),
+        VITE_PORT: String(clientPort),
+        VITE_ASSESSMENT_PORT: String(assessmentPort),
+        VITE_DEV_API_PROXY: apiProxyTarget,
+        VITE_ALLOWED_HOSTS: process.env.VITE_ALLOWED_HOSTS || '*',
+      },
     });
   }
 
   if (!assessmentActive) {
     console.log('  \x1b[32m✔ Starting Assessment Portal (assessment-client)...\x1b[0m');
-    startService({ name: 'Assessment', dir: 'assessment-client', color: '\x1b[36m', port: assessmentPort, extraEnv: { PORT: String(assessmentPort), VITE_PORT: String(assessmentPort) } });
+    startService({
+      name: 'Assessment',
+      dir: 'assessment-client',
+      color: '\x1b[36m',
+      script: 'dev',
+      extraEnv: {
+        PORT: String(assessmentPort),
+        VITE_PORT: String(assessmentPort),
+        VITE_DEV_API_PROXY: apiProxyTarget,
+        VITE_ALLOWED_HOSTS: process.env.VITE_ALLOWED_HOSTS || '*',
+      },
+    });
   }
 
   console.log('\n\x1b[32mReady! Services accessible at:\x1b[0m');
@@ -164,7 +205,7 @@ async function main() {
 
   const shutdown = () => {
     console.log('\n\x1b[33mStopping all services cleanly...\x1b[0m');
-    for (const { name, child } of processes) {
+    for (const { child } of processes) {
       if (child && child.pid) {
         killTree(child.pid);
       }

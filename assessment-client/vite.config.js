@@ -15,10 +15,11 @@ const parsePositivePort = (value, fallback) => {
 const resolveAllowedHosts = (rawHosts) => {
   const value = String(rawHosts || '').trim();
   if (value === '*' || value.toLowerCase() === 'true') return true;
+  if (!value && process.env.PORT) return true;
   const extras = value
     ? value.split(',').map((h) => h.trim()).filter(Boolean)
     : [];
-  return [...new Set(['localhost', '127.0.0.1', '.up.railway.app', ...extras])];
+  return [...new Set(['localhost', '127.0.0.1', ...extras])];
 };
 
 function devRequestLoggerPlugin() {
@@ -60,8 +61,8 @@ function devRequestLoggerPlugin() {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, '');
-  const devPort = parsePositivePort(env.VITE_PORT || env.PORT || process.env.PORT, 5174);
-  const previewPort = parsePositivePort(env.VITE_PREVIEW_PORT || env.PORT || process.env.PORT, 4174);
+  const devPort = parsePositivePort(env.ASSESSMENT_PORT || env.VITE_PORT || env.PORT, 5174);
+  const previewPort = parsePositivePort(env.VITE_PREVIEW_PORT || env.ASSESSMENT_PORT || env.PORT, 4174);
   const allowedHosts = resolveAllowedHosts(env.VITE_ALLOWED_HOSTS || process.env.VITE_ALLOWED_HOSTS);
   const apiProxyTarget = (env.VITE_DEV_API_PROXY || env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
 
@@ -76,6 +77,7 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: apiProxyTarget,
           changeOrigin: true,
+          xfwd: true,
           configure: (proxy) => {
             proxy.on('error', (err, req) => {
               console.error(`[Assessment] Proxy error on ${req.method} ${req.url}: ${err.message}`);
@@ -85,6 +87,7 @@ export default defineConfig(({ mode }) => {
         '/uploads': {
           target: apiProxyTarget,
           changeOrigin: true,
+          xfwd: true,
           configure: (proxy) => {
             proxy.on('error', (err, req) => {
               console.error(`[Assessment] Upload proxy error on ${req.method} ${req.url}: ${err.message}`);

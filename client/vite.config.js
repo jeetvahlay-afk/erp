@@ -17,10 +17,11 @@ const parsePositivePort = (value, fallback) => {
 const resolveAllowedHosts = (rawHosts) => {
   const value = String(rawHosts || '').trim();
   if (value === '*' || value.toLowerCase() === 'true') return true;
+  if (!value && process.env.PORT) return true;
   const extras = value
     ? value.split(',').map((h) => h.trim()).filter(Boolean)
     : [];
-  return [...new Set(['localhost', '127.0.0.1', '.up.railway.app', ...extras])];
+  return [...new Set(['localhost', '127.0.0.1', ...extras])];
 };
 
 function probeHostPort(port, host, timeout = 400) {
@@ -86,6 +87,7 @@ function autoStartAssessmentPlugin(assessmentPort = 5174) {
       const isWin = process.platform === 'win32';
       assessmentProcess = spawn(isWin ? 'npm.cmd' : 'npm', ['run', 'dev'], {
         cwd: assessmentDir,
+        env: { ...process.env, PORT: String(assessmentPort), VITE_PORT: String(assessmentPort) },
         stdio: 'inherit',
         shell: isWin,
         detached: !isWin,
@@ -168,6 +170,7 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: apiProxyTarget,
           changeOrigin: true,
+          xfwd: true,
           configure: (proxy) => {
             proxy.on('error', (err, req) => {
               console.error(`[Frontend] Proxy error on ${req.method} ${req.url}: ${err.message}`);
@@ -177,6 +180,7 @@ export default defineConfig(({ mode }) => {
         '/uploads': {
           target: apiProxyTarget,
           changeOrigin: true,
+          xfwd: true,
           configure: (proxy) => {
             proxy.on('error', (err, req) => {
               console.error(`[Frontend] Upload proxy error on ${req.method} ${req.url}: ${err.message}`);

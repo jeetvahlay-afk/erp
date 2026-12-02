@@ -51,6 +51,14 @@ test('CORS allows configured origins and blocks unknown origins', async () => {
     .expect('access-control-allow-origin', 'http://localhost:5173')
     .expect(200);
 
+  await request(app)
+    .get('/')
+    .set('Host', '127.0.0.1:5000')
+    .set('X-Forwarded-Host', 'erp.example.com')
+    .set('Origin', 'https://erp.example.com')
+    .expect('access-control-allow-origin', 'https://erp.example.com')
+    .expect(200);
+
   const response = await request(app)
     .get('/')
     .set('Origin', 'https://untrusted.invalid')

@@ -50,27 +50,48 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
   contentSecurityPolicy: env.isProduction ? undefined : false,
 }));
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin || env.corsOrigins.includes(origin)) return callback(null, true);
-    return callback(new AppError('Origin is not allowed by CORS policy', 403, 'CORS_BLOCKED'));
-  },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: [
-    'Content-Type',
-    'Authorization',
-    'X-Requested-With',
-    'Accept',
-    'X-Request-Id',
-    'X-CSRF-Token',
-    'x-assessment-api-key',
-    'X-Assessment-Api-Key',
-    'x-api-key',
-    'X-Api-Key',
-  ],
-  exposedHeaders: ['X-Request-Id', 'X-Total-Count'],
-  maxAge: 86400,
+const isAllowedCorsOrigin = (origin, req) => {
+  if (!origin) return true;
+  if (env.corsOrigins.includes('*') || env.corsOrigins.includes(origin)) return true;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const forwardedHost = String(req.get('x-forwarded-host') || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const requestHost = String(req.get('host') || '').trim().toLowerCase();
+    if (forwardedHost && originHost === forwardedHost) return true;
+    if (requestHost && originHost === requestHost) return true;
+  } catch {
+    return false;
+  }
+  return false;
+};
+
+app.use(cors((req, callback) => {
+  const origin = req.get('origin');
+  if (isAllowedCorsOrigin(origin, req)) {
+    return callback(null, {
+      origin: true,
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Requested-With',
+        'Accept',
+        'X-Request-Id',
+        'X-CSRF-Token',
+        'x-assessment-api-key',
+        'X-Assessment-Api-Key',
+        'x-api-key',
+        'X-Api-Key',
+      ],
+      exposedHeaders: ['X-Request-Id', 'X-Total-Count'],
+      maxAge: 86400,
+    });
+  }
+  return callback(new AppError('Origin is not allowed by CORS policy', 403, 'CORS_BLOCKED'));
 }));
 app.use(compression());
 app.use(cookieParser());
