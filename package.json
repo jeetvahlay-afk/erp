@@ -11,10 +11,13 @@
     "dev:assessment": "npm --prefix assessment-client run dev",
     "dev:client": "npm --prefix client run dev",
     "dev:server": "npm --prefix server run dev",
-    "build": "npm --prefix client run build && npm --prefix assessment-client run build",
+    "build": "npm --prefix server ci --omit=dev && npm --prefix client ci --include=dev && npm --prefix client run build && npm --prefix assessment-client ci --include=dev && npm --prefix assessment-client run build",
     "test": "npm --prefix server test",
     "install:all": "npm install && npm --prefix server install && npm --prefix client install && npm --prefix assessment-client install",
     "install:exact": "npm ci && npm --prefix server ci && npm --prefix client ci && npm --prefix assessment-client ci",
     "audit:all": "node -e \"const {spawnSync}=require('child_process');let code=0;for(const d of ['server','client','assessment-client']){console.log('\\n=== '+d+' ===');const r=spawnSync('npm',['--prefix',d,'audit'],{stdio:'inherit',shell:true});if(r.status)code=r.status;}process.exit(code);\""
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }

@@ -51,12 +51,21 @@ import { ADMIN_ROLES, HR_ROLES, RECRUITMENT_ROLES } from './lib/access';
 
 const CandidatePortalRedirect = ({ stripAssessmentPrefix = false, label = 'Candidate Portal' }) => {
   useEffect(() => {
+    const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    const configuredUrl = String(import.meta.env.VITE_ASSESSMENT_PORTAL_URL || '').trim();
+    const useConfigured = Boolean(configuredUrl && (isLocalHost || !/localhost|127\.0\.0\.1/i.test(configuredUrl)));
     const portalUrl = (
-      import.meta.env.VITE_ASSESSMENT_PORTAL_URL ||
-      `${window.location.protocol}//${window.location.hostname}:5174`
+      useConfigured
+        ? configuredUrl
+        : isLocalHost
+          ? `${window.location.protocol}//${window.location.hostname}:5174`
+          : window.location.origin
     ).replace(/\/$/, '');
     const rawPath = window.location.pathname;
-    const path = stripAssessmentPrefix ? rawPath.replace(/^\/assessment/, '') || '/register' : rawPath;
+    const isSameOrigin = portalUrl === window.location.origin;
+    const path = isSameOrigin
+      ? (rawPath === '/assessment' ? '/assessment/register' : rawPath)
+      : (stripAssessmentPrefix ? rawPath.replace(/^\/assessment/, '') || '/register' : rawPath);
     window.location.href = `${portalUrl}${path}${window.location.search}`;
   }, [stripAssessmentPrefix]);
 

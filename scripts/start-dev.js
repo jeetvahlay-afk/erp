@@ -122,6 +122,35 @@ function startService({ name, dir, color, script = 'dev', extraEnv = {} }) {
 }
 
 async function main() {
+  const clientIndex = path.resolve(rootDir, 'client/dist/index.html');
+  const isProdWithBuild = process.env.NODE_ENV === 'production' && fs.existsSync(clientIndex);
+
+  if (isProdWithBuild) {
+    console.log('\x1b[36m' + '='.repeat(62));
+    console.log('   TeamHub ERP - Single-Server Production Runtime');
+    console.log('='.repeat(62) + '\x1b[0m');
+    const serverChild = spawn(npmCmd, ['run', 'start'], {
+      cwd: path.resolve(rootDir, 'server'),
+      env: { ...process.env },
+      stdio: 'inherit',
+      shell: isWin,
+      detached: !isWin,
+    });
+    processes.push({ name: 'Backend', child: serverChild, dir: 'server' });
+    const shutdownProd = () => {
+      for (const { child } of processes) {
+        if (child && child.pid) killTree(child.pid);
+      }
+      setTimeout(() => process.exit(0), 500);
+    };
+    process.on('SIGINT', shutdownProd);
+    process.on('SIGTERM', shutdownProd);
+    serverChild.on('close', (code) => {
+      process.exit(code ?? 0);
+    });
+    return;
+  }
+
   console.log('\x1b[36m' + '='.repeat(62));
   console.log('   TeamHub ERP & Assessment Portal - Unified Environment');
   console.log('='.repeat(62) + '\x1b[0m');

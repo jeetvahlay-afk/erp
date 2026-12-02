@@ -1,3 +1,4 @@
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
@@ -48,7 +49,20 @@ app.disable('x-powered-by');
 app.use(requestContext);
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
-  contentSecurityPolicy: env.isProduction ? undefined : false,
+  contentSecurityPolicy: env.isProduction
+    ? {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        connectSrc: ["'self'", 'https:'],
+        frameSrc: ["'self'", 'blob:', 'data:'],
+        workerSrc: ["'self'", 'blob:'],
+      },
+    }
+    : false,
 }));
 const isAllowedCorsOrigin = (origin, req) => {
   if (!origin) return true;
@@ -146,7 +160,16 @@ app.use('/uploads/chat', protect, express.static(path.resolve(__dirname, '../upl
   dotfiles: 'ignore',
   setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
 }));
-app.get('/', (_req, res) => res.json({ name: 'TeamHub ERP API', version: '3.0.0' }));
+const clientDistDir = path.resolve(__dirname, '../../client/dist');
+const clientIndexFile = path.join(clientDistDir, 'index.html');
+const assessmentDistDir = path.resolve(__dirname, '../../assessment-client/dist');
+const assessmentIndexFile = path.join(assessmentDistDir, 'index.html');
+const serveBuiltSpa = !env.isTestMode && env.isProduction && fs.existsSync(clientIndexFile);
+const hasBuiltAssessment = serveBuiltSpa && fs.existsSync(assessmentIndexFile);
+
+if (!serveBuiltSpa) {
+  app.get('/', (_req, res) => res.json({ name: 'TeamHub ERP API', version: '3.0.0' }));
+}
 app.get('/api/health', (_req, res) => {
   const databaseStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
   const database = databaseStates[mongoose.connection.readyState] || 'unknown';
@@ -183,6 +206,31 @@ app.use('/api/work-reports', workReportRoutes);
 app.use('/api/assessment', assessmentRoutes);
 app.use('/api/agreements', agreementRoutes);
 app.use('/api/expenses', expenseRoutes);
+
+if (serveBuiltSpa) {
+  if (hasBuiltAssessment) {
+    app.use('/assessment', express.static(assessmentDistDir, { index: false, maxAge: '1h' }));
+  }
+  app.use(express.static(clientDistDir, { index: false, maxAge: '1h' }));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
+    if (
+      hasBuiltAssessment
+      && (
+        req.path === '/assessment'
+        || req.path.startsWith('/assessment/')
+        || req.path === '/pre-joining'
+        || req.path.startsWith('/pre-joining/')
+        || req.path === '/multistepform'
+        || req.path.startsWith('/multistepform/')
+      )
+    ) {
+      return res.sendFile(assessmentIndexFile);
+    }
+    return res.sendFile(clientIndexFile);
+  });
+}
 
 app.use(notFound);
 app.use(errorHandler);
