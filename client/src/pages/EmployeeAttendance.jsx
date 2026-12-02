@@ -252,14 +252,29 @@ const EmployeeAttendance = () => {
                     {row.totalBreakDuration ? `${row.totalBreakDuration} mins` : '0 mins'}
                   </td>
                   <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
-                    {row.status === 'Half Day' || row.isLatePenalty ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800">
-                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                        Half Day (3rd Late)
-                      </span>
-                    ) : (
-                      <StatusBadge tone={row.status === 'Late' ? 'warning' : undefined}>{row.status}</StatusBadge>
-                    )}
+                    <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                      {row.status === 'Half Day' || row.isLatePenalty ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800">
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                          Half Day (3rd Late)
+                        </span>
+                      ) : (
+                        <StatusBadge tone={row.status === 'Late' ? 'warning' : undefined}>{row.status}</StatusBadge>
+                      )}
+                      {Boolean(
+                        row.logoutTime &&
+                          !row.isManualOverride &&
+                          (row.isEarlyCheckout || Number(row.grossHours ?? row.totalHours ?? 0) < 7.5)
+                      ) && (
+                        <span
+                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
+                          title="Checked out before completing 7.5 hours"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                          Early Check Out
+                        </span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

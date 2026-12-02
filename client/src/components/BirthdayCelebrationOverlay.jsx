@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
+import { resolveApiUrl, resolveAvatarUrl } from '../lib/api';
 import {
   Award,
   Flame,
@@ -91,11 +92,9 @@ export const BirthdayCelebrationOverlay = ({ celebrant, user, onClose, isOpen = 
   const profilePhoto = useMemo(() => {
     if (!targetUser) return null;
     if (targetUser.profileImage) {
-      return /^(https?:|data:|blob:|\/)/.test(targetUser.profileImage)
-        ? targetUser.profileImage
-        : `/uploads/avatars/${targetUser.profileImage}`;
+      return resolveAvatarUrl(targetUser.profileImage, targetUser._id);
     }
-    return targetUser.avatar || null;
+    return targetUser.avatar ? resolveApiUrl(targetUser.avatar) : null;
   }, [targetUser]);
 
   const userName = targetUser?.name || targetUser?.firstName || 'Valued Team Member';

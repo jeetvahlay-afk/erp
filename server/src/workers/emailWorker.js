@@ -1,12 +1,11 @@
 const { Worker } = require('bullmq');
-const { getRedisOptions } = require('../config/redis');
-const env = require('../config/env');
+const { getRedisOptions, isRedisEnabled } = require('../config/redis');
 const logger = require('../utils/logger');
 
 let emailWorker = null;
 
 const createEmailWorker = () => {
-  if (!env.enableRedis) return null;
+  if (!isRedisEnabled()) return null;
 
   try {
     // Lazily require mail services inside the worker to avoid circular dependency

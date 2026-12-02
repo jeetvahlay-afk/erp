@@ -1,12 +1,11 @@
 const { Queue } = require('bullmq');
-const { getRedisOptions } = require('../config/redis');
-const env = require('../config/env');
+const { getRedisOptions, isRedisEnabled } = require('../config/redis');
 const logger = require('../utils/logger');
 
 let emailQueue = null;
 
 const getEmailQueue = () => {
-  if (!emailQueue && env.enableRedis) {
+  if (!emailQueue && isRedisEnabled()) {
     try {
       emailQueue = new Queue('email-queue', {
         connection: getRedisOptions({ maxRetriesPerRequest: null }),

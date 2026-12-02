@@ -12,6 +12,7 @@ const attendanceSchema = new mongoose.Schema({
   lateMinutes: { type: Number, default: 0 },
   isLatePenalty: { type: Boolean, default: false, index: true },
   penaltyDeductionHours: { type: Number, default: 0 },
+  isEarlyCheckout: { type: Boolean, default: false, index: true },
   lateCountInMonth: { type: Number, default: 0 },
   lateReason: { type: String, trim: true, maxlength: 2000 },
   lateReasonSubmittedAt: { type: Date },
@@ -34,6 +35,7 @@ attendanceSchema.pre('validate', function calculateHours() {
     }
     const penalty = this.isLatePenalty ? (this.penaltyDeductionHours || 4.5) : 0;
     this.totalHours = Math.max(0, this.grossHours - penalty);
+    this.isEarlyCheckout = !this.isManualOverride && this.grossHours < 7.5;
 
     if (this.isManualOverride) {
       return;

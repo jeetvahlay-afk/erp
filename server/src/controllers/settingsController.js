@@ -5,6 +5,13 @@ const validators = require('../validation/validators');
 const { transformSensitive, MASK } = require('../utils/crypto');
 const { writeAuditLog } = require('../services/auditService');
 const { sendSystemEmail } = require('../services/mailService');
+const {
+  loadRuntimeConfig,
+  getClientPerformanceConfig,
+  normalizeRuntimeConfig,
+  setCachedRuntimeConfig,
+} = require('../services/runtimeConfigService');
+const { reloadWorkers } = require('../workers');
 
 const publicConfig = (settings) => transformSensitive(settings?.config || {}, 'mask');
 
@@ -53,16 +60,41 @@ const getSettings = asyncHandler(async (req, res) => {
     }
     return res.json(dbAccounts);
   }
+  if (type === 'runtime' && !settings) {
+    const initialized = await loadRuntimeConfig();
+    return res.json(transformSensitive(initialized, 'mask'));
+  }
   res.json(settings ? publicConfig(settings) : (type === 'breaks' || type === 'shifts' ? [] : {}));
+});
+
+const getClientRuntimeSettings = asyncHandler(async (_req, res) => {
+  const performance = await getClientPerformanceConfig();
+  res.json(performance);
 });
 
 const updateSettings = asyncHandler(async (req, res) => {
   const type = validators.requiredString(req.params.type, 'type', { max: 80 }).toLowerCase();
   if (!req.body || typeof req.body !== 'object') throw new AppError('Configuration payload must be an object or array', 400, 'INVALID_CONFIG');
   const existing = await Settings.findOne({ type });
-  const payload = type === 'mail' && Array.isArray(req.body)
+  let payload = type === 'mail' && Array.isArray(req.body)
     ? req.body.filter((item) => !item?.isEnvDefault)
     : req.body;
+  if (type === 'runtime') {
+    const existingDecrypted = existing?.config ? transformSensitive(existing.config, 'decrypt') : {};
+    const mergedInput = {
+      redis: {
+        ...(existingDecrypted.redis || {}),
+        ...(req.body.redis || {}),
+        redisUrl: req.body.redis?.redisUrl === MASK ? (existingDecrypted.redis?.redisUrl || '') : (req.body.redis?.redisUrl ?? existingDecrypted.redis?.redisUrl ?? ''),
+        password: req.body.redis?.password === MASK ? (existingDecrypted.redis?.password || '') : (req.body.redis?.password ?? existingDecrypted.redis?.password ?? ''),
+      },
+      performance: {
+        ...(existingDecrypted.performance || {}),
+        ...(req.body.performance || {}),
+      },
+    };
+    payload = normalizeRuntimeConfig(mergedInput);
+  }
   const encryptedConfig = transformSensitive(payload, 'encrypt', existing?.config);
 
   const settings = await Settings.findOneAndUpdate(
@@ -70,6 +102,10 @@ const updateSettings = asyncHandler(async (req, res) => {
     { $set: { config: encryptedConfig, updatedBy: req.user._id } },
     { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true },
   );
+  if (type === 'runtime') {
+    setCachedRuntimeConfig(payload);
+    reloadWorkers().catch(() => {});
+  }
   await writeAuditLog(req, 'settings.updated', 'Settings', settings._id, { type });
   res.json({ message: 'Settings updated successfully', config: publicConfig(settings) });
 });
@@ -91,4 +127,4 @@ Requested by: ${req.user.name} (${req.user.email})`,
   res.json({ message: `Test email accepted for delivery to ${recipient}`, accepted: result.accepted });
 });
 
-module.exports = { getSettings, getAllSettings, updateSettings, testMailSettings };
+module.exports = { getSettings, getAllSettings, getClientRuntimeSettings, updateSettings, testMailSettings };

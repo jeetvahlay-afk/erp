@@ -1,7 +1,6 @@
 const EventEmitter = require('events');
-const { createRedisClient, isRedisAvailable } = require('../config/redis');
+const { createRedisClient, isRedisEnabled } = require('../config/redis');
 const logger = require('../utils/logger');
-const env = require('../config/env');
 
 const localBus = new EventEmitter();
 let pubClient = null;
@@ -9,7 +8,7 @@ let subClient = null;
 const registeredChannels = new Set();
 
 const initPubSub = async () => {
-  if (!env.enableRedis || pubClient) return;
+  if (!isRedisEnabled() || pubClient) return;
 
   try {
     pubClient = createRedisClient('pub');

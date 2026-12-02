@@ -151,7 +151,7 @@ const TakeBreak = () => {
     }
   };
 
-  const start = useThrottledCallback(startRaw, 1500, { leading: true, trailing: false });
+  const start = useThrottledCallback(startRaw, undefined, { leading: true, trailing: false });
 
   const handleOpenEndBreak = () => {
     setPassword('');
@@ -182,7 +182,7 @@ const TakeBreak = () => {
     }
   };
 
-  const confirmEndBreak = useThrottledCallback(confirmEndBreakRaw, 1500, { leading: true, trailing: false });
+  const confirmEndBreak = useThrottledCallback(confirmEndBreakRaw, undefined, { leading: true, trailing: false });
 
   const submitRequest = async () => {
     if (state.submitting) return;

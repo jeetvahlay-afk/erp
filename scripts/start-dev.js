@@ -1,10 +1,35 @@
+
 const { spawn, exec } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
 
 const rootDir = path.resolve(__dirname, '..');
 const isWin = process.platform === 'win32';
 const npmCmd = isWin ? 'npm.cmd' : 'npm';
+
+function readEnvPort(dir, keys, fallback) {
+  for (const key of keys) {
+    const fromProc = Number(process.env[key]);
+    if (Number.isInteger(fromProc) && fromProc > 0 && fromProc <= 65535) return fromProc;
+  }
+  try {
+    const envPath = path.resolve(rootDir, dir, '.env');
+    if (fs.existsSync(envPath)) {
+      const content = fs.readFileSync(envPath, 'utf8');
+      for (const key of keys) {
+        const match = content.match(new RegExp(`^\\s*${key}\\s*=\\s*["']?(\\d+)["']?`, 'm'));
+        if (match) {
+          const parsed = Number(match[1]);
+          if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) return parsed;
+        }
+      }
+    }
+  } catch {
+    // ignore env parse errors and use fallback
+  }
+  return fallback;
+}
 
 function probeHostPort(port, host, timeout = 400) {
   return new Promise((resolve) => {
@@ -38,7 +63,7 @@ function killTree(pid) {
   if (!pid) return;
   try {
     if (isWin) {
-      exec(`taskkill /pid ${pid} /T /F`, () => {});
+      exec(`taskkill /pid ${pid} /T /F`, () => { });
     } else {
       process.kill(-pid, 'SIGTERM');
     }
@@ -95,42 +120,46 @@ async function main() {
   console.log('   TeamHub ERP & Assessment Portal - Unified Environment');
   console.log('='.repeat(62) + '\x1b[0m');
 
-  const [port5000, port5173, port5174] = await Promise.all([
-    checkPort(5000),
-    checkPort(5173),
-    checkPort(5174),
+  const serverPort = readEnvPort('server', ['SERVER_PORT', 'PORT'], 5000);
+  const clientPort = readEnvPort('client', ['CLIENT_PORT', 'VITE_PORT', 'PORT'], 5173);
+  const assessmentPort = readEnvPort('assessment-client', ['ASSESSMENT_PORT', 'VITE_PORT', 'PORT'], 5174);
+
+  const [serverActive, clientActive, assessmentActive] = await Promise.all([
+    checkPort(serverPort),
+    checkPort(clientPort),
+    checkPort(assessmentPort),
   ]);
 
   console.log('Checking service ports...');
-  if (port5000) console.log('  \x1b[33m- Port 5000 (Backend API) is already active.\x1b[0m');
-  if (port5173) console.log('  \x1b[33m- Port 5173 (ERP Client) is already active.\x1b[0m');
-  if (port5174) console.log('  \x1b[33m- Port 5174 (Assessment Portal) is already active.\x1b[0m');
+  if (serverActive) console.log(`  \x1b[33m- Port ${serverPort} (Backend API) is already active.\x1b[0m`);
+  if (clientActive) console.log(`  \x1b[33m- Port ${clientPort} (ERP Client) is already active.\x1b[0m`);
+  if (assessmentActive) console.log(`  \x1b[33m- Port ${assessmentPort} (Assessment Portal) is already active.\x1b[0m`);
 
-  if (!port5000) {
+  if (!serverActive) {
     console.log('  \x1b[32m✔ Starting Backend API (server)...\x1b[0m');
-    startService({ name: 'Backend', dir: 'server', color: '\x1b[35m', port: 5000, extraEnv: { PORT: '5000' } });
+    startService({ name: 'Backend', dir: 'server', color: '\x1b[35m', port: serverPort, extraEnv: { PORT: String(serverPort) } });
   }
 
-  if (!port5173) {
+  if (!clientActive) {
     console.log('  \x1b[32m✔ Starting ERP Web Client (client)...\x1b[0m');
     startService({
       name: 'Frontend',
       dir: 'client',
       color: '\x1b[32m',
-      port: 5173,
-      extraEnv: { DISABLE_AUTO_ASSESSMENT: '1' },
+      port: clientPort,
+      extraEnv: { DISABLE_AUTO_ASSESSMENT: '1', PORT: String(clientPort), VITE_PORT: String(clientPort) },
     });
   }
 
-  if (!port5174) {
+  if (!assessmentActive) {
     console.log('  \x1b[32m✔ Starting Assessment Portal (assessment-client)...\x1b[0m');
-    startService({ name: 'Assessment', dir: 'assessment-client', color: '\x1b[36m', port: 5174, extraEnv: { PORT: '5174' } });
+    startService({ name: 'Assessment', dir: 'assessment-client', color: '\x1b[36m', port: assessmentPort, extraEnv: { PORT: String(assessmentPort), VITE_PORT: String(assessmentPort) } });
   }
 
   console.log('\n\x1b[32mReady! Services accessible at:\x1b[0m');
-  console.log('  • \x1b[1mERP Client:\x1b[0m         \x1b[34mhttp://localhost:5173\x1b[0m');
-  console.log('  • \x1b[1mAssessment Portal:\x1b[0m  \x1b[34mhttp://localhost:5174\x1b[0m');
-  console.log('  • \x1b[1mBackend API:\x1b[0m        \x1b[34mhttp://localhost:5000\x1b[0m');
+  console.log(`  • \x1b[1mERP Client:\x1b[0m         \x1b[34mhttp://localhost:${clientPort}\x1b[0m`);
+  console.log(`  • \x1b[1mAssessment Portal:\x1b[0m  \x1b[34mhttp://localhost:${assessmentPort}\x1b[0m`);
+  console.log(`  • \x1b[1mBackend API:\x1b[0m        \x1b[34mhttp://localhost:${serverPort}\x1b[0m`);
   console.log('\nPress \x1b[1mCtrl+C\x1b[0m to stop all services cleanly.\n');
 
   const shutdown = () => {

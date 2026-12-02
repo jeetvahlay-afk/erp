@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import api, { asArray, clearSession, getApiError, getStoredSession, storeSession } from '../lib/api';
+import { loadRuntimePerformanceConfig } from '../lib/runtimeConfig';
 import { getLogicalDateString } from '../utils/date';
 
 const AuthContext = createContext(null);
@@ -43,7 +44,7 @@ export const AuthProvider = ({ children }) => {
             ? Math.max(0, (new Date(data.logoutTime).getTime() - new Date(data.loginTime).getTime()) / 3600000)
             : 0);
       const isEarlyCheckout = Boolean(
-        data?.isEarlyCheckout ?? (isShiftCompleted && (totalHours < 7 || data?.status === 'Half Day'))
+        data?.isEarlyCheckout ?? (isShiftCompleted && ((data?.grossHours ?? totalHours) < 7.5))
       );
       setAttendanceStatus({
         loading: false,
@@ -81,11 +82,17 @@ export const AuthProvider = ({ children }) => {
       const rec = data.record;
       const isShiftCompleted = Boolean(rec.loginTime && rec.logoutTime);
       const isPunchedIn = Boolean(rec.loginTime && !rec.logoutTime);
+      const isEarlyCheckout = Boolean(
+        isShiftCompleted &&
+          !rec.isManualOverride &&
+          (rec.isEarlyCheckout ?? (Number(rec.grossHours ?? rec.totalHours ?? 0) < 7.5))
+      );
       setAttendanceStatus((prev) => ({
         ...prev,
         hasRecord: true,
         isPunchedIn,
         isShiftCompleted,
+        isEarlyCheckout,
         isLatePending: !rec.loginTime && !isShiftCompleted && prev.isLatePending,
         loginTime: rec.loginTime || null,
         logoutTime: rec.logoutTime || null,
@@ -151,6 +158,7 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     let mounted = true;
+    loadRuntimePerformanceConfig();
     const restoreSession = async () => {
       if (!getStoredSession()) {
         if (mounted) {
@@ -241,7 +249,11 @@ export const AuthProvider = ({ children }) => {
         password,
         remember,
       });
-      const session = { ...data, token: 'cookie-session' };
+      const session = {
+        ...data,
+        token: data?.token || 'cookie-session',
+        csrfToken: data?.csrfToken || '',
+      };
       storeSession(session, remember);
       setUser(session);
       await Promise.allSettled([

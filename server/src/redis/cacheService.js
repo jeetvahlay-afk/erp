@@ -1,4 +1,5 @@
-const { getRedisClient, isRedisAvailable } = require('../config/redis');
+const { getRedisClient } = require('../config/redis');
+const { getRuntimeConfig } = require('../services/runtimeConfigService');
 const logger = require('../utils/logger');
 
 const get = async (key) => {
@@ -14,14 +15,18 @@ const get = async (key) => {
   }
 };
 
-const set = async (key, value, ttlSeconds = 60) => {
+const set = async (key, value, ttlSeconds) => {
   const client = getRedisClient();
   if (!client || client.status !== 'ready') return false;
 
+  const effectiveTtl = ttlSeconds !== undefined
+    ? ttlSeconds
+    : Number(getRuntimeConfig()?.performance?.cacheTtlSeconds ?? 60);
+
   try {
     const serialized = JSON.stringify(value);
-    if (ttlSeconds > 0) {
-      await client.setex(key, ttlSeconds, serialized);
+    if (effectiveTtl > 0) {
+      await client.setex(key, effectiveTtl, serialized);
     } else {
       await client.set(key, serialized);
     }

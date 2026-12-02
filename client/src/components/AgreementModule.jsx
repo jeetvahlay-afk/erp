@@ -68,6 +68,13 @@ import {
 } from '../constants/agreementTemplates';
 import { downloadAgreementPdf } from '../utils/pdfGenerator';
 import { Avatar, formatDate, Modal, SearchInput, StatusBadge } from './ui/EnterpriseUI';
+import {
+  getCandidateRosterBadge,
+  getPersonCode,
+  getUserRosterBadge,
+  isFinalStageCandidate,
+  isPreJoiningEligible,
+} from '../lib/recruitmentLifecycle';
 
 const DEFAULT_ORGANIZATION = 'Vahlay Consulting Inc.';
 
@@ -734,6 +741,7 @@ export default function AgreementModule({
   const [rosterBranchFilter, setRosterBranchFilter] = useState('all');
   const [rosterDeptFilter, setRosterDeptFilter] = useState('all');
   const [rosterAgreementFilter, setRosterAgreementFilter] = useState('all');
+  const [rosterTypeFilter, setRosterTypeFilter] = useState('all');
 
   // Active document type (policy, assessment, salary, nda, relieving, fnf, acknowledgement, offer, appointment, revision)
   const [activeType, setActiveType] = useState('policy');
@@ -754,12 +762,16 @@ export default function AgreementModule({
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [vaultSearch, setVaultSearch] = useState('');
   const [vaultStatusFilter, setVaultStatusFilter] = useState('all');
+  const [vaultTypeFilter, setVaultTypeFilter] = useState('all');
+  const [joiningSearch, setJoiningSearch] = useState('');
+  const [joiningTypeFilter, setJoiningTypeFilter] = useState('all');
   const [updatingJoiningDateId, setUpdatingJoiningDateId] = useState(null);
 
   // Pre-Joining States
   const [preJoiningViewMode, setPreJoiningViewMode] = useState('roster'); // 'roster' | 'submitted'
   const [preJoiningSearch, setPreJoiningSearch] = useState('');
   const [preJoiningStatusFilter, setPreJoiningStatusFilter] = useState('all');
+  const [preJoiningTypeFilter, setPreJoiningTypeFilter] = useState('all');
   const [preJoiningSortOrder, setPreJoiningSortOrder] = useState('desc'); // 'desc' (newest first) | 'asc' (oldest first)
   const [sendingPreJoiningId, setSendingPreJoiningId] = useState(null);
   const [resetPasswordTarget, setResetPasswordTarget] = useState(null);
@@ -940,6 +952,7 @@ export default function AgreementModule({
     setRosterBranchFilter('all');
     setRosterDeptFilter('all');
     setRosterAgreementFilter('all');
+    setRosterTypeFilter('all');
     if (!showRosterList) {
       if (type === 'candidates') {
         if (candidates.length > 0) selectCandidate(candidates[0]);
@@ -1125,7 +1138,7 @@ export default function AgreementModule({
   };
 
   const activeTemplateRaw = templateTexts[activeType] || DEFAULT_TEMPLATES[activeType] || '';
-  const debouncedTemplateRaw = useDebounce(activeTemplateRaw, 250);
+  const debouncedTemplateRaw = useDebounce(activeTemplateRaw);
   const [lastActiveType, setLastActiveType] = useState(activeType);
   const isTypeChanged = lastActiveType !== activeType;
   if (isTypeChanged) {
@@ -2368,8 +2381,12 @@ export default function AgreementModule({
     return d ? d.getTime() : 0;
   };
 
+  const preJoiningEligibleCandidates = useMemo(() => {
+    return candidates.filter(isPreJoiningEligible);
+  }, [candidates]);
+
   const filteredPreJoiningCandidates = useMemo(() => {
-    return candidates
+    return preJoiningEligibleCandidates
       .filter((cand) => {
         const q = preJoiningSearch.toLowerCase().trim();
         if (q) {
@@ -2377,7 +2394,8 @@ export default function AgreementModule({
           const emailMatch = String(cand.email || '').toLowerCase().includes(q);
           const phoneMatch = String(cand.phoneNumber || '').toLowerCase().includes(q);
           const postMatch = String(cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
-          if (!nameMatch && !emailMatch && !phoneMatch && !postMatch) return false;
+          const codeMatch = getPersonCode(cand).toLowerCase().includes(q);
+          if (!nameMatch && !emailMatch && !phoneMatch && !postMatch && !codeMatch) return false;
         }
 
         const st = String(cand.preJoiningStatus || 'pending').toLowerCase();
@@ -2385,19 +2403,27 @@ export default function AgreementModule({
         if (preJoiningStatusFilter === 'mail_sent' && st !== 'mail_sent') return false;
         if (preJoiningStatusFilter === 'pending' && st !== 'pending') return false;
 
+        if (preJoiningTypeFilter !== 'all') {
+          const badge = getCandidateRosterBadge(cand);
+          if (badge.key !== preJoiningTypeFilter) return false;
+        }
+
         return true;
       })
       .sort((a, b) => {
         const diff = getPreJoiningEventTimestamp(a) - getPreJoiningEventTimestamp(b);
         return preJoiningSortOrder === 'asc' ? diff : -diff;
       });
-  }, [candidates, preJoiningSearch, preJoiningStatusFilter, preJoiningSortOrder]);
+  }, [preJoiningEligibleCandidates, preJoiningSearch, preJoiningStatusFilter, preJoiningTypeFilter, preJoiningSortOrder]);
 
   const submittedPreJoiningCandidates = useMemo(() => {
     const q = preJoiningSearch.toLowerCase().trim();
-    return candidates
+    return preJoiningEligibleCandidates
       .filter((cand) => {
         if (cand.preJoiningStatus !== 'completed') return false;
+        if (preJoiningTypeFilter !== 'all' && getCandidateRosterBadge(cand).key !== preJoiningTypeFilter) {
+          return false;
+        }
         if (!q) return true;
         const d = cand.preJoiningData || {};
         const nameMatch = String(d.candidateName || cand.candidateName || '').toLowerCase().includes(q);
@@ -2405,13 +2431,14 @@ export default function AgreementModule({
         const phoneMatch = String(d.phoneNumber || cand.phoneNumber || '').toLowerCase().includes(q);
         const postMatch = String(d.positionApplyingFor || cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
         const branchMatch = String(d.branch || cand.branch || '').toLowerCase().includes(q);
-        return nameMatch || emailMatch || phoneMatch || postMatch || branchMatch;
+        const codeMatch = getPersonCode(cand).toLowerCase().includes(q);
+        return nameMatch || emailMatch || phoneMatch || postMatch || branchMatch || codeMatch;
       })
       .sort((a, b) => {
         const diff = getPreJoiningEventTimestamp(a) - getPreJoiningEventTimestamp(b);
         return preJoiningSortOrder === 'asc' ? diff : -diff;
       });
-  }, [candidates, preJoiningSearch, preJoiningSortOrder]);
+  }, [preJoiningEligibleCandidates, preJoiningSearch, preJoiningTypeFilter, preJoiningSortOrder]);
 
   // Tab Status pill
   const _getTabStatus = (typeKey) => {
@@ -2676,43 +2703,84 @@ export default function AgreementModule({
     feedback.info('Signatory signature removed (default stylized name will be displayed)');
   };
 
+  const employeesById = useMemo(
+    () => new Map(employees.map((e) => [String(e._id), e])),
+    [employees]
+  );
+
+  const candidatesById = useMemo(
+    () => new Map(candidates.map((c) => [String(c._id), c])),
+    [candidates]
+  );
+
+  const resolveVaultRecipientMeta = useCallback(
+    (ag) => {
+      const empId = String(ag.employee?._id || ag.employee || '');
+      const candId = String(ag.candidate?._id || ag.candidate || '');
+      const linkedEmp = (empId && employeesById.get(empId)) || (typeof ag.employee === 'object' ? ag.employee : null);
+      const linkedCand = (candId && candidatesById.get(candId)) || (typeof ag.candidate === 'object' ? ag.candidate : null);
+
+      const badge = linkedCand
+        ? getCandidateRosterBadge(linkedCand)
+        : linkedEmp
+        ? getUserRosterBadge(linkedEmp)
+        : {
+            key: ag.recipientType === 'employee' ? 'employee' : 'candidate',
+            label: ag.recipientType === 'employee' ? 'Employee' : 'Candidate',
+            badgeClass: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:border-slate-600',
+          };
+
+      const code = getPersonCode(linkedEmp) || getPersonCode(linkedCand);
+      return { badge, code };
+    },
+    [employeesById, candidatesById]
+  );
+
   // Filtered vault agreements
   const filteredVaultAgreements = useMemo(() => {
+    const q = vaultSearch.trim().toLowerCase();
     return allAgreements.filter((ag) => {
+      const { badge, code } = resolveVaultRecipientMeta(ag);
       const matchSearch =
-        !vaultSearch.trim() ||
-        ag.candidateName?.toLowerCase().includes(vaultSearch.toLowerCase()) ||
-        ag.candidateEmail?.toLowerCase().includes(vaultSearch.toLowerCase()) ||
-        ag.documentTitle?.toLowerCase().includes(vaultSearch.toLowerCase());
+        !q ||
+        ag.candidateName?.toLowerCase().includes(q) ||
+        ag.candidateEmail?.toLowerCase().includes(q) ||
+        ag.documentTitle?.toLowerCase().includes(q) ||
+        code.toLowerCase().includes(q);
 
       const matchStatus =
         vaultStatusFilter === 'all' ||
         ag.status === vaultStatusFilter ||
         (vaultStatusFilter === 'signed' && ag.candidateHasSigned);
 
-      return matchSearch && matchStatus;
+      const matchType = vaultTypeFilter === 'all' || badge.key === vaultTypeFilter;
+
+      return matchSearch && matchStatus && matchType;
     });
-  }, [allAgreements, vaultSearch, vaultStatusFilter]);
+  }, [allAgreements, vaultSearch, vaultStatusFilter, vaultTypeFilter, resolveVaultRecipientMeta]);
 
   // Candidates in final stage / joining stage
   const finalStageCandidates = useMemo(() => {
-    return candidates.filter((c) => {
-      const norm = String(c.status || '').toLowerCase().trim();
-      const tNorm = String(c.trainingStatus || '').toLowerCase().trim();
-      const stageNorm = String(c.stage || '').toLowerCase().trim();
+    return candidates.filter(isFinalStageCandidate);
+  }, [candidates]);
 
+  const filteredFinalStageCandidates = useMemo(() => {
+    const q = joiningSearch.trim().toLowerCase();
+    return finalStageCandidates.filter((cand) => {
+      if (joiningTypeFilter !== 'all' && getCandidateRosterBadge(cand).key !== joiningTypeFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const code = getPersonCode(cand).toLowerCase();
       return (
-        norm === 'selected' ||
-        norm === 'completed' ||
-        tNorm === 'completed' ||
-        norm.includes('probation') ||
-        norm.includes('joining') ||
-        Boolean(c.joiningDateProvided) ||
-        Boolean(c.joiningDate) ||
-        stageNorm.includes('training')
+        String(cand.candidateName || '').toLowerCase().includes(q) ||
+        String(cand.email || '').toLowerCase().includes(q) ||
+        String(cand.phoneNumber || '').toLowerCase().includes(q) ||
+        String(cand.candidatePost || '').toLowerCase().includes(q) ||
+        code.includes(q)
       );
     });
-  }, [candidates]);
+  }, [finalStageCandidates, joiningSearch, joiningTypeFilter]);
 
   // Agreements map by person id
   const personAgreementsMap = useMemo(() => {
@@ -2785,18 +2853,34 @@ export default function AgreementModule({
     };
   }, [rosterType, employees, eligibleStudioCandidates, personAgreementsMap]);
 
+  const rosterTypeCounts = useMemo(() => {
+    const list = rosterType === 'employees' ? employees : eligibleStudioCandidates;
+    const summary = { trainee: 0, probation: 0, employee: 0, candidate: 0 };
+    list.forEach((item) => {
+      const badge = rosterType === 'employees' ? getUserRosterBadge(item) : getCandidateRosterBadge(item);
+      if (summary[badge.key] !== undefined) summary[badge.key] += 1;
+    });
+    return summary;
+  }, [rosterType, employees, eligibleStudioCandidates]);
+
   // Filtered Roster list
   const filteredRoster = useMemo(() => {
     const list = rosterType === 'employees' ? employees : eligibleStudioCandidates;
     const q = rosterSearch.toLowerCase().trim();
 
     return list.filter((item) => {
+      // Type (Employee / Trainee / Probation / Candidate)
+      if (rosterTypeFilter !== 'all') {
+        const badge = rosterType === 'employees' ? getUserRosterBadge(item) : getCandidateRosterBadge(item);
+        if (badge.key !== rosterTypeFilter) return false;
+      }
+
       // Search
       if (q) {
         const name = (item.name || item.candidateName || '').toLowerCase();
         const email = (item.email || '').toLowerCase();
         const phone = (item.phoneNumber || item.phone || '').toLowerCase();
-        const empId = (item.employeeId || item.rollNo || '').toLowerCase();
+        const empId = getPersonCode(item).toLowerCase();
         const desig = (item.designation || item.candidatePost || item.role?.name || '').toLowerCase();
         const dept = (typeof item.department === 'string' ? item.department : item.department?.name || '').toLowerCase();
         const matches = name.includes(q) || email.includes(q) || phone.includes(q) || empId.includes(q) || desig.includes(q) || dept.includes(q);
@@ -2826,7 +2910,7 @@ export default function AgreementModule({
 
       return true;
     });
-  }, [rosterType, employees, candidates, rosterSearch, rosterBranchFilter, rosterDeptFilter, rosterAgreementFilter, personAgreementsMap]);
+  }, [rosterType, employees, eligibleStudioCandidates, rosterTypeFilter, rosterSearch, rosterBranchFilter, rosterDeptFilter, rosterAgreementFilter, personAgreementsMap]);
 
   return (
     <div className="space-y-6">
@@ -2844,7 +2928,7 @@ export default function AgreementModule({
                     : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                   }`}
               >
-                <ClipboardCheck size={15} /> Pre-Joining ({candidates.filter((c) => c.preJoiningStatus === 'completed' || c.preJoiningStatus === 'mail_sent').length})
+                <ClipboardCheck size={15} /> Pre-Joining ({preJoiningEligibleCandidates.length})
               </button>
 
               <button
@@ -2939,16 +3023,24 @@ export default function AgreementModule({
                     className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-[220px]"
                   >
                     {rosterType === 'candidates'
-                      ? eligibleStudioCandidates.map((cand) => (
-                        <option key={cand._id} value={cand._id}>
-                          {cand.candidateName} — {cand.candidatePost || 'Candidate'} ({cand.branch || 'Ahmedabad'})
-                        </option>
-                      ))
-                      : employees.map((emp) => (
-                        <option key={emp._id} value={emp._id}>
-                          {emp.name} — {emp.designation || emp.role?.name || 'Employee'} ({emp.employeeId || 'ID'})
-                        </option>
-                      ))}
+                      ? eligibleStudioCandidates.map((cand) => {
+                        const badge = getCandidateRosterBadge(cand);
+                        const code = getPersonCode(cand);
+                        return (
+                          <option key={cand._id} value={cand._id}>
+                            {cand.candidateName} [{badge.label}{code ? ` · ${code}` : ''}] — {cand.candidatePost || 'Candidate'}
+                          </option>
+                        );
+                      })
+                      : employees.map((emp) => {
+                        const badge = getUserRosterBadge(emp);
+                        const code = getPersonCode(emp);
+                        return (
+                          <option key={emp._id} value={emp._id}>
+                            {emp.name} [{badge.label}{code ? ` · ${code}` : ''}] — {emp.designation || emp.role?.name || 'Employee'}
+                          </option>
+                        );
+                      })}
                   </select>
                 </div>
               </div>
@@ -2977,7 +3069,9 @@ export default function AgreementModule({
                         {rosterType === 'employees' ? 'Employee Agreements Directory' : 'Candidate Agreements Directory'}
                       </h2>
                       <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                        {rosterType === 'employees' ? `${employees.length} Corporate Staff` : `${eligibleStudioCandidates.length} Pre-Joining Verified`}
+                        {rosterType === 'employees'
+                          ? `${employees.length} Staff (${rosterTypeCounts.employee} Employees · ${rosterTypeCounts.trainee} Trainees${rosterTypeCounts.probation ? ` · ${rosterTypeCounts.probation} Probation` : ''})`
+                          : `${eligibleStudioCandidates.length} Pre-Joining Verified`}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -3126,6 +3220,33 @@ export default function AgreementModule({
                     </div>
                   )}
 
+                  {/* Type Filter (Trainee / Employee / Probation / Candidate) */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-slate-400 font-medium">Type:</span>
+                    <select
+                      value={rosterTypeFilter}
+                      onChange={(e) => setRosterTypeFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="all">
+                        {rosterType === 'employees' ? 'All Staff & Trainees' : 'All Candidates'}
+                      </option>
+                      {rosterType === 'employees' ? (
+                        <>
+                          <option value="employee">Employees ({rosterTypeCounts.employee})</option>
+                          <option value="trainee">Trainees ({rosterTypeCounts.trainee})</option>
+                          <option value="probation">Probation ({rosterTypeCounts.probation})</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="trainee">Trainees ({rosterTypeCounts.trainee})</option>
+                          <option value="candidate">Selected / Candidates ({rosterTypeCounts.candidate})</option>
+                          <option value="probation">Probation ({rosterTypeCounts.probation})</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
+
                   {/* Agreement Status Filter */}
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs text-slate-400 font-medium">Agreement:</span>
@@ -3141,7 +3262,7 @@ export default function AgreementModule({
                     </select>
                   </div>
 
-                  {(rosterSearch || rosterBranchFilter !== 'all' || rosterDeptFilter !== 'all' || rosterAgreementFilter !== 'all') && (
+                  {(rosterSearch || rosterBranchFilter !== 'all' || rosterDeptFilter !== 'all' || rosterAgreementFilter !== 'all' || rosterTypeFilter !== 'all') && (
                     <button
                       type="button"
                       onClick={() => {
@@ -3149,6 +3270,7 @@ export default function AgreementModule({
                         setRosterBranchFilter('all');
                         setRosterDeptFilter('all');
                         setRosterAgreementFilter('all');
+                        setRosterTypeFilter('all');
                       }}
                       className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                     >
@@ -3228,7 +3350,8 @@ export default function AgreementModule({
                           const personRole = person.designation || person.candidatePost || person.role?.name || 'Associate';
                           const personDept = (typeof person.department === 'string' ? person.department : person.department?.name) || 'General';
                           const personBranch = cleanOfficeLocation(person.branch || person.officeLocation || 'Ahmedabad');
-                          const personIdCode = person.employeeId || person.rollNo || '';
+                          const personIdCode = getPersonCode(person);
+                          const rosterBadge = rosterType === 'employees' ? getUserRosterBadge(person) : getCandidateRosterBadge(person);
 
                           return (
                             <tr
@@ -3241,15 +3364,18 @@ export default function AgreementModule({
                                 <div className="flex items-center gap-3">
                                   <Avatar name={personName} size="sm" />
                                   <div>
-                                    <div className="flex items-center gap-1.5">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
                                       <p className="font-bold text-slate-900 dark:text-white group-hover:text-blue-600 transition-colors">
                                         {personName}
                                       </p>
                                       {personIdCode && (
-                                        <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-600">
                                           {personIdCode}
                                         </span>
                                       )}
+                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${rosterBadge.badgeClass}`}>
+                                        {rosterBadge.label}
+                                      </span>
                                     </div>
                                     <p className="text-[11px] text-slate-500 dark:text-slate-400">{personEmail || 'No email'}</p>
                                     {personPhone && (
@@ -5296,8 +5422,20 @@ export default function AgreementModule({
               <SearchInput
                 value={vaultSearch}
                 onChange={setVaultSearch}
-                placeholder="Search by candidate, email, or agreement title..."
+                placeholder="Search by name, code, email, or agreement title..."
               />
+
+              <select
+                value={vaultTypeFilter}
+                onChange={(e) => setVaultTypeFilter(e.target.value)}
+                className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white"
+              >
+                <option value="all">All Recipient Types</option>
+                <option value="trainee">Trainees</option>
+                <option value="candidate">Candidates</option>
+                <option value="probation">Probation</option>
+                <option value="employee">Employees</option>
+              </select>
 
               <select
                 value={vaultStatusFilter}
@@ -5345,6 +5483,7 @@ export default function AgreementModule({
                     {filteredVaultAgreements.map((ag) => {
                       const isSigned = ag.status === 'signed' || ag.candidateHasSigned;
                       const signingUrl = `${window.location.origin}/candidate-agreement/${ag._id || ag.signingToken}`;
+                      const { badge: vaultBadge, code: vaultCode } = resolveVaultRecipientMeta(ag);
 
                       return (
                         <tr
@@ -5355,17 +5494,24 @@ export default function AgreementModule({
                             <div className="flex items-center gap-3">
                               <Avatar name={ag.candidateName} size="sm" />
                               <div>
-                                <p className="font-bold text-slate-900 dark:text-white">
-                                  {ag.candidateName}
-                                </p>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="font-bold text-slate-900 dark:text-white">
+                                    {ag.candidateName}
+                                  </p>
+                                  {vaultCode && (
+                                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-600">
+                                      {vaultCode}
+                                    </span>
+                                  )}
+                                </div>
                                 <p className="text-[11px] text-slate-500">{ag.candidateEmail || 'Recipient'}</p>
                               </div>
                             </div>
                           </td>
 
                           <td className="px-5 py-3.5">
-                            <span className="capitalize px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
-                              {ag.recipientType || (ag.employee ? 'Employee' : 'Candidate')}
+                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${vaultBadge.badgeClass}`}>
+                              {vaultBadge.label}
                             </span>
                           </td>
 
@@ -5495,21 +5641,39 @@ export default function AgreementModule({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={fetchCandidates}
-              className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-              title="Refresh Roster"
-            >
-              <RefreshCw size={16} />
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <SearchInput
+                value={joiningSearch}
+                onChange={setJoiningSearch}
+                placeholder="Search by name, code, post..."
+              />
+              <select
+                value={joiningTypeFilter}
+                onChange={(e) => setJoiningTypeFilter(e.target.value)}
+                className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white"
+              >
+                <option value="all">All Stages ({finalStageCandidates.length})</option>
+                <option value="trainee">Trainees</option>
+                <option value="candidate">Selected / Pre-Joining</option>
+                <option value="probation">Probation</option>
+                <option value="employee">Official Employees</option>
+              </select>
+              <button
+                type="button"
+                onClick={fetchCandidates}
+                className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                title="Refresh Roster"
+              >
+                <RefreshCw size={16} />
+              </button>
+            </div>
           </div>
 
           <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-            {finalStageCandidates.length === 0 ? (
+            {filteredFinalStageCandidates.length === 0 ? (
               <div className="p-12 text-center text-xs text-slate-500 space-y-2">
                 <UserCheck className="mx-auto text-slate-400" size={32} />
-                <p>No candidates currently in the final joining or onboarding stage.</p>
+                <p>No candidates match the selected stage or filter.</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -5524,7 +5688,7 @@ export default function AgreementModule({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                    {finalStageCandidates.map((cand) => {
+                    {filteredFinalStageCandidates.map((cand) => {
                       const currentDateVal =
                         cand.joiningDateProvided
                           ? new Date(cand.joiningDateProvided).toISOString().slice(0, 10)
@@ -5543,9 +5707,10 @@ export default function AgreementModule({
                           : normStatus.includes('ongoing') || normStage.includes('training')
                           ? 'primary'
                           : 'info';
-                      const isAlreadyInTraining =
-                        normStage.includes('training') ||
-                        ['ongoing', 'in training', 'training', 'completed', 'moved to probation', 'probation'].includes(normStatus);
+                      const rosterBadge = getCandidateRosterBadge(cand);
+                      const candCode = getPersonCode(cand);
+                      const isAlreadyInTraining = rosterBadge.key === 'trainee';
+                      const isConvertedStaff = Boolean(cand.convertedUserId) && (rosterBadge.key === 'probation' || rosterBadge.key === 'employee');
 
                       return (
                         <tr
@@ -5556,9 +5721,19 @@ export default function AgreementModule({
                             <div className="flex items-center gap-3">
                               <Avatar name={cand.candidateName} size="sm" />
                               <div>
-                                <p className="font-bold text-slate-900 dark:text-white">
-                                  {cand.candidateName}
-                                </p>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="font-bold text-slate-900 dark:text-white">
+                                    {cand.candidateName}
+                                  </p>
+                                  {candCode && (
+                                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-600">
+                                      {candCode}
+                                    </span>
+                                  )}
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${rosterBadge.badgeClass}`}>
+                                    {rosterBadge.label}
+                                  </span>
+                                </div>
                                 <p className="text-[11px] text-slate-500">{cand.email || cand.phoneNumber}</p>
                               </div>
                             </div>
@@ -5614,7 +5789,7 @@ export default function AgreementModule({
                                 <Eye size={13} /> Dossier
                               </button>
 
-                              {cand.convertedUserId ? (
+                              {isConvertedStaff ? (
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/employee/${cand.convertedUserId}`)}
@@ -5682,7 +5857,7 @@ export default function AgreementModule({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  All Roster ({candidates.length})
+                  All Roster ({preJoiningEligibleCandidates.length})
                 </button>
                 <button
                   type="button"
@@ -5694,7 +5869,7 @@ export default function AgreementModule({
                   }`}
                 >
                   <FileCheck2 size={13} />
-                  <span>Submitted Forms Data ({candidates.filter((c) => c.preJoiningStatus === 'completed').length})</span>
+                  <span>Submitted Forms Data ({preJoiningEligibleCandidates.filter((c) => c.preJoiningStatus === 'completed').length})</span>
                 </button>
               </div>
 
@@ -5716,11 +5891,12 @@ export default function AgreementModule({
               onClick={() => {
                 setPreJoiningViewMode('roster');
                 setPreJoiningStatusFilter('all');
+                setPreJoiningTypeFilter('all');
               }}
               className="text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs hover:border-blue-300 transition cursor-pointer"
             >
               <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Candidates</div>
-              <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{candidates.length}</div>
+              <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{preJoiningEligibleCandidates.length}</div>
             </button>
             <button
               type="button"
@@ -5731,7 +5907,7 @@ export default function AgreementModule({
             >
               <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Form Submitted (View All)</div>
               <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                {candidates.filter((c) => c.preJoiningStatus === 'completed').length}
+                {preJoiningEligibleCandidates.filter((c) => c.preJoiningStatus === 'completed').length}
               </div>
             </button>
             <button
@@ -5744,7 +5920,7 @@ export default function AgreementModule({
             >
               <div className="text-[11px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Email Sent</div>
               <div className="text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
-                {candidates.filter((c) => c.preJoiningStatus === 'mail_sent').length}
+                {preJoiningEligibleCandidates.filter((c) => c.preJoiningStatus === 'mail_sent').length}
               </div>
             </button>
             <button
@@ -5757,7 +5933,7 @@ export default function AgreementModule({
             >
               <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Pending Dispatch</div>
               <div className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">
-                {candidates.filter((c) => !c.preJoiningStatus || c.preJoiningStatus === 'pending').length}
+                {preJoiningEligibleCandidates.filter((c) => !c.preJoiningStatus || c.preJoiningStatus === 'pending').length}
               </div>
             </button>
           </div>
@@ -5768,7 +5944,7 @@ export default function AgreementModule({
               <SearchInput
                 value={preJoiningSearch}
                 onChange={setPreJoiningSearch}
-                placeholder="Search candidate by name, email, phone, role..."
+                placeholder="Search by name, code, email, phone, role..."
               />
             </div>
 
@@ -5781,6 +5957,19 @@ export default function AgreementModule({
               >
                 <option value="desc">Newest First (Date &amp; Time)</option>
                 <option value="asc">Oldest First (Date &amp; Time)</option>
+              </select>
+
+              <select
+                value={preJoiningTypeFilter}
+                onChange={(e) => setPreJoiningTypeFilter(e.target.value)}
+                aria-label="Filter by stage or type"
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none"
+              >
+                <option value="all">All Types</option>
+                <option value="trainee">Trainees</option>
+                <option value="candidate">Selected / Candidates</option>
+                <option value="probation">Probation</option>
+                <option value="employee">Official Employees</option>
               </select>
 
               {preJoiningViewMode === 'roster' ? (
@@ -5843,6 +6032,19 @@ export default function AgreementModule({
                           <div>
                             <div className="flex items-center gap-2 flex-wrap">
                               <h4 className="font-bold text-sm text-slate-900 dark:text-white">{fullName}</h4>
+                              {getPersonCode(cand) && (
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-600">
+                                  {getPersonCode(cand)}
+                                </span>
+                              )}
+                              {(() => {
+                                const badge = getCandidateRosterBadge(cand);
+                                return (
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${badge.badgeClass}`}>
+                                    {badge.label}
+                                  </span>
+                                );
+                              })()}
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                                 <CheckCircle2 size={11} /> Submitted
                               </span>
@@ -6060,6 +6262,8 @@ export default function AgreementModule({
                         const isMailSent = cand.preJoiningStatus === 'mail_sent';
                         const isSending = sendingPreJoiningId === cand._id;
                         const isCopied = copiedPreJoiningId === cand._id;
+                        const rosterBadge = getCandidateRosterBadge(cand);
+                        const candCode = getPersonCode(cand);
 
                         return (
                           <tr
@@ -6070,9 +6274,19 @@ export default function AgreementModule({
                               <div className="flex items-center gap-3">
                                 <Avatar name={cand.candidateName} size="sm" />
                                 <div>
-                                  <p className="font-bold text-slate-900 dark:text-white">
-                                    {cand.candidateName}
-                                  </p>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <p className="font-bold text-slate-900 dark:text-white">
+                                      {cand.candidateName}
+                                    </p>
+                                    {candCode && (
+                                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-600">
+                                        {candCode}
+                                      </span>
+                                    )}
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${rosterBadge.badgeClass}`}>
+                                      {rosterBadge.label}
+                                    </span>
+                                  </div>
                                   <p className="text-[11px] text-slate-500">{cand.email || 'No email'}</p>
                                   {cand.phoneNumber && (
                                     <p className="text-[10px] text-slate-400">{cand.phoneNumber}</p>

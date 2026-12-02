@@ -32,6 +32,7 @@ const ROUTE_PERMISSIONS = Object.freeze({
   '/configurations': ['settings.read', 'settings.write'],
   '/accounts-config': ['settings.read', 'settings.write'],
   '/work-reports': ['employees.read'],
+  '/crm': ['crm.read', 'crm.create', 'crm.write', 'crm.manage'],
 });
 
 const SELF_SERVICE_ROUTES = Object.freeze([

@@ -1,6 +1,5 @@
 const { Worker } = require('bullmq');
-const { getRedisOptions } = require('../config/redis');
-const env = require('../config/env');
+const { getRedisOptions, isRedisEnabled } = require('../config/redis');
 const logger = require('../utils/logger');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
@@ -8,7 +7,7 @@ const Notification = require('../models/Notification');
 let schedulerWorker = null;
 
 const createSchedulerWorker = () => {
-  if (!env.enableRedis) return null;
+  if (!isRedisEnabled()) return null;
 
   try {
     const {

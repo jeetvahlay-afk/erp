@@ -1,17 +1,19 @@
+const mongoose = require('mongoose');
 const { createEmailWorker, getEmailWorker } = require('./emailWorker');
 const { createSchedulerWorker, getSchedulerWorker } = require('./schedulerWorker');
 const { setupRepeatableJobs } = require('../queues/schedulerQueue');
+const { isRedisEnabled, closeRedis } = require('../config/redis');
 const {
   checkTrainingDay8Milestones,
   checkProbation3MonthMilestones,
 } = require('../services/trainingMilestoneService');
-const env = require('../config/env');
 const logger = require('../utils/logger');
 
 let initialized = false;
 let fallbackInterval = null;
 
 const runMilestonesSafely = async () => {
+  if (mongoose.connection.readyState !== 1) return;
   await checkTrainingDay8Milestones();
   await checkProbation3MonthMilestones();
 };
@@ -20,7 +22,7 @@ const initWorkers = async () => {
   if (initialized) return;
   initialized = true;
 
-  if (!env.enableRedis) {
+  if (!isRedisEnabled()) {
     // Run training & probation milestone checks even without Redis
     runMilestonesSafely().catch((err) => {
       logger.warn(`Milestone check warning: ${err.message}`);
@@ -61,7 +63,15 @@ const closeWorkers = async () => {
   logger.info('BullMQ workers shutdown cleanly');
 };
 
+const reloadWorkers = async () => {
+  initialized = false;
+  await closeWorkers();
+  await closeRedis();
+  await initWorkers();
+};
+
 module.exports = {
   initWorkers,
   closeWorkers,
+  reloadWorkers,
 };

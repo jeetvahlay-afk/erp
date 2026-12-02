@@ -1,12 +1,11 @@
 const { Queue } = require('bullmq');
-const { getRedisOptions } = require('../config/redis');
-const env = require('../config/env');
+const { getRedisOptions, isRedisEnabled } = require('../config/redis');
 const logger = require('../utils/logger');
 
 let schedulerQueue = null;
 
 const getSchedulerQueue = () => {
-  if (!schedulerQueue && env.enableRedis) {
+  if (!schedulerQueue && isRedisEnabled()) {
     try {
       schedulerQueue = new Queue('scheduler-queue', {
         connection: getRedisOptions({ maxRetriesPerRequest: null }),

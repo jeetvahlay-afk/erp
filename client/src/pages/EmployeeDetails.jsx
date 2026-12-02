@@ -33,7 +33,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, getApiError, resolveApiUrl, resolveAvatarUrl } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import {
   EmptyState,
@@ -538,17 +538,13 @@ const EmployeeDetails = () => {
                   {employee?.profileImage ? (
                     <img
                       key={employee.profileImage}
-                      src={
-                        /^(https?:|data:|blob:|\/)/.test(employee.profileImage)
-                          ? employee.profileImage
-                          : `/uploads/avatars/${employee.profileImage}`
-                      }
+                      src={resolveAvatarUrl(employee.profileImage, employee._id)}
                       alt={employee.name || ''}
                       className="w-full h-full object-cover"
                       onError={(e) => {
                         if (!e.currentTarget.dataset.retried) {
                           e.currentTarget.dataset.retried = 'true';
-                          e.currentTarget.src = `/api/users/${employee._id}/avatar`;
+                          e.currentTarget.src = resolveApiUrl(`/api/users/${employee._id}/avatar`);
                           return;
                         }
                         e.currentTarget.style.display = 'none';

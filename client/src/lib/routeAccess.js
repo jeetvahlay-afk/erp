@@ -17,6 +17,7 @@ export const availableRoutes = Object.freeze([
   { path: '/manage-interviews?section=agreements', name: 'Recruitment: Agreements & Joining', description: 'Employment agreements and pre-joining.' },
   { path: '/manage-interviews?section=training', name: 'Recruitment: Training Candidates', description: 'Training candidate tracking.' },
   { path: '/manage-interviews?section=joining-schedule', name: 'Recruitment: Joining Date & Time', description: 'Assign official joining date and time.' },
+  { path: '/crm', name: 'Sales CRM', description: 'Shared customer pipeline, lead assignments, deal tracking, call logs, and follow-ups for every business sector.' },
   { path: '/profile-requests', name: 'Employee Profile Requests', description: 'Review employee profile change requests.' },
   { path: '/work-reports', name: 'Work Report Management', description: 'Review daily work reports from every employee.' },
   { path: '/payrolls', name: 'Payroll Management', description: 'Payroll processing and payment status.' },
@@ -76,6 +77,7 @@ const configuredRouteForPath = (pathname) => {
   if (path === '/attendance-register') return '/manage-attendance';
   if (/^\/interview\/[^/]+$/.test(path) || path === '/manage-agreements' || /^\/manage-agreements\/[^/]+$/.test(path)) return '/manage-interviews';
   if (/^\/work-reports\/[^/]+$/.test(path)) return '/work-reports';
+  if (path.startsWith('/crm/')) return '/crm';
   if (path.startsWith('/tasks/')) return '/tasks';
   return path;
 };

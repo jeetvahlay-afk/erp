@@ -21,6 +21,15 @@ const {
   isTargetUserInDepartmentScope,
 } = require('../utils/departmentScope');
 
+const EARLY_CHECKOUT_MIN_HOURS = 7.5;
+
+const isRecordEarlyCheckout = (record) => {
+  if (!record?.loginTime || !record?.logoutTime || record?.isManualOverride) return false;
+  if (typeof record.isEarlyCheckout === 'boolean' && record.isEarlyCheckout) return true;
+  const workedHours = Number(record.grossHours || record.totalHours || 0);
+  return workedHours < EARLY_CHECKOUT_MIN_HOURS;
+};
+
 const resolveShiftDetails = async (user, date = new Date()) => {
   let shift = null;
   const shiftSettings = await Settings.findOne({ type: 'shifts' }).lean();
@@ -182,6 +191,12 @@ const autoResolveMissingPunches = async (req = { ip: '127.0.0.1', userAgent: 'sc
 
 const populateActiveHours = async (records) => {
   if (!records || !records.length) return records;
+
+  records.forEach((record) => {
+    if (record.loginTime && record.logoutTime) {
+      record.isEarlyCheckout = isRecordEarlyCheckout(record);
+    }
+  });
 
   const todayLogical = startOfLogicalShiftDay(new Date()).getTime();
   const activeRecords = records.filter(r => r.loginTime && !r.logoutTime && r.date && new Date(r.date).getTime() === todayLogical);
@@ -406,6 +421,7 @@ const punchInOut = asyncHandler(async (req, res) => {
     record.grossHours = grossHours;
     const penalty = record.isLatePenalty ? (record.penaltyDeductionHours || 4.5) : 0;
     record.totalHours = Math.max(0, grossHours - penalty);
+    record.isEarlyCheckout = !record.isManualOverride && grossHours < EARLY_CHECKOUT_MIN_HOURS;
 
     if (record.isLatePenalty) {
       record.status = 'Half Day';
@@ -418,6 +434,7 @@ const punchInOut = asyncHandler(async (req, res) => {
     await writeAuditLog(req, 'attendance.punch_out', 'Attendance', record._id, {
       totalHours: record.totalHours,
       grossHours: record.grossHours,
+      isEarlyCheckout: record.isEarlyCheckout,
       isLatePenalty: record.isLatePenalty,
       status: record.status,
     });
@@ -483,7 +500,7 @@ const punchInOut = asyncHandler(async (req, res) => {
   return res.json({
     message: resolvedAction === 'in'
       ? (record.isLatePenalty ? 'Punched in (3rd Consecutive Late: Half Day applied)' : record.isLateCheckIn ? 'Punched in (Late Check-in)' : 'Punch in recorded')
-      : 'Punch out recorded',
+      : (record.isEarlyCheckout ? 'Early check out recorded (under 7.5 hours)' : 'Punch out recorded'),
     record: populated[0]
   });
 });
@@ -514,12 +531,15 @@ const getShiftStatus = asyncHandler(async (req, res) => {
     record.logoutTime = now;
     record.autoPunchedOut = true;
     const diffHours = Math.max(0, (record.logoutTime.getTime() - record.loginTime.getTime()) / 3600000);
+    record.grossHours = diffHours;
     record.totalHours = diffHours;
+    record.isEarlyCheckout = !record.isManualOverride && diffHours < EARLY_CHECKOUT_MIN_HOURS;
     await record.save();
 
     await writeAuditLog(req, 'attendance.auto_punch_out', 'Attendance', record._id, {
       reason: 'overtime_unanswered_timeout',
       totalHours: record.totalHours,
+      isEarlyCheckout: record.isEarlyCheckout,
       status: record.status,
     });
 
@@ -536,7 +556,7 @@ const getShiftStatus = asyncHandler(async (req, res) => {
       hasRecord: true,
       isPunchedIn: false,
       isShiftCompleted: true,
-      isEarlyCheckout: false,
+      isEarlyCheckout: isRecordEarlyCheckout(record),
       totalHours: diffHours,
       status: record.status,
       loginTime: record.loginTime,
@@ -559,7 +579,7 @@ const getShiftStatus = asyncHandler(async (req, res) => {
   const shouldPrompt = Boolean(isPunchedIn && now >= promptTime && now < autoCheckoutTime);
   const secondsRemaining = shouldPrompt ? Math.max(0, Math.floor((autoCheckoutTime.getTime() - now.getTime()) / 1000)) : 0;
   const totalHours = record ? (record.totalHours || (logoutTime && loginTime ? Math.max(0, (new Date(logoutTime).getTime() - new Date(loginTime).getTime()) / 3600000) : 0)) : 0;
-  const isEarlyCheckout = false;
+  const isEarlyCheckout = Boolean(isShiftCompleted && isRecordEarlyCheckout(record));
 
   const graceMinutes = Number(shiftDetails.shift?.gracePeriod ?? 15);
   let isLatePending = false;

@@ -85,8 +85,12 @@ const EmployeeDashboard = () => {
     try {
       setIsPunching(true);
       const action = isPunchedIn ? 'out' : 'in';
-      await authPunch(action);
-      feedback.success(isPunchedIn ? 'Punched out successfully' : 'Punched in successfully');
+      const punchRes = await authPunch(action);
+      if (isPunchedIn && punchRes?.record?.isEarlyCheckout) {
+        feedback.warning('Early Check Out recorded (worked less than 7.5 hours).');
+      } else {
+        feedback.success(isPunchedIn ? 'Punched out successfully' : 'Punched in successfully');
+      }
       refresh();
     } catch (requestError) {
       feedback.error(getApiError(requestError, 'Attendance punch failed'));
@@ -95,7 +99,7 @@ const EmployeeDashboard = () => {
     }
   };
 
-  const punch = useThrottledCallback(punchRaw, 2000, { leading: true, trailing: false });
+  const punch = useThrottledCallback(punchRaw, undefined, { leading: true, trailing: false });
 
   const elapsedToday = useMemo(() => {
     if (!attendance?.today?.loginTime) return '00:00:00';
@@ -130,8 +134,8 @@ const EmployeeDashboard = () => {
     attendance?.today?.isEarlyCheckout ??
     (attendanceStatus?.isEarlyCheckout ||
       (isShiftCompleted &&
-        ((attendance?.today?.totalHours ?? productiveToday / 3600) < 7 ||
-          attendance?.today?.status === 'Half Day')))
+        !attendance?.today?.isManualOverride &&
+        ((attendance?.today?.grossHours ?? attendance?.today?.totalHours ?? productiveToday / 3600) < 7.5)))
   );
   const recentRecords = Array.isArray(attendance?.records) ? attendance.records.slice(0, 5) : [];
 
@@ -257,13 +261,23 @@ const EmployeeDashboard = () => {
                 <span
                   className={`w-2 h-2 rounded-full ${
                     isShiftCompleted
-                      ? 'bg-blue-500'
+                      ? isEarlyCheckout
+                        ? 'bg-amber-500'
+                        : 'bg-blue-500'
                       : isPunchedIn
                       ? 'bg-emerald-500 animate-pulse'
                       : 'bg-slate-400'
                   }`}
                 />
-                <span>{isShiftCompleted ? 'Shift Completed' : isPunchedIn ? 'On Shift' : 'Off Shift'}</span>
+                <span>
+                  {isShiftCompleted
+                    ? isEarlyCheckout
+                      ? 'Early Check Out'
+                      : 'Shift Completed'
+                    : isPunchedIn
+                    ? 'On Shift'
+                    : 'Off Shift'}
+                </span>
               </span>
             </div>
 

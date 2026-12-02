@@ -1,7 +1,25 @@
 import path from 'node:path';
-import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const parsePositivePort = (value, fallback) => {
+  const num = Number(value);
+  return Number.isInteger(num) && num > 0 && num <= 65535 ? num : fallback;
+};
+
+const resolveAllowedHosts = (rawHosts) => {
+  const value = String(rawHosts || '').trim();
+  if (value === '*' || value.toLowerCase() === 'true') return true;
+  const extras = value
+    ? value.split(',').map((h) => h.trim()).filter(Boolean)
+    : [];
+  return [...new Set(['localhost', '127.0.0.1', '.up.railway.app', ...extras])];
+};
 
 function devRequestLoggerPlugin() {
   return {
@@ -40,30 +58,46 @@ function devRequestLoggerPlugin() {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), devRequestLoggerPlugin()],
-  server: {
-    port: 5174,
-    strictPort: true,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:5000',
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on('error', (err, req) => {
-            console.error(`[Assessment] Proxy error on ${req.method} ${req.url}: ${err.message}`);
-          });
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, '');
+  const devPort = parsePositivePort(env.VITE_PORT || env.PORT || process.env.PORT, 5174);
+  const previewPort = parsePositivePort(env.VITE_PREVIEW_PORT || env.PORT || process.env.PORT, 4174);
+  const allowedHosts = resolveAllowedHosts(env.VITE_ALLOWED_HOSTS || process.env.VITE_ALLOWED_HOSTS);
+  const apiProxyTarget = (env.VITE_DEV_API_PROXY || env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
+
+  return {
+    plugins: [react(), tailwindcss(), devRequestLoggerPlugin()],
+    server: {
+      host: true,
+      port: devPort,
+      strictPort: true,
+      allowedHosts,
+      proxy: {
+        '/api': {
+          target: apiProxyTarget,
+          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('error', (err, req) => {
+              console.error(`[Assessment] Proxy error on ${req.method} ${req.url}: ${err.message}`);
+            });
+          },
         },
-      },
-      '/uploads': {
-        target: 'http://localhost:5000',
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on('error', (err, req) => {
-            console.error(`[Assessment] Upload proxy error on ${req.method} ${req.url}: ${err.message}`);
-          });
+        '/uploads': {
+          target: apiProxyTarget,
+          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('error', (err, req) => {
+              console.error(`[Assessment] Upload proxy error on ${req.method} ${req.url}: ${err.message}`);
+            });
+          },
         },
       },
     },
-  },
+    preview: {
+      host: true,
+      port: previewPort,
+      strictPort: true,
+      allowedHosts,
+    },
+  };
 });

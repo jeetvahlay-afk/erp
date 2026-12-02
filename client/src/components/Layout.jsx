@@ -12,6 +12,7 @@ import {
   ChevronDown,
   CircleUserRound,
   Clock,
+  Contact,
   Coffee,
   CreditCard,
   Eye,
@@ -46,7 +47,7 @@ import {
   WalletCards,
   X,
 } from 'lucide-react';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, getApiError, resolveAvatarUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { feedback } from '../lib/feedback';
 import { getLogicalDateString } from '../utils/date';
@@ -252,6 +253,7 @@ const Layout = () => {
   const canAttendance = hasRole(user, HR_ROLES) || hasPermission(user, ['attendance.read', 'attendance.write']);
   const canLeave = hasRole(user, HR_ROLES) || hasPermission(user, ['leaves.read', 'leaves.write']);
   const canRecruit = hasRole(user, RECRUITMENT_ROLES) || hasPermission(user, ['recruitment.read', 'recruitment.create', 'recruitment.write']);
+  const canCRM = isAdmin || hasPermission(user, ['crm.read', 'crm.create', 'crm.write', 'crm.manage']);
   const canPayroll = isAdmin || hasPermission(user, ['payroll.read', 'payroll.write']);
   const canRoles = isAdmin || hasPermission(user, ['roles.read', 'roles.create', 'roles.write']);
   const canSettings = isAdmin || hasPermission(user, ['settings.read', 'settings.write']);
@@ -275,6 +277,7 @@ const Layout = () => {
     showRoute('/manage-breaks', canBreaks) ||
     showRoute('/manage-leaves', canLeave) ||
     showRoute('/manage-interviews', canRecruit) ||
+    showRoute('/crm', canCRM) ||
     showRoute('/profile-requests', canEmployees) ||
     showRoute('/work-reports', canEmployees) ||
     showRoute('/payrolls', canPayroll) ||
@@ -551,9 +554,13 @@ const Layout = () => {
     if (!confirmed) return;
     setPunchLoading(true);
     try {
-      await punch('out');
+      const punchRes = await punch('out');
       window.dispatchEvent(new CustomEvent('teamhub:breaks-updated'));
-      feedback.success('Checked out successfully. Shift completed!');
+      if (punchRes?.record?.isEarlyCheckout) {
+        feedback.warning('Early Check Out recorded (worked less than 7.5 hours).');
+      } else {
+        feedback.success('Checked out successfully. Shift completed!');
+      }
     } catch (error) {
       feedback.error(getApiError(error, 'Unable to check out'));
     } finally {
@@ -658,11 +665,9 @@ const Layout = () => {
   const resolvedAvatarUrl = useMemo(() => {
     if (!user) return null;
     if (user.profileImage) {
-      return /^(https?:|data:|blob:|\/)/.test(user.profileImage)
-        ? user.profileImage
-        : `/uploads/avatars/${user.profileImage}`;
+      return resolveAvatarUrl(user.profileImage, user._id);
     }
-    return user.avatar || null;
+    return user.avatar ? resolveAvatarUrl(user.avatar, user._id) : null;
   }, [user]);
 
   return (
@@ -1489,6 +1494,15 @@ const Layout = () => {
               <div>
                 <div className="erp-sb-section-title">HR MANAGEMENT</div>
                 <div className="space-y-1">
+                  {showRoute('/crm', canCRM) && (
+                    <NavLink
+                      to="/crm"
+                      className={({ isActive }) => `erp-sb-link ${isActive ? 'active' : ''}`}
+                    >
+                      <Contact size={16} />
+                      <span>Sales CRM</span>
+                    </NavLink>
+                  )}
                   {showRoute('/manage-employee', canEmployees) && (
                     <NavLink
                       to="/manage-employee"
@@ -2067,11 +2081,7 @@ const Layout = () => {
                     <div className="w-5.5 h-5.5 rounded-full overflow-hidden birthday-avatar-glow ring-1.5 ring-amber-400 dark:ring-amber-300 flex items-center justify-center bg-slate-100 dark:bg-slate-800 shadow-xs shrink-0">
                       {birthdayCelebrant.profileImage ? (
                         <img
-                          src={
-                            /^(https?:|data:|blob:|\/)/.test(birthdayCelebrant.profileImage)
-                              ? birthdayCelebrant.profileImage
-                              : `/uploads/avatars/${birthdayCelebrant.profileImage}`
-                          }
+                          src={resolveAvatarUrl(birthdayCelebrant.profileImage, birthdayCelebrant._id)}
                           alt={birthdayCelebrant.name}
                           className="w-full h-full object-cover"
                           onError={(e) => {
@@ -2109,6 +2119,15 @@ const Layout = () => {
                       <Clock size={12} className="text-rose-600 dark:text-rose-400 stroke-[2.5] shrink-0" />
                       <span className="hidden sm:inline">Half Day (3rd Late)</span>
                       <span className="sm:hidden">Half Day</span>
+                    </div>
+                  ) : attendanceStatus.isEarlyCheckout ? (
+                    <div
+                      className="px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 flex items-center gap-1 sm:gap-1.5 select-none shrink-0"
+                      title="Checked out before completing 7.5 hours"
+                    >
+                      <Clock size={12} className="text-amber-600 dark:text-amber-400 stroke-[2.5] shrink-0" />
+                      <span className="hidden sm:inline">Early Check Out</span>
+                      <span className="sm:hidden">Early Out</span>
                     </div>
                   ) : (
                     <div

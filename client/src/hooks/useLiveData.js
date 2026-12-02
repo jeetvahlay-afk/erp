@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api, { getApiError } from '../lib/api';
+import { useRuntimePerformanceConfig } from '../lib/runtimeConfig';
 
 const useLiveData = (url, options = {}) => {
-  const { initialData = null, enabled = true, transform, interval = 12000 } = options;
+  const { liveRefreshIntervalMs, actionThrottleMs } = useRuntimePerformanceConfig();
+  const { initialData = null, enabled = true, transform, interval } = options;
+  const effectiveInterval = interval ?? liveRefreshIntervalMs;
   const [data, setData] = useState(initialData);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState('');
@@ -12,9 +15,9 @@ const useLiveData = (url, options = {}) => {
   const fetchLatest = useCallback(async ({ isBackground = false, force = false } = {}) => {
     if (!enabled || !url) return;
 
-    // Throttle manual user refreshes if called rapidly within 1000ms, never lifecycle/URL fetches
+    // Throttle manual user refreshes if called rapidly within actionThrottleMs, never lifecycle/URL fetches
     const now = Date.now();
-    if (!isBackground && !force && now - lastRefreshTimeRef.current < 1000) {
+    if (!isBackground && !force && now - lastRefreshTimeRef.current < actionThrottleMs) {
       return;
     }
     if (!isBackground) {
@@ -50,7 +53,7 @@ const useLiveData = (url, options = {}) => {
         setLoading(false);
       }
     }
-  }, [enabled, transform, url]);
+  }, [actionThrottleMs, enabled, transform, url]);
 
   const refresh = useCallback(
     (isBackground = false) => fetchLatest({ isBackground: Boolean(isBackground), force: false }),
@@ -60,8 +63,8 @@ const useLiveData = (url, options = {}) => {
   useEffect(() => {
     fetchLatest({ isBackground: false, force: true });
     let timer = null;
-    if (interval && interval > 0) {
-      timer = window.setInterval(() => fetchLatest({ isBackground: true, force: true }), interval);
+    if (effectiveInterval && effectiveInterval > 0) {
+      timer = window.setInterval(() => fetchLatest({ isBackground: true, force: true }), effectiveInterval);
     }
     return () => {
       if (timer) window.clearInterval(timer);
@@ -70,7 +73,7 @@ const useLiveData = (url, options = {}) => {
         abortControllerRef.current = null;
       }
     };
-  }, [fetchLatest, interval]);
+  }, [fetchLatest, effectiveInterval]);
 
   return { data, setData, loading, error, refresh };
 };

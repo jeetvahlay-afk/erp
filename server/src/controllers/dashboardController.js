@@ -509,6 +509,16 @@ const employeeDashboard = async (user, query = {}) => {
   const todayHours = todayAttendance
     ? (todayAttendance.totalHours || (todayAttendance.loginTime ? (now - new Date(todayAttendance.loginTime)) / 3600000 : 0))
     : 0;
+  const todayWithFlags = todayAttendance
+    ? {
+        ...todayAttendance,
+        isEarlyCheckout: Boolean(
+          todayAttendance.logoutTime &&
+            !todayAttendance.isManualOverride &&
+            (todayAttendance.isEarlyCheckout || Number(todayAttendance.grossHours || todayAttendance.totalHours || 0) < 7.5)
+        ),
+      }
+    : todayAttendance;
   const getRowHours = (row) => {
     if (todayAttendance && row._id.toString() === todayAttendance._id.toString()) {
       return todayHours;
@@ -521,7 +531,7 @@ const employeeDashboard = async (user, query = {}) => {
   return {
     view: 'employee', generatedAt: new Date(), employee,
     attendance: {
-      today: todayAttendance,
+      today: todayWithFlags,
       records: attendanceRows.slice(0, 14),
       totalHoursToday: round(todayAttendance?.totalHours || (todayAttendance?.loginTime ? (now - new Date(todayAttendance.loginTime)) / 3600000 : 0), 2),
       totalHoursWeek: round(weekHours, 2),

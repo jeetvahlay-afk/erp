@@ -10,6 +10,14 @@ This repository contains:
 - `deploy/` — Nginx configuration used by the production container
 - `docker-compose.yml` — local/staging container stack
 
+## Shared Sales CRM
+
+The authenticated CRM at `/crm` shares one customer pipeline across construction and architecture, recruitment/staffing/HR, manufacturing/industrial, and sales-calling teams. It supports searchable and industry-filtered leads, opportunity stages and value, customer contact details, owner assignment, manager team-performance summaries, follow-up reminders, click-to-call, and an append-only call/email/meeting/note history. CRM records and team performance are backed by the API and MongoDB; the interface does not use demo leads.
+
+Administrators can give a role `crm.read` to view its own assigned leads, `crm.create` to add leads, `crm.write` to update and log activities, and `crm.manage` to review and assign leads across its configured data scope. Also assign the `/crm` route in Route Configuration. CRM managers inherit the existing all/self/department data scope; assignees can only see and edit their own leads. Admins and super admins retain administrator access.
+
+CRM endpoints: `GET /api/crm`, `GET /api/crm/stats`, `GET /api/crm/team` (managers), `POST /api/crm`, `PATCH /api/crm/:id`, and `POST /api/crm/:id/interactions`.
+
 ## Security model
 
 Browser authentication uses an HTTP-only signed JWT cookie. State-changing browser requests require a matching double-submit CSRF token. Bearer JWT authentication remains supported for non-browser API clients. Role checks are enforced on the server; route visibility in the frontend is only a usability layer.

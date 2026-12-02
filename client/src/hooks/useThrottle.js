@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { useRuntimePerformanceConfig } from '../lib/runtimeConfig';
 
 /**
  * Custom hook returning a throttled callback function.
@@ -7,11 +8,13 @@ import { useCallback, useEffect, useRef } from 'react';
  *
  * @template {(...args: any[]) => any} T
  * @param {T} callback - The callback function to throttle.
- * @param {number} [limit=1000] - Minimum duration in ms between invocations.
+ * @param {number} [limit] - Minimum duration in ms between invocations (defaults to DB runtime setting).
  * @param {object} [options={ leading: true, trailing: false }]
  * @returns {T & { cancel: () => void }} Memoized throttled function with .cancel()
  */
-export function useThrottledCallback(callback, limit = 1000, options = { leading: true, trailing: false }) {
+export function useThrottledCallback(callback, limit, options = { leading: true, trailing: false }) {
+  const { actionThrottleMs } = useRuntimePerformanceConfig();
+  const effectiveLimit = limit ?? actionThrottleMs;
   const { leading = true, trailing = false } = options;
   const callbackRef = useRef(callback);
   const lastRanRef = useRef(0);
@@ -42,7 +45,7 @@ export function useThrottledCallback(callback, limit = 1000, options = { leading
         lastRanRef.current = now;
       }
 
-      if (elapsed >= limit) {
+      if (elapsed >= effectiveLimit) {
         if (timerRef.current) {
           clearTimeout(timerRef.current);
           timerRef.current = null;
@@ -62,11 +65,11 @@ export function useThrottledCallback(callback, limit = 1000, options = { leading
               pendingArgsRef.current = null;
               callbackRef.current(...currentArgs);
             }
-          }, limit - elapsed);
+          }, effectiveLimit - elapsed);
         }
       }
     },
-    [limit, leading, trailing]
+    [effectiveLimit, leading, trailing]
   );
 
   throttledFn.cancel = () => {

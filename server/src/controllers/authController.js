@@ -73,6 +73,7 @@ const establishBrowserSession = (res, user, remember) => {
   const csrfToken = crypto.randomBytes(32).toString('base64url');
   res.cookie(env.sessionCookieName, token, cookieOptions(remember, true));
   res.cookie(env.csrfCookieName, csrfToken, cookieOptions(remember, false));
+  return { token, csrfToken };
 };
 
 
@@ -267,14 +268,14 @@ const loginUser = asyncHandler(async (req, res) => {
 
   await user.recordSuccessfulLogin();
   const remember = req.body.remember === true;
-  establishBrowserSession(res, user, remember);
+  const { token, csrfToken } = establishBrowserSession(res, user, remember);
   const roleDoc = await Role.findOne({ name: user.role, isActive: true }).select('allowedRoutes permissions dataScope').lean();
   const authUser = serializeAuthUser(user, roleDoc);
   if (roleDoc?.allowedRoutes?.length) {
     authUser.allowedRoutes = sanitizeRoutes([...new Set([...roleDoc.allowedRoutes, ...(authUser.allowedRoutes || [])])]);
     authUser.permissions = [...new Set([...(roleDoc.permissions || []), ...permissionsForRoutes(authUser.allowedRoutes)])];
   }
-  res.json(authUser);
+  res.json({ ...authUser, token, csrfToken });
 });
 
 const getMe = asyncHandler(async (req, res) => {

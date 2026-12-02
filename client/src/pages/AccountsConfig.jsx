@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Database,
   Eye,
   EyeOff,
   Mail,
@@ -9,10 +10,12 @@ import {
   Save,
   Send,
   Shield,
+  Sliders,
   Trash2,
 } from 'lucide-react';
 import api, { getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
+import { DEFAULT_RUNTIME_PERFORMANCE, setRuntimePerformanceConfig } from '../lib/runtimeConfig';
 import { useAuth } from '../context/AuthContext';
 import { ErrorState, LoadingState, PageHeader, ToolbarButton } from '../components/ui/EnterpriseUI';
 
@@ -51,6 +54,28 @@ const initialIntegrationsForm = {
   thirdPartyApiUrl: '',
 };
 
+const initialRuntimeForm = {
+  redis: {
+    enabled: false,
+    redisUrl: '',
+    host: '127.0.0.1',
+    port: 6379,
+    password: '',
+  },
+  performance: { ...DEFAULT_RUNTIME_PERFORMANCE },
+};
+
+const normalizeRuntimeForm = (raw = {}) => ({
+  redis: {
+    ...initialRuntimeForm.redis,
+    ...(raw?.redis && typeof raw.redis === 'object' ? raw.redis : {}),
+  },
+  performance: {
+    ...initialRuntimeForm.performance,
+    ...(raw?.performance && typeof raw.performance === 'object' ? raw.performance : {}),
+  },
+});
+
 const cardStyle = { borderRadius: 'var(--erp-radius, 10px)' };
 const inputCls =
   'w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:border-blue-500 transition-colors';
@@ -81,14 +106,18 @@ const AccountsConfig = () => {
   const [integrationsForm, setIntegrationsForm] = useState(initialIntegrationsForm);
   const [savingIntegrations, setSavingIntegrations] = useState(false);
 
+  const [runtimeForm, setRuntimeForm] = useState(initialRuntimeForm);
+  const [savingRuntime, setSavingRuntime] = useState(false);
+
   const load = async () => {
     setLoading(true);
     setError('');
     try {
-      const [mailRes, routesRes, accountsRes] = await Promise.all([
+      const [mailRes, routesRes, accountsRes, runtimeRes] = await Promise.all([
         api.get('/api/settings/mail'),
         api.get('/api/settings/mail_routes'),
         api.get('/api/settings/accounts'),
+        api.get('/api/settings/runtime'),
       ]);
 
       setMailAccounts(Array.isArray(mailRes.data) ? mailRes.data : []);
@@ -106,6 +135,12 @@ const AccountsConfig = () => {
         ...initialIntegrationsForm,
         ...(accountsRes.data && !Array.isArray(accountsRes.data) ? accountsRes.data : {}),
       });
+
+      const normalizedRuntime = normalizeRuntimeForm(
+        runtimeRes.data && !Array.isArray(runtimeRes.data) ? runtimeRes.data : {}
+      );
+      setRuntimeForm(normalizedRuntime);
+      setRuntimePerformanceConfig(normalizedRuntime.performance);
     } catch (requestError) {
       setError(getApiError(requestError, 'Unable to load configuration'));
     } finally {
@@ -330,6 +365,44 @@ const AccountsConfig = () => {
     }
   };
 
+  const handleSaveRuntime = async (event) => {
+    event.preventDefault();
+    const accepted = await feedback.confirm(
+      'Save Redis and performance settings to the database and reload server workers?',
+      {
+        title: 'Confirm Action',
+        confirmLabel: 'Yes',
+        cancelLabel: 'No',
+        tone: 'warning',
+      }
+    );
+    if (!accepted) return;
+    setSavingRuntime(true);
+    try {
+      const payload = {
+        redis: {
+          ...runtimeForm.redis,
+          port: Number(runtimeForm.redis.port || 6379),
+        },
+        performance: {
+          searchDebounceMs: Number(runtimeForm.performance.searchDebounceMs ?? 250),
+          actionThrottleMs: Number(runtimeForm.performance.actionThrottleMs ?? 1000),
+          liveRefreshIntervalMs: Number(runtimeForm.performance.liveRefreshIntervalMs ?? 12000),
+          cacheTtlSeconds: Number(runtimeForm.performance.cacheTtlSeconds ?? 60),
+        },
+      };
+      const { data } = await api.post('/api/settings/runtime', payload);
+      const nextRuntime = normalizeRuntimeForm(data?.config || payload);
+      setRuntimeForm(nextRuntime);
+      setRuntimePerformanceConfig(nextRuntime.performance);
+      feedback.success('Redis & performance configuration saved.');
+    } catch (requestError) {
+      feedback.error(getApiError(requestError, 'Unable to save runtime configuration'));
+    } finally {
+      setSavingRuntime(false);
+    }
+  };
+
   if (loading) return <LoadingState label="Loading mail configuration…" />;
   if (error) return <ErrorState message={error} retry={load} />;
 
@@ -346,6 +419,7 @@ const AccountsConfig = () => {
           { id: 'mail', label: 'Mail Accounts', icon: Mail },
           { id: 'routes', label: 'Route Mapping', icon: Route },
           { id: 'integrations', label: 'Integrations', icon: Shield },
+          { id: 'runtime', label: 'Redis & Performance', icon: Database },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -749,6 +823,228 @@ const AccountsConfig = () => {
             </div>
           </form>
         </div>
+      )}
+
+      {/* TAB 4: REDIS & PERFORMANCE */}
+      {activeTab === 'runtime' && (
+        <form onSubmit={handleSaveRuntime} className="space-y-4">
+          <div
+            style={cardStyle}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs"
+          >
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Database size={16} className="text-blue-600 dark:text-blue-400" />
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Redis & Queue Workers</h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Stored encrypted in MongoDB Settings. Enables caching, pub/sub, and background workers.
+                  </p>
+                </div>
+              </div>
+              <ToolbarButton primary icon={Save} disabled={savingRuntime} onClick={handleSaveRuntime}>
+                {savingRuntime ? 'Saving…' : 'Save Runtime Config'}
+              </ToolbarButton>
+            </div>
+
+            <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <label className="md:col-span-2 flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <div>
+                  <div className="text-xs font-bold text-slate-800 dark:text-slate-100">Enable Redis Integration</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Turn off to run cleanly without a Redis server; turn on after setting connection details below.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(runtimeForm.redis.enabled)}
+                  onChange={(e) =>
+                    setRuntimeForm((prev) => ({
+                      ...prev,
+                      redis: { ...prev.redis, enabled: e.target.checked },
+                    }))
+                  }
+                  className="h-4 w-4 accent-blue-600 rounded cursor-pointer"
+                />
+              </label>
+
+              <div className="md:col-span-2 space-y-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Redis Connection URL (optional override)
+                </label>
+                <input
+                  type="password"
+                  name="redisUrl"
+                  value={runtimeForm.redis.redisUrl}
+                  onChange={(e) =>
+                    setRuntimeForm((prev) => ({
+                      ...prev,
+                      redis: { ...prev.redis, redisUrl: e.target.value },
+                    }))
+                  }
+                  placeholder="redis://default:password@host:6379"
+                  autoComplete="new-password"
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Redis Host</label>
+                <input
+                  name="redisHost"
+                  value={runtimeForm.redis.host}
+                  onChange={(e) =>
+                    setRuntimeForm((prev) => ({
+                      ...prev,
+                      redis: { ...prev.redis, host: e.target.value },
+                    }))
+                  }
+                  placeholder="127.0.0.1"
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Redis Port</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  name="redisPort"
+                  value={runtimeForm.redis.port}
+                  onChange={(e) =>
+                    setRuntimeForm((prev) => ({
+                      ...prev,
+                      redis: { ...prev.redis, port: e.target.value },
+                    }))
+                  }
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="md:col-span-2 space-y-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Redis Password</label>
+                <input
+                  type="password"
+                  name="redisPassword"
+                  value={runtimeForm.redis.password}
+                  onChange={(e) =>
+                    setRuntimeForm((prev) => ({
+                      ...prev,
+                      redis: { ...prev.redis, password: e.target.value },
+                    }))
+                  }
+                  placeholder="••••••••"
+                  autoComplete="new-password"
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={cardStyle}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs"
+          >
+            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
+              <Sliders size={16} className="text-blue-600 dark:text-blue-400" />
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Debouncing, Throttling & Caching Timings
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Controlled from database Settings and applied dynamically across search inputs, actions, dashboards, and API cache.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Search Debounce (ms)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5000}
+                  name="searchDebounceMs"
+                  value={runtimeForm.performance.searchDebounceMs}
+                  onChange={(e) =>
+                    setRuntimeForm((prev) => ({
+                      ...prev,
+                      performance: { ...prev.performance, searchDebounceMs: e.target.value },
+                    }))
+                  }
+                  className={inputCls}
+                />
+                <p className="text-[10px] text-slate-400">0–5000 ms (default 250 ms)</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Action Throttle (ms)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  name="actionThrottleMs"
+                  value={runtimeForm.performance.actionThrottleMs}
+                  onChange={(e) =>
+                    setRuntimeForm((prev) => ({
+                      ...prev,
+                      performance: { ...prev.performance, actionThrottleMs: e.target.value },
+                    }))
+                  }
+                  className={inputCls}
+                />
+                <p className="text-[10px] text-slate-400">0–10000 ms (default 1000 ms)</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Live Refresh Interval (ms)
+                </label>
+                <input
+                  type="number"
+                  min={2000}
+                  max={120000}
+                  name="liveRefreshIntervalMs"
+                  value={runtimeForm.performance.liveRefreshIntervalMs}
+                  onChange={(e) =>
+                    setRuntimeForm((prev) => ({
+                      ...prev,
+                      performance: { ...prev.performance, liveRefreshIntervalMs: e.target.value },
+                    }))
+                  }
+                  className={inputCls}
+                />
+                <p className="text-[10px] text-slate-400">2000–120000 ms (default 12000 ms)</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Server Cache TTL (sec)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={3600}
+                  name="cacheTtlSeconds"
+                  value={runtimeForm.performance.cacheTtlSeconds}
+                  onChange={(e) =>
+                    setRuntimeForm((prev) => ({
+                      ...prev,
+                      performance: { ...prev.performance, cacheTtlSeconds: e.target.value },
+                    }))
+                  }
+                  className={inputCls}
+                />
+                <p className="text-[10px] text-slate-400">5–3600 sec (default 60 sec)</p>
+              </div>
+            </div>
+          </div>
+        </form>
       )}
     </div>
   );

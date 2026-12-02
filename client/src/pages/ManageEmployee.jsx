@@ -19,7 +19,7 @@ import {
   Users,
   UserX,
 } from 'lucide-react';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, getApiError, resolveAvatarUrl } from '../lib/api';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
 import { LoadingState, ErrorState } from '../components/ui/EnterpriseUI';
@@ -30,7 +30,7 @@ const ManageEmployee = () => {
   const [stats, setStats] = useState({});
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search, 250);
+  const debouncedSearch = useDebounce(search);
   const [department, setDepartment] = useState('All Departments');
   const [designation, setDesignation] = useState('All Designations');
   const [roleFilter, setRoleFilter] = useState('All Roles');
@@ -53,11 +53,7 @@ const ManageEmployee = () => {
         employeeId: u.employeeId || `EMP${String(i + 1).padStart(3, '0')}`,
         name: u.name,
         email: u.email,
-        avatar: u.profileImage
-          ? u.profileImage.startsWith('http')
-            ? u.profileImage
-            : `/api/users/${u._id}/avatar`
-          : '',
+        avatar: u.profileImage ? resolveAvatarUrl(u.profileImage, u._id, 'api') : '',
         department: u.department || 'General',
         designation: u.designation || u.role || 'Staff',
         role: String(u.role || 'user').trim(),

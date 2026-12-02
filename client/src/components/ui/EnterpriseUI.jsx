@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { downloadCsv, downloadExcel } from '../../lib/export';
+import { resolveAvatarUrl } from '../../lib/api';
+import { useRuntimePerformanceConfig } from '../../lib/runtimeConfig';
 import WaveLoader from '../common/WaveLoader';
 import { MetricCardSkeleton, PageSkeleton, Skeleton, TableSkeleton } from '../common/Skeleton';
 
@@ -126,7 +128,7 @@ export const Avatar = ({ user, size = 'md', className = '' }) => {
   const currentSize = sizeClasses[size] || sizeClasses.md;
 
   if (user?.profileImage && !imgFailed) {
-    const source = /^(https?:|data:|blob:|\/)/.test(user.profileImage) ? user.profileImage : `/api/users/${user._id}/avatar`;
+    const source = resolveAvatarUrl(user.profileImage, user._id, 'api');
     return (
       <img
         src={source}
@@ -355,8 +357,10 @@ export const SearchInput = ({
   onChange,
   placeholder = 'Search...',
   className = '',
-  debounceMs = 250,
+  debounceMs,
 }) => {
+  const { searchDebounceMs } = useRuntimePerformanceConfig();
+  const effectiveDebounceMs = debounceMs ?? searchDebounceMs;
   const [localValue, setLocalValue] = useState(value || '');
 
   // Keep localValue in sync if parent value changes externally (e.g. resetFilters)
@@ -366,7 +370,7 @@ export const SearchInput = ({
 
   // Debounce propagation of onChange to parent
   useEffect(() => {
-    if (debounceMs <= 0) {
+    if (effectiveDebounceMs <= 0) {
       onChange?.(localValue);
       return undefined;
     }
@@ -374,9 +378,9 @@ export const SearchInput = ({
       if (localValue !== value) {
         onChange?.(localValue);
       }
-    }, debounceMs);
+    }, effectiveDebounceMs);
     return () => clearTimeout(timer);
-  }, [localValue, debounceMs, onChange, value]);
+  }, [localValue, effectiveDebounceMs, onChange, value]);
 
   return (
     <div className={`relative flex-1 max-w-md ${className}`}>

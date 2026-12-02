@@ -1,7 +1,15 @@
 import axios from 'axios';
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '';
+const apiBaseUrl = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const apiKey = import.meta.env.VITE_ASSESSMENT_API_KEY || '';
+
+export const resolveApiUrl = (value) => {
+  const str = String(value || '').trim();
+  if (!str) return '';
+  if (/^(https?:|data:|blob:)/i.test(str)) return str;
+  if (!apiBaseUrl) return str;
+  return str.startsWith('/') ? `${apiBaseUrl}${str}` : `${apiBaseUrl}/${str}`;
+};
 
 const apiClient = axios.create({
   baseURL: apiBaseUrl,

@@ -8,7 +8,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-with-at-least-th
 
 const Attendance = require('../src/models/Attendance');
 const Settings = require('../src/models/Settings');
-const { resolveShiftDetails } = require('../src/controllers/attendanceController');
+const { resolveShiftDetails, getShiftStatus } = require('../src/controllers/attendanceController');
 const { getISTComponents } = require('../src/utils/date');
 
 test('Attendance model: 3rd late penalty cuts 4.5 hours and sets status to Half Day', async () => {
@@ -96,4 +96,65 @@ test('resolveShiftDetails maps morning day-shift check-ins to current IST day an
   const nightShift = await resolveShiftDetails({ shift: 'night-1' }, sampleNow);
   const nightIst = getISTComponents(nightShift.logicalDate);
   assert.equal(`${nightIst.year}-${nightIst.month + 1}-${nightIst.date}`, '2026-11-29');
+});
+
+test('Attendance model: checking out under 7.5 hours sets isEarlyCheckout without changing status to Half Day', async () => {
+  const loginTime = new Date('2026-11-21T09:30:00Z');
+  const logoutTime = new Date('2026-11-21T15:30:00Z'); // 6 hours
+
+  const earlyRecord = new Attendance({
+    user: new mongoose.Types.ObjectId(),
+    date: new Date('2026-11-21T00:00:00Z'),
+    loginTime,
+    logoutTime,
+    isLateCheckIn: false,
+    isLatePenalty: false,
+  });
+  await earlyRecord.validate();
+  assert.equal(earlyRecord.isEarlyCheckout, true);
+  assert.equal(earlyRecord.status, 'Present');
+
+  const fullRecord = new Attendance({
+    user: new mongoose.Types.ObjectId(),
+    date: new Date('2026-11-22T00:00:00Z'),
+    loginTime: new Date('2026-11-22T09:30:00Z'),
+    logoutTime: new Date('2026-11-22T17:00:00Z'), // exactly 7.5 hours
+    isLateCheckIn: false,
+    isLatePenalty: false,
+  });
+  await fullRecord.validate();
+  assert.equal(fullRecord.isEarlyCheckout, false);
+  assert.equal(fullRecord.status, 'Present');
+});
+
+test('getShiftStatus reports isEarlyCheckout true when shift completed under 7.5 hours', async (t) => {
+  const userId = new mongoose.Types.ObjectId();
+  const loginTime = new Date(Date.now() - 4 * 3600000);
+  const logoutTime = new Date(Date.now() - 1 * 3600000); // 3 hours worked
+
+  t.mock.method(Settings, 'findOne', () => ({
+    lean: async () => ({ config: [] }),
+  }));
+  t.mock.method(Attendance, 'findOne', async () => ({
+    _id: new mongoose.Types.ObjectId(),
+    user: userId,
+    loginTime,
+    logoutTime,
+    grossHours: 3,
+    totalHours: 3,
+    status: 'Present',
+    isLateCheckIn: false,
+    isLatePenalty: false,
+    isEarlyCheckout: true,
+  }));
+
+  const payload = await new Promise((resolve, reject) => {
+    const req = { user: { _id: userId, shift: '' } };
+    const res = { json: resolve };
+    getShiftStatus(req, res, reject);
+  });
+
+  assert.equal(payload.isShiftCompleted, true);
+  assert.equal(payload.isEarlyCheckout, true);
+  assert.equal(payload.status, 'Present');
 });

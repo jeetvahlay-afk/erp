@@ -27,8 +27,29 @@ export const clearSession = () => {
   localStorage.removeItem('userInfo');
 };
 
+const API_BASE_URL = String(import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+export const resolveApiUrl = (value) => {
+  const str = String(value || '').trim();
+  if (!str) return '';
+  if (/^(https?:|data:|blob:)/i.test(str)) return str;
+  if (!API_BASE_URL) return str;
+  return str.startsWith('/') ? `${API_BASE_URL}${str}` : `${API_BASE_URL}/${str}`;
+};
+
+export const resolveAvatarUrl = (profileImage, userId, fallbackDir = '/uploads/avatars') => {
+  if (!profileImage) return '';
+  if (/^(https?:|data:|blob:|\/)/.test(profileImage)) {
+    return resolveApiUrl(profileImage);
+  }
+  if (userId && fallbackDir === 'api') {
+    return resolveApiUrl(`/api/users/${userId}/avatar`);
+  }
+  return resolveApiUrl(`${fallbackDir}/${profileImage}`);
+};
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '',
+  baseURL: API_BASE_URL,
   timeout: 20000,
   withCredentials: true,
   headers: { Accept: 'application/json' },
@@ -78,7 +99,7 @@ api.interceptors.request.use((config) => {
   }
 
   if (isUnsafeMethod(config.method)) {
-    const csrfToken = readCookie(import.meta.env.VITE_CSRF_COOKIE_NAME || 'teamhub.csrf');
+    const csrfToken = readCookie(import.meta.env.VITE_CSRF_COOKIE_NAME || 'teamhub.csrf') || session?.csrfToken;
     if (csrfToken) config.headers['X-CSRF-Token'] = csrfToken;
   }
 

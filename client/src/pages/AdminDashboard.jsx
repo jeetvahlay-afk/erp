@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import useLiveData from '../hooks/useLiveData';
-import api, { getApiError } from '../lib/api';
+import api, { getApiError, resolveAvatarUrl } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import { LoadingState, ErrorState } from '../components/ui/EnterpriseUI';
 import DashboardDateSelector from '../components/DashboardDateSelector';
@@ -118,9 +118,7 @@ const AdminDashboard = () => {
         const start = leave.startDate ? new Date(leave.startDate) : null;
         const end = leave.endDate ? new Date(leave.endDate) : null;
         const days = start && end ? Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1) : 1;
-        const avatar = leave.user?.profileImage
-          ? (leave.user.profileImage.startsWith('http') ? leave.user.profileImage : `/api/users/${leave.user._id}/avatar`)
-          : '';
+        const avatar = leave.user?.profileImage ? resolveAvatarUrl(leave.user.profileImage, leave.user._id, 'api') : '';
         return {
           id: leave._id,
           name: leave.user?.name || 'Staff Member',

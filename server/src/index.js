@@ -2,6 +2,7 @@ const http = require('http');
 const mongoose = require('mongoose');
 const env = require('./config/env');
 const connectDB = require('./config/db');
+const { loadRuntimeConfig } = require('./services/runtimeConfigService');
 const { closeRedis } = require('./config/redis');
 const { initWorkers, closeWorkers } = require('./workers');
 const app = require('./app');
@@ -50,6 +51,7 @@ const shutdown = async (signal, exitCode = 0) => {
 
 const start = async () => {
   await connectDB();
+  await loadRuntimeConfig();
   await initWorkers();
   server = http.createServer(app);
   server.keepAliveTimeout = 65000;

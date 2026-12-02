@@ -22,7 +22,7 @@ import {
   Users,
   UserX,
 } from 'lucide-react';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, getApiError, resolveApiUrl, resolveAvatarUrl } from '../lib/api';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
 import { LoadingState, ErrorState, Modal, ToolbarButton } from '../components/ui/EnterpriseUI';
@@ -102,7 +102,7 @@ const ManageAttendance = () => {
 
   // Filters
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search, 300);
+  const debouncedSearch = useDebounce(search);
   const [department, setDepartment] = useState(isDepartmentScoped && userDept ? userDept : 'All Departments');
   const [employeeFilter, setEmployeeFilter] = useState('All Employees');
   const [shiftFilter, setShiftFilter] = useState('All Shifts');
@@ -248,7 +248,7 @@ const ManageAttendance = () => {
           employeeId: fullUser?.employeeId || `EMP${String(i + 1).padStart(3, '0')}`,
           name: fullUser?.name || 'Staff Member',
           email: fullUser?.email || '—',
-          avatar: fullUser?.avatar || (fullUser?.profileImage ? (fullUser.profileImage.startsWith('http') ? fullUser.profileImage : `/api/users/${userId}/avatar`) : ''),
+          avatar: fullUser?.avatar ? resolveApiUrl(fullUser.avatar) : (fullUser?.profileImage ? resolveAvatarUrl(fullUser.profileImage, userId, 'api') : ''),
           department: fullUser?.department || 'General',
           role: fullUser?.role || '',
           shift: resolveShiftLabel(fullUser?.shift || r.shift, localShiftMap),
@@ -264,6 +264,11 @@ const ManageAttendance = () => {
           lateReason: r.lateReason || '',
           isLatePenalty: Boolean(r.isLatePenalty),
           penaltyDeductionHours: r.penaltyDeductionHours || 0,
+          isEarlyCheckout: Boolean(
+            r.logoutTime &&
+              !r.isManualOverride &&
+              (r.isEarlyCheckout || Number(r.grossHours ?? r.totalHours ?? 0) < 7.5)
+          ),
           status: r.status || 'Present',
           isTrainee: isRecordTrainee,
           rawRecord: r,
@@ -340,7 +345,7 @@ const ManageAttendance = () => {
           employeeId: u.employeeId || 'EMP',
           name: u.name || 'Staff Member',
           email: u.email || '',
-          avatar: u.avatar || (u.profileImage ? (u.profileImage.startsWith('http') ? u.profileImage : `/api/users/${u._id}/avatar`) : ''),
+          avatar: u.avatar ? resolveApiUrl(u.avatar) : (u.profileImage ? resolveAvatarUrl(u.profileImage, u._id, 'api') : ''),
           department: u.department || 'General',
           role: u.role || '',
           shift: resolveShiftLabel(u.shift, shiftMap),
@@ -1563,6 +1568,15 @@ const ManageAttendance = () => {
                               Not Joined
                             </span>
                           )}
+                          {rec.isEarlyCheckout && (
+                            <span
+                              className="ml-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
+                              title="Checked out before completing 7.5 hours"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                              Early Check Out
+                            </span>
+                          )}
                           {rec.status === 'Scheduled' && (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800">
                               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
@@ -2194,6 +2208,15 @@ const ManageAttendance = () => {
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
                               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                               Not Joined
+                            </span>
+                          )}
+                          {rec.isEarlyCheckout && (
+                            <span
+                              className="ml-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
+                              title="Checked out before completing 7.5 hours"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                              Early Check Out
                             </span>
                           )}
                           {rec.status === 'Scheduled' && (

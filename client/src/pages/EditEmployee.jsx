@@ -13,7 +13,7 @@ import {
   Briefcase,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, getApiError, resolveAvatarUrl } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import {
   ErrorState,
@@ -128,11 +128,7 @@ const EditEmployee = () => {
       setRoles(asArray(roleResponse.data));
       setDepartments(asArray(departmentResponse.data));
       setShifts(asArray(shiftResponse.data));
-      const avatarUrl = employee.profileImage
-        ? (/^(https?:|data:|blob:|\/)/.test(employee.profileImage)
-            ? employee.profileImage
-            : `/uploads/avatars/${employee.profileImage}`)
-        : '';
+      const avatarUrl = employee.profileImage ? resolveAvatarUrl(employee.profileImage, employee._id) : '';
       setPreview(avatarUrl);
       setState({ loading: false, saving: false, error: '' });
     } catch (error) {

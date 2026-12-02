@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { spawn, exec } from 'node:child_process';
@@ -8,6 +8,20 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const parsePositivePort = (value, fallback) => {
+  const num = Number(value);
+  return Number.isInteger(num) && num > 0 && num <= 65535 ? num : fallback;
+};
+
+const resolveAllowedHosts = (rawHosts) => {
+  const value = String(rawHosts || '').trim();
+  if (value === '*' || value.toLowerCase() === 'true') return true;
+  const extras = value
+    ? value.split(',').map((h) => h.trim()).filter(Boolean)
+    : [];
+  return [...new Set(['localhost', '127.0.0.1', '.up.railway.app', ...extras])];
+};
 
 function probeHostPort(port, host, timeout = 400) {
   return new Promise((resolve) => {
@@ -37,7 +51,7 @@ async function isPortActive(port, timeout = 400) {
   return v4 || v6;
 }
 
-function autoStartAssessmentPlugin() {
+function autoStartAssessmentPlugin(assessmentPort = 5174) {
   let assessmentProcess = null;
 
   const killAssessment = () => {
@@ -62,13 +76,13 @@ function autoStartAssessmentPlugin() {
         return;
       }
       const assessmentDir = path.resolve(__dirname, '../assessment-client');
-      const inUse = await isPortActive(5174);
+      const inUse = await isPortActive(assessmentPort);
       if (inUse) {
-        server.config.logger.info('\x1b[36m[Assessment Portal]\x1b[0m Port 5174 active — portal already running.');
+        server.config.logger.info(`\x1b[36m[Assessment Portal]\x1b[0m Port ${assessmentPort} active — portal already running.`);
         return;
       }
 
-      server.config.logger.info('\x1b[36m[Assessment Portal]\x1b[0m Automatically launching assessment portal at http://localhost:5174 ...');
+      server.config.logger.info(`\x1b[36m[Assessment Portal]\x1b[0m Automatically launching assessment portal at http://localhost:${assessmentPort} ...`);
       const isWin = process.platform === 'win32';
       assessmentProcess = spawn(isWin ? 'npm.cmd' : 'npm', ['run', 'dev'], {
         cwd: assessmentDir,
@@ -135,49 +149,58 @@ function devRequestLoggerPlugin() {
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [tailwindcss(), react(), autoStartAssessmentPlugin(), devRequestLoggerPlugin()],
-  server: {
-    host: true,
-    port: 5173,
-    strictPort: true,
-    allowedHosts: ['.up.railway.app'],
-    proxy: mode === 'development' ? {
-      '/api': {
-        target: process.env.VITE_DEV_API_PROXY || 'http://localhost:5000',
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on('error', (err, req) => {
-            console.error(`[Frontend] Proxy error on ${req.method} ${req.url}: ${err.message}`);
-          });
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, '');
+  const devPort = parsePositivePort(env.VITE_PORT || env.PORT || process.env.PORT, 5173);
+  const previewPort = parsePositivePort(env.VITE_PREVIEW_PORT || env.PORT || process.env.PORT, 4173);
+  const assessmentPort = parsePositivePort(env.VITE_ASSESSMENT_PORT, 5174);
+  const allowedHosts = resolveAllowedHosts(env.VITE_ALLOWED_HOSTS || process.env.VITE_ALLOWED_HOSTS);
+  const apiProxyTarget = (env.VITE_DEV_API_PROXY || env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+
+  return {
+    plugins: [tailwindcss(), react(), autoStartAssessmentPlugin(assessmentPort), devRequestLoggerPlugin()],
+    server: {
+      host: true,
+      port: devPort,
+      strictPort: true,
+      allowedHosts,
+      proxy: mode === 'development' ? {
+        '/api': {
+          target: apiProxyTarget,
+          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('error', (err, req) => {
+              console.error(`[Frontend] Proxy error on ${req.method} ${req.url}: ${err.message}`);
+            });
+          },
         },
-      },
-      '/uploads': {
-        target: process.env.VITE_DEV_API_PROXY || 'http://localhost:5000',
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on('error', (err, req) => {
-            console.error(`[Frontend] Upload proxy error on ${req.method} ${req.url}: ${err.message}`);
-          });
+        '/uploads': {
+          target: apiProxyTarget,
+          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('error', (err, req) => {
+              console.error(`[Frontend] Upload proxy error on ${req.method} ${req.url}: ${err.message}`);
+            });
+          },
         },
-      },
-    } : undefined,
-  },
-  preview: { host: true, port: 4173, strictPort: true, allowedHosts: ['.up.railway.app'] },
-  build: {
-    sourcemap: false,
-    target: 'es2022',
-    chunkSizeWarningLimit: 450,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined;
-          if (id.includes('react-router') || id.includes('/react/') || id.includes('/react-dom/')) return 'react';
-          if (id.includes('/axios/')) return 'http';
-          if (id.includes('/lucide-react/')) return 'icons';
-          return 'vendor';
+      } : undefined,
+    },
+    preview: { host: true, port: previewPort, strictPort: true, allowedHosts },
+    build: {
+      sourcemap: false,
+      target: 'es2022',
+      chunkSizeWarningLimit: 450,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('react-router') || id.includes('/react/') || id.includes('/react-dom/')) return 'react';
+            if (id.includes('/axios/')) return 'http';
+            if (id.includes('/lucide-react/')) return 'icons';
+            return 'vendor';
+          },
         },
       },
     },
-  },
-}));
+  };
+});

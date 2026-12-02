@@ -11,7 +11,7 @@ const PROFILE_EDITABLE_FIELDS = Object.freeze([
   'dob',
   'bloodGroup',
 ]);
-const SENSITIVE_SETTING_PATTERN = /(password|passphrase|smtp[-_]?pass|secret|token|api[-_]?key|private[-_]?key)/i;
+const SENSITIVE_SETTING_PATTERN = /(password|passphrase|smtp[-_]?pass|redis[-_]?url|secret|token|api[-_]?key|private[-_]?key)/i;
 
 module.exports = {
   ADMIN_ROLES,

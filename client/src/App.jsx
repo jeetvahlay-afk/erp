@@ -41,6 +41,7 @@ import ManageDepartments from './pages/ManageDepartments';
 import AuditLogs from './pages/AuditLogs';
 import EmployeeWorkspacePage from './pages/EmployeeWorkspacePage';
 import TasksPage from './pages/TasksPage';
+import CRMPage from './pages/CRMPage';
 import AppearanceSettings from './pages/AppearanceSettings';
 import MyWorkReport from './pages/MyWorkReport';
 import ManageWorkReports from './pages/ManageWorkReports';
@@ -106,6 +107,9 @@ const App = () => (
         <Route path="tasks/calendar" element={<TasksPage view="calendar" />} />
         <Route path="tasks/kanban" element={<TasksPage view="kanban" />} />
         <Route path="my-work-report" element={<MyWorkReport />} />
+        <Route element={<ProtectedRoute allowedRoles={ADMIN_ROLES} allowedPermissions={['crm.read', 'crm.create', 'crm.write', 'crm.manage']} />}>
+          <Route path="crm" element={<CRMPage />} />
+        </Route>
 
         <Route element={<ProtectedRoute allowedRoles={ADMIN_ROLES} allowedPermissions={['employees.read']} />}>
           <Route path="dashboard/admin" element={<AdminDashboard />} />

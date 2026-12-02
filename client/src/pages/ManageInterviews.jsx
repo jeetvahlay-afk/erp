@@ -45,6 +45,7 @@ import AgreementModule from '../components/AgreementModule';
 import ResetCandidatePasswordModal from '../components/ResetCandidatePasswordModal';
 import { validatePhoneNumber } from '../constants/countryCodes';
 import { to12HourTime, to24HourTime } from '../utils/date';
+import { isFinalStageCandidate, isPreJoiningEligible } from '../lib/recruitmentLifecycle';
 
 const BRANCH_OPTIONS = [
   'Ahmedabad',
@@ -770,33 +771,14 @@ const ManageInterviews = () => {
 
     records.forEach((record) => {
       const norm = normalizeStatus(record.status);
-      const tNorm = normalizeStatus(record.trainingStatus);
-      const stageNorm = normalizeStatus(record.stage);
 
       // Pre-joining count (eligible or active in pre-joining workflow)
-      if (
-        record.preJoiningStatus === 'completed' ||
-        record.preJoiningStatus === 'mail_sent' ||
-        norm === 'selected' ||
-        norm === 'completed' ||
-        tNorm === 'completed' ||
-        norm.includes('probation') ||
-        norm.includes('joining')
-      ) {
+      if (isPreJoiningEligible(record)) {
         result['pre-joining'] += 1;
       }
 
       // Final stage / joining count
-      if (
-        norm === 'selected' ||
-        norm === 'completed' ||
-        tNorm === 'completed' ||
-        norm.includes('probation') ||
-        norm.includes('joining') ||
-        Boolean(record.joiningDateProvided) ||
-        Boolean(record.joiningDate) ||
-        stageNorm.includes('training')
-      ) {
+      if (isFinalStageCandidate(record)) {
         result.joining += 1;
       }
 
