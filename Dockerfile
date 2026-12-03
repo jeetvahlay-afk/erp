@@ -33,8 +33,8 @@ RUN mkdir -p server/uploads/leaves server/uploads/avatars server/uploads/chat \
 USER node
 
 ENV NODE_ENV=production
-ENV PORT=3000
+ENV PORT=5173
 
-EXPOSE 3000
+EXPOSE 5173
 
 CMD ["node", "scripts/start-dev.js"]
