@@ -1,26 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Building2,
   Calendar,
   CalendarCheck,
   CalendarDays,
+  CheckCircle2,
+  Circle,
+  ClipboardList,
   Clock,
   CreditCard,
   Download,
-  IdCard,
+  FileCheck2,
   LogOut,
-  Mail,
-  Phone,
   Umbrella,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import useLiveData from '../hooks/useLiveData';
 import useThrottledCallback from '../hooks/useThrottle';
 import DashboardDateSelector from '../components/DashboardDateSelector';
-import { getApiError } from '../lib/api';
+import CheckOutSummaryModal from '../components/CheckOutSummaryModal';
+import EarlyCheckoutReasonModal from '../components/EarlyCheckoutReasonModal';
+import api, { getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
-import { ErrorState, LoadingState } from '../components/ui/EnterpriseUI';
+import { ErrorState, LoadingState, formatDate } from '../components/ui/EnterpriseUI';
 
 const formatTime12 = (isoOrDate) => {
   if (!isoOrDate) return '—';
@@ -64,6 +66,55 @@ const EmployeeDashboard = () => {
   const isPunchedIn = Boolean(attendance?.today?.loginTime && !attendance?.today?.logoutTime);
   const isShiftCompleted = Boolean(attendance?.today?.loginTime && attendance?.today?.logoutTime);
   const [isPunching, setIsPunching] = useState(false);
+  const [updatingTaskId, setUpdatingTaskId] = useState('');
+  const [checkOutSummaryOpen, setCheckOutSummaryOpen] = useState(false);
+  const [earlyCheckoutModalOpen, setEarlyCheckoutModalOpen] = useState(false);
+  const [submittingEarlyCheckout, setSubmittingEarlyCheckout] = useState(false);
+  const [earlyCheckoutError, setEarlyCheckoutError] = useState('');
+
+  const submitEarlyCheckout = async (reason) => {
+    setSubmittingEarlyCheckout(true);
+    setEarlyCheckoutError('');
+    try {
+      await authPunch('out', { earlyCheckoutReason: reason });
+      feedback.warning('Early Check Out recorded.');
+      setEarlyCheckoutModalOpen(false);
+      refresh();
+    } catch (requestError) {
+      setEarlyCheckoutError(getApiError(requestError, 'Failed to submit early check-out reason'));
+    } finally {
+      setSubmittingEarlyCheckout(false);
+    }
+  };
+
+  const proceedPunchOutAfterSummary = async () => {
+    refresh();
+    const minHours = Number(attendanceStatus?.earlyCheckoutMinHours || 7.5);
+    if (workedHoursDecimal < minHours) {
+      setEarlyCheckoutError('');
+      setEarlyCheckoutModalOpen(true);
+      return;
+    }
+    try {
+      setIsPunching(true);
+      const punchRes = await authPunch('out');
+      if (punchRes?.record?.isEarlyCheckout) {
+        feedback.warning('Early Check Out recorded.');
+      } else {
+        feedback.success('Punched out successfully');
+      }
+      refresh();
+    } catch (requestError) {
+      if (requestError?.response?.data?.code === 'EARLY_CHECKOUT_REASON_REQUIRED') {
+        setEarlyCheckoutError('');
+        setEarlyCheckoutModalOpen(true);
+      } else {
+        feedback.error(getApiError(requestError, 'Attendance punch failed'));
+      }
+    } finally {
+      setIsPunching(false);
+    }
+  };
 
   const punchRaw = async () => {
     if (isShiftCompleted) {
@@ -72,25 +123,13 @@ const EmployeeDashboard = () => {
     }
     if (isPunching) return;
     if (isPunchedIn) {
-      const accepted = await feedback.confirm(
-        'Are you sure you want to punch out and complete your shift for today? Re-entry is locked until your next shift.',
-        {
-          title: 'Confirm Punch Out',
-          confirmLabel: 'Punch Out',
-          tone: 'danger',
-        }
-      );
-      if (!accepted) return;
+      setCheckOutSummaryOpen(true);
+      return;
     }
     try {
       setIsPunching(true);
-      const action = isPunchedIn ? 'out' : 'in';
-      const punchRes = await authPunch(action);
-      if (isPunchedIn && punchRes?.record?.isEarlyCheckout) {
-        feedback.warning('Early Check Out recorded (worked less than 7.5 hours).');
-      } else {
-        feedback.success(isPunchedIn ? 'Punched out successfully' : 'Punched in successfully');
-      }
+      await authPunch('in');
+      feedback.success('Punched in successfully');
       refresh();
     } catch (requestError) {
       feedback.error(getApiError(requestError, 'Attendance punch failed'));
@@ -138,15 +177,38 @@ const EmployeeDashboard = () => {
         ((attendance?.today?.grossHours ?? attendance?.today?.totalHours ?? productiveToday / 3600) < 7.5)))
   );
   const recentRecords = Array.isArray(attendance?.records) ? attendance.records.slice(0, 5) : [];
+  const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
+  const tasksSummary = data?.tasksSummary || {
+    total: tasks.length,
+    pending: tasks.filter((t) => t.status === 'pending').length,
+    inProgress: tasks.filter((t) => t.status === 'in progress').length,
+    completed: tasks.filter((t) => t.status === 'completed').length,
+  };
+  const workReportData = data?.workReport || {};
+  const todayReport = workReportData?.today || null;
+  const latestReport = Array.isArray(workReportData?.recent) && workReportData.recent.length > 0
+    ? workReportData.recent[0]
+    : null;
 
-  const initials = employee?.name
-    ? employee.name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
-    : 'EM';
+  const handleToggleTaskStatus = async (task) => {
+    const nextStatus = task.status === 'completed' ? 'pending' : 'completed';
+    const confirmed = await feedback.confirm(
+      `Mark task "${task.title}" as ${nextStatus}?`,
+      { title: 'Update Task Status', confirmLabel: 'Update', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
 
-  const joinSource = employee?.joiningDate || employee?.createdAt;
-  const joinedDate = joinSource
-    ? new Date(joinSource).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-    : '—';
+    setUpdatingTaskId(task._id);
+    try {
+      await api.patch(`/api/tasks/${task._id}`, { status: nextStatus });
+      feedback.success(`Task marked as ${nextStatus}`);
+      refresh();
+    } catch (requestError) {
+      feedback.error(getApiError(requestError, 'Unable to update task'));
+    } finally {
+      setUpdatingTaskId('');
+    }
+  };
 
   const checkInTime = attendance?.today?.loginTime ? formatTime12(attendance.today.loginTime) : '—';
   const checkOutTime = attendance?.today?.logoutTime ? formatTime12(attendance.today.logoutTime) : '—';
@@ -418,67 +480,192 @@ const EmployeeDashboard = () => {
 
         {/* Right Column (4 cols) */}
         <div className="lg:col-span-4 space-y-4 sm:space-y-4.5">
-          {/* Card: Employee Profile Card (Pure White, Minimal) */}
-          <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs p-4 sm:p-5 text-center">
-            <div className="w-14 h-14 rounded-full bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] font-bold text-lg flex items-center justify-center mx-auto mb-2 border border-blue-100 dark:border-blue-900/40">
-              {initials}
+          {/* Card: Daily Tasks */}
+          <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="grid size-7 place-items-center rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 shrink-0">
+                  <ClipboardList size={15} />
+                </span>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                  Daily Tasks
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/tasks')}
+                className="text-xs font-semibold text-[#2563eb] hover:text-[#1d4ed8] transition-colors cursor-pointer shrink-0"
+              >
+                View All
+              </button>
             </div>
 
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
-              {employee?.name || 'Employee'}
-            </h3>
-            <span className="text-xs text-slate-500 block mt-0.5">
-              {employee?.designation || employee?.role || 'Staff'}
-            </span>
-
-            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-              <Building2 size={12} className="text-slate-400" />
-              <span>{employee?.department || 'Unassigned'}</span>
-            </div>
-
-            <div className="mt-3.5 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-left space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 flex items-center gap-1.5">
-                  <IdCard size={13} className="text-slate-400" />
-                  Employee ID
-                </span>
-                <span className="font-semibold text-slate-900 dark:text-white">{employee?.employeeId || '—'}</span>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-900/50 py-1.5 px-2">
+                <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 block">Pending</span>
+                <strong className="text-sm font-bold text-slate-900 dark:text-white">{tasksSummary.pending}</strong>
               </div>
-
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 flex items-center gap-1.5">
-                  <Calendar size={13} className="text-slate-400" />
-                  Joined Date
-                </span>
-                <span className="font-semibold text-slate-900 dark:text-white">{joinedDate}</span>
+              <div className="rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/50 py-1.5 px-2">
+                <span className="text-[10px] font-semibold text-blue-700 dark:text-blue-300 block">Active</span>
+                <strong className="text-sm font-bold text-slate-900 dark:text-white">{tasksSummary.inProgress}</strong>
               </div>
-
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 flex items-center gap-1.5">
-                  <Mail size={13} className="text-slate-400" />
-                  Email
-                </span>
-                <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[160px]" title={employee?.email}>
-                  {employee?.email || '—'}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 flex items-center gap-1.5">
-                  <Phone size={13} className="text-slate-400" />
-                  Phone
-                </span>
-                <span className="font-semibold text-slate-900 dark:text-white">{employee?.phone || 'Not provided'}</span>
+              <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/50 py-1.5 px-2">
+                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 block">Done</span>
+                <strong className="text-sm font-bold text-slate-900 dark:text-white">{tasksSummary.completed}</strong>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => navigate(`/employee/${employee?._id || user?._id || ''}`)}
-              className="w-full mt-3.5 py-2 px-3 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-            >
-              View Full Profile
-            </button>
+            {tasks.length > 0 ? (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto pr-0.5">
+                {tasks.slice(0, 5).map((task) => {
+                  const isDone = task.status === 'completed';
+                  const priorityColor =
+                    task.priority === 'high'
+                      ? 'bg-rose-500'
+                      : task.priority === 'low'
+                      ? 'bg-slate-400'
+                      : 'bg-amber-500';
+                  return (
+                    <div key={task._id} className="py-2 first:pt-0.5 last:pb-0 flex items-start justify-between gap-2.5 text-xs">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <button
+                          type="button"
+                          disabled={updatingTaskId === task._id}
+                          onClick={() => handleToggleTaskStatus(task)}
+                          title={isDone ? 'Mark pending' : 'Mark completed'}
+                          className="mt-0.5 text-slate-400 hover:text-emerald-600 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                        >
+                          {isDone ? (
+                            <CheckCircle2 size={15} className="text-emerald-600" />
+                          ) : (
+                            <Circle size={15} />
+                          )}
+                        </button>
+                        <div className="min-w-0">
+                          <p className={`font-semibold leading-snug truncate ${isDone ? 'line-through text-slate-400' : 'text-slate-900 dark:text-white'}`}>
+                            {task.title}
+                          </p>
+                          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 mt-0.5 flex-wrap">
+                            <span className={`w-1.5 h-1.5 rounded-full ${priorityColor}`} />
+                            <span className="capitalize">{task.priority || 'medium'}</span>
+                            {task.dueDate && (
+                              <>
+                                <span>·</span>
+                                <span>Due {formatDate(task.dueDate)}</span>
+                              </>
+                            )}
+                            {task.isManagementTask && (
+                              <span className="px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold">
+                                Assigned
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize shrink-0 ${
+                          isDone
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : task.status === 'in progress'
+                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                        }`}
+                      >
+                        {task.status}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="py-5 text-center text-xs text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
+                No tasks assigned yet.
+              </div>
+            )}
+          </div>
+
+          {/* Card: Daily Work Report */}
+          <div className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="grid size-7 place-items-center rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 shrink-0">
+                  <FileCheck2 size={15} />
+                </span>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                  Daily Work Report
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/my-work-report')}
+                className="text-xs font-semibold text-[#2563eb] hover:text-[#1d4ed8] transition-colors cursor-pointer shrink-0"
+              >
+                {todayReport ? 'Edit Report' : 'Submit Report'}
+              </button>
+            </div>
+
+            {todayReport ? (
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 font-medium">
+                    {formatDate(todayReport.date)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800">
+                    Submitted
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                    <span className="text-[10px] text-slate-500 block">Hours Logged</span>
+                    <strong className="text-sm font-bold text-slate-900 dark:text-white">{todayReport.hoursWorked}h</strong>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60">
+                    <span className="text-[10px] text-slate-500 block">Completion</span>
+                    <strong className="text-sm font-bold text-emerald-600 dark:text-emerald-400">{todayReport.completion}%</strong>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-slate-50/80 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                    Accomplishments
+                  </span>
+                  <p className="text-slate-700 dark:text-slate-200 line-clamp-3 leading-relaxed">
+                    {todayReport.accomplishments}
+                  </p>
+                </div>
+
+                {todayReport.blockers && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 rounded-lg px-2.5 py-1.5 line-clamp-2">
+                    <strong>Blocker:</strong> {todayReport.blockers}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5 text-xs">
+                <div className="p-3 rounded-lg bg-amber-50/60 dark:bg-amber-950/25 border border-amber-200/70 dark:border-amber-900/50 flex items-center justify-between gap-2">
+                  <span className="text-amber-800 dark:text-amber-200 font-medium">
+                    No report submitted for {selectedDate ? formatDate(selectedDate) : 'today'} yet.
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200 shrink-0">
+                    Pending
+                  </span>
+                </div>
+                {latestReport && (
+                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span>Last report ({formatDate(latestReport.date)})</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        {latestReport.hoursWorked}h · {latestReport.completion}%
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
+                      {latestReport.accomplishments}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Card: Leave Balances & Quick Apply */}
@@ -540,6 +727,23 @@ const EmployeeDashboard = () => {
           </div>
         </div>
       </div>
+
+      <CheckOutSummaryModal
+        isOpen={checkOutSummaryOpen}
+        onClose={() => setCheckOutSummaryOpen(false)}
+        onProceedCheckout={proceedPunchOutAfterSummary}
+        workedHours={workedHoursDecimal}
+      />
+
+      <EarlyCheckoutReasonModal
+        isOpen={earlyCheckoutModalOpen}
+        onClose={() => setEarlyCheckoutModalOpen(false)}
+        onSubmit={submitEarlyCheckout}
+        workedHours={workedHoursDecimal}
+        minHours={Number(attendanceStatus?.earlyCheckoutMinHours || 7.5)}
+        submitting={submittingEarlyCheckout}
+        serverError={earlyCheckoutError}
+      />
     </div>
   );
 };

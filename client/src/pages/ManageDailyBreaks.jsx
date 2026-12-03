@@ -115,7 +115,7 @@ const ManageDailyBreaks = () => {
     }
   };
 
-  const save = () => {
+  const save = async () => {
     const cleanName = String(editing?.breakType || '').trim();
     const hasWindow = Boolean(editing?.fromTime && editing?.toTime);
     const durationNum = editing?.duration !== undefined && editing?.duration !== null && editing?.duration !== ''
@@ -139,7 +139,14 @@ const ManageDailyBreaks = () => {
     };
     if (hasWindow) delete entry.duration;
 
-    const next = breaks.some((item) => item.id === entry.id)
+    const isUpdate = breaks.some((item) => item.id === entry.id);
+    const confirmed = await feedback.confirm(
+      isUpdate ? `Update daily break "${cleanName}" for ${selectedDate}?` : `Add daily break "${cleanName}" for ${selectedDate}?`,
+      { title: isUpdate ? 'Update Daily Break' : 'Add Daily Break', confirmLabel: isUpdate ? 'Save' : 'Add', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
+
+    const next = isUpdate
       ? breaks.map((item) => (item.id === entry.id ? entry : item))
       : [...breaks, entry];
     persist(

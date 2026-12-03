@@ -1,7 +1,14 @@
-import { CalendarDays } from 'lucide-react';
+import { ArrowRight, CalendarDays } from 'lucide-react';
 import PopupModal from './common/PopupModal';
 
-const JoiningReminderModal = ({ item, reminder, queueCount = 1, isOpen, onClose }) => {
+const JoiningReminderModal = ({
+  item,
+  reminder,
+  queueCount = 1,
+  isOpen,
+  onClose,
+  onNavigate,
+}) => {
   if (!isOpen) return null;
 
   const renderBody = () => {
@@ -71,6 +78,8 @@ const JoiningReminderModal = ({ item, reminder, queueCount = 1, isOpen, onClose 
   if (!body) return null;
 
   const title = item?.title || 'HR Reminder';
+  const targetLink = item?.link || '';
+  const actionLabel = item?.actionLabel || 'View Details';
 
   return (
     <PopupModal
@@ -83,14 +92,26 @@ const JoiningReminderModal = ({ item, reminder, queueCount = 1, isOpen, onClose 
       zIndexClass="z-[9990]"
       closeOnBackdrop={false}
       footer={
-        <button
-          type="button"
-          onClick={onClose}
-          style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-          className="px-5 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer"
-        >
-          {queueCount > 1 ? 'OK · Next' : 'OK'}
-        </button>
+        <>
+          {targetLink && onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate(targetLink)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+            >
+              <span>{actionLabel}</span>
+              <ArrowRight size={13} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+            className="px-5 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer"
+          >
+            {queueCount > 1 ? 'OK · Next' : 'OK'}
+          </button>
+        </>
       }
     >
       <div className="space-y-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300">

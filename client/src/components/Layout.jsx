@@ -60,6 +60,8 @@ import {
 } from '../lib/access';
 import BreakOverlay from './BreakOverlay';
 import ShiftOvertimeModal from './ShiftOvertimeModal';
+import EarlyCheckoutReasonModal from './EarlyCheckoutReasonModal';
+import CheckOutSummaryModal from './CheckOutSummaryModal';
 import BirthdayCelebrationOverlay from './BirthdayCelebrationOverlay';
 import JoiningReminderModal from './JoiningReminderModal';
 import PopupModal from './common/PopupModal';
@@ -563,6 +565,10 @@ const Layout = () => {
   const [lateReasonText, setLateReasonText] = useState('');
   const [submittingLateReason, setSubmittingLateReason] = useState(false);
   const [lateReasonError, setLateReasonError] = useState('');
+  const [checkOutSummaryOpen, setCheckOutSummaryOpen] = useState(false);
+  const [earlyCheckoutModalOpen, setEarlyCheckoutModalOpen] = useState(false);
+  const [submittingEarlyCheckout, setSubmittingEarlyCheckout] = useState(false);
+  const [earlyCheckoutError, setEarlyCheckoutError] = useState('');
 
   const showLateModal = Boolean(
     user?._id &&
@@ -584,6 +590,8 @@ const Layout = () => {
       activeBreak
       || showBirthdayCelebration
       || showLateModal
+      || checkOutSummaryOpen
+      || earlyCheckoutModalOpen
       || reminderModalOpen
       || breakPasskeyModalOpen
     ),
@@ -632,34 +640,64 @@ const Layout = () => {
     }
   };
 
+  const estimatedWorkedHours = useMemo(() => {
+    if (!attendanceStatus?.loginTime) return 0;
+    const start = new Date(attendanceStatus.loginTime).getTime();
+    if (Number.isNaN(start)) return 0;
+    return Math.max(0, (shiftNow.getTime() - start) / 3600000);
+  }, [attendanceStatus?.loginTime, shiftNow]);
+  const earlyCheckoutMinHours = Number(attendanceStatus?.earlyCheckoutMinHours || 7.5);
+
+  const performCheckOut = async (extraPayload = {}) => {
+    const punchRes = await punch('out', extraPayload);
+    window.dispatchEvent(new CustomEvent('teamhub:breaks-updated'));
+    if (punchRes?.record?.isEarlyCheckout) {
+      feedback.warning('Early Check Out recorded.');
+    } else {
+      feedback.success('Checked out successfully. Shift completed!');
+    }
+  };
+
+  const handleSubmitEarlyCheckoutReason = async (reason) => {
+    setSubmittingEarlyCheckout(true);
+    setEarlyCheckoutError('');
+    try {
+      await performCheckOut({ earlyCheckoutReason: reason });
+      setEarlyCheckoutModalOpen(false);
+    } catch (error) {
+      setEarlyCheckoutError(getApiError(error, 'Failed to submit early check-out reason'));
+    } finally {
+      setSubmittingEarlyCheckout(false);
+    }
+  };
+
+  const proceedAfterCheckOutSummary = async () => {
+    if (attendanceStatus?.loginTime && estimatedWorkedHours < earlyCheckoutMinHours) {
+      setEarlyCheckoutError('');
+      setEarlyCheckoutModalOpen(true);
+      return;
+    }
+    setPunchLoading(true);
+    try {
+      await performCheckOut();
+    } catch (error) {
+      if (error?.response?.data?.code === 'EARLY_CHECKOUT_REASON_REQUIRED') {
+        setEarlyCheckoutError('');
+        setEarlyCheckoutModalOpen(true);
+      } else {
+        feedback.error(getApiError(error, 'Unable to check out'));
+      }
+    } finally {
+      setPunchLoading(false);
+    }
+  };
+
   const handleCheckOut = async () => {
     if (activeBreak) {
       feedback.warning('You are currently on a break. You must break out (end your break) before checking out.');
       return;
     }
-    const confirmed = await feedback.confirm(
-      'Are you sure you want to Check Out and complete your shift for today?',
-      {
-        title: 'Check Out Confirmation',
-        confirmLabel: 'Check Out',
-        tone: 'warning',
-      }
-    );
-    if (!confirmed) return;
-    setPunchLoading(true);
-    try {
-      const punchRes = await punch('out');
-      window.dispatchEvent(new CustomEvent('teamhub:breaks-updated'));
-      if (punchRes?.record?.isEarlyCheckout) {
-        feedback.warning('Early Check Out recorded (worked less than 7.5 hours).');
-      } else {
-        feedback.success('Checked out successfully. Shift completed!');
-      }
-    } catch (error) {
-      feedback.error(getApiError(error, 'Unable to check out'));
-    } finally {
-      setPunchLoading(false);
-    }
+    setCheckOutSummaryOpen(true);
   };
 
   const handleSelectBreak = (breakItem) => {
@@ -1005,6 +1043,10 @@ const Layout = () => {
         queueCount={popupQueueCount}
         isOpen={Boolean(activePopup?.kind?.startsWith('hr-'))}
         onClose={() => dismissQueueItem(activePopup)}
+        onNavigate={(targetUrl) => {
+          dismissQueueItem(activePopup);
+          navigate(targetUrl);
+        }}
       />
 
       {/* Uncloseable Late Check-In Reason Modal */}
@@ -1154,6 +1196,25 @@ const Layout = () => {
           </section>
         </div>
       )}
+
+      {/* End-of-Day Check-Out Review Modal */}
+      <CheckOutSummaryModal
+        isOpen={checkOutSummaryOpen}
+        onClose={() => setCheckOutSummaryOpen(false)}
+        onProceedCheckout={proceedAfterCheckOutSummary}
+        workedHours={estimatedWorkedHours}
+      />
+
+      {/* Early Check-Out Explanation Modal */}
+      <EarlyCheckoutReasonModal
+        isOpen={earlyCheckoutModalOpen}
+        onClose={() => setEarlyCheckoutModalOpen(false)}
+        onSubmit={handleSubmitEarlyCheckoutReason}
+        workedHours={estimatedWorkedHours}
+        minHours={earlyCheckoutMinHours}
+        submitting={submittingEarlyCheckout}
+        serverError={earlyCheckoutError}
+      />
 
       {/* Verify Break Start Password Modal (Navbar Break) */}
       {breakPasswordModalOpen && pendingBreak && (
@@ -2628,24 +2689,6 @@ const Layout = () => {
                     type="button"
                     onClick={() => {
                       setProfileOpen(false);
-                      setReminderModalOpen(true);
-                    }}
-                    className="w-full px-3 py-2 rounded-xl text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer font-medium whitespace-nowrap text-left transition-colors"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <AlarmClock size={15} className="shrink-0 text-amber-500" />
-                      <span>Personal Reminders</span>
-                    </span>
-                    {pendingReminderCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-                        {pendingReminderCount}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileOpen(false);
                       navigate('/settings/appearance');
                     }}
                     className="w-full px-3 py-2 rounded-xl text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer font-medium whitespace-nowrap text-left transition-colors"
@@ -2712,7 +2755,7 @@ const Layout = () => {
         </header>
 
         {/* Scrollable Main Viewport */}
-        <main className="flex-1 w-full overflow-y-auto bg-[#f8fafc] dark:bg-[#0b0f17]">
+        <main className="flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden bg-[#f8fafc] dark:bg-[#0b0f17]">
           <Outlet />
         </main>
 

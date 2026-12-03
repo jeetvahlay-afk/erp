@@ -297,15 +297,16 @@ const ExpenseManagement = () => {
       feedback.error('Date, Category, Method, and Amount are required.');
       return;
     }
-    if (editingExpenseId) {
-      const ok = await feedback.confirm('Do you want to update this expense record?', {
-        title: 'Confirm Action',
-        confirmLabel: 'Yes',
-        cancelLabel: 'No',
+    const ok = await feedback.confirm(
+      editingExpenseId ? 'Do you want to update this expense record?' : 'Record this new expense?',
+      {
+        title: editingExpenseId ? 'Confirm Action' : 'Record Expense',
+        confirmLabel: editingExpenseId ? 'Yes' : 'Record',
+        cancelLabel: editingExpenseId ? 'No' : 'Cancel',
         tone: 'warning',
-      });
-      if (!ok) return;
-    }
+      }
+    );
+    if (!ok) return;
 
     setSaving(true);
     try {
@@ -403,6 +404,16 @@ const ExpenseManagement = () => {
       return;
     }
     const kind = isCategoryView ? 'category' : 'transaction_type';
+    const confirmed = await feedback.confirm(
+      `Create ${isCategoryView ? 'category' : 'transaction type'} "${configName.trim()}"?`,
+      {
+        title: isCategoryView ? 'Create Category' : 'Create Transaction Type',
+        confirmLabel: 'Create',
+        cancelLabel: 'Cancel',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
     setSaving(true);
     try {
       await api.post('/api/expenses/configs', {
@@ -444,6 +455,11 @@ const ExpenseManagement = () => {
       feedback.error('Full Name is required.');
       return;
     }
+    const confirmed = await feedback.confirm(
+      `Register PG resident "${residentForm.fullName.trim()}"?`,
+      { title: 'Register Resident', confirmLabel: 'Register', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSaving(true);
     try {
       const fd = new FormData();
@@ -499,6 +515,11 @@ const ExpenseManagement = () => {
       feedback.error('Resident and Amount are required.');
       return;
     }
+    const confirmed = await feedback.confirm(
+      `Record PG payment of ${paymentForm.amount} (${paymentForm.paymentType})?`,
+      { title: 'Record PG Payment', confirmLabel: 'Record Payment', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSaving(true);
     try {
       const fd = new FormData();

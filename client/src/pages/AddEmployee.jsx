@@ -196,6 +196,11 @@ const AddEmployee = () => {
     });
     payload.append('allowedRoutes', JSON.stringify(allowedRoutes));
     if (image) payload.append('profileImage', image);
+    const confirmed = await feedback.confirm(
+      `Create employee account for "${form.firstName.trim()} ${form.lastName.trim()}"?`,
+      { title: 'Create Employee', confirmLabel: 'Create', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       const { data } = await api.post('/api/auth/register', payload);

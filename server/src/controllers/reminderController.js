@@ -65,11 +65,13 @@ const getDueReminders = asyncHandler(async (req, res) => {
 
 const createReminder = asyncHandler(async (req, res) => {
   const remindAt = parseRemindAt(req.body);
+  const reason = validators.requiredString(req.body.reason ?? req.body.title, 'reason', { min: 2, max: 200 });
   const description = validators.optionalString(req.body.description, 'description', { max: 1000 }) || '';
 
   const reminder = await PersonalReminder.create({
     user: req.user._id,
     remindAt,
+    reason,
     description,
     status: 'pending',
   });

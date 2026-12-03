@@ -280,6 +280,11 @@ const EditEmployee = () => {
       feedback.error('First name, last name, and email are required.');
       return;
     }
+    const confirmed = await feedback.confirm(
+      `Save changes to employee "${form.firstName.trim()} ${form.lastName.trim()}"?`,
+      { title: 'Update Employee', confirmLabel: 'Save Changes', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setState((current) => ({ ...current, saving: true }));
     try {
       await api.put(`/api/users/${id}`, {

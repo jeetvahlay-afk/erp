@@ -242,6 +242,19 @@ const AccountsConfig = () => {
       }));
     }
 
+    const confirmed = await feedback.confirm(
+      editingAccountId
+        ? `Save updates to mail account "${mailForm.accountName.trim()}"?`
+        : `Add mail account "${mailForm.accountName.trim()}"?`,
+      {
+        title: editingAccountId ? 'Update Mail Account' : 'Add Mail Account',
+        confirmLabel: editingAccountId ? 'Save' : 'Add',
+        cancelLabel: 'Cancel',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
+
     const ok = await persistMailAccounts(
       nextAccounts,
       editingAccountId ? 'Mail account updated.' : 'Mail account added.',

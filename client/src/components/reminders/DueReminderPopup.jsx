@@ -59,11 +59,16 @@ const DueReminderPopup = ({
       }
     >
       <div className="space-y-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+        {reminder.reason && (
+          <div className="font-semibold text-slate-900 dark:text-white text-sm leading-snug">
+            {reminder.reason}
+          </div>
+        )}
         {reminder.description ? (
           <p className="text-slate-800 dark:text-slate-100 whitespace-pre-wrap leading-relaxed bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3">
             {reminder.description}
           </p>
-        ) : (
+        ) : !reminder.reason ? (
           <p className="text-slate-600 dark:text-slate-300">
             Your scheduled reminder for{' '}
             <strong className="text-slate-900 dark:text-white">
@@ -71,7 +76,7 @@ const DueReminderPopup = ({
             </strong>{' '}
             is due now.
           </p>
-        )}
+        ) : null}
       </div>
     </PopupModal>
   );

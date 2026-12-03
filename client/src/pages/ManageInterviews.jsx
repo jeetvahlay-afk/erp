@@ -12,13 +12,10 @@ import {
   Edit3,
   ExternalLink,
   Eye,
-  FileSignature,
   FileText,
-  KeyRound,
   Link2,
   Plus,
   RotateCcw,
-  Send,
   Trash2,
   Upload,
   UserCheck,
@@ -42,12 +39,10 @@ import {
 import CandidateDetailsModal, { getStageKeyForStatus } from '../components/CandidateDetailsModal';
 import PhoneInputField from '../components/PhoneInputField';
 import AgreementModule from '../components/AgreementModule';
-import ResetCandidatePasswordModal from '../components/ResetCandidatePasswordModal';
 import { validatePhoneNumber } from '../constants/countryCodes';
 import { to12HourTime, to24HourTime } from '../utils/date';
 import {
   getCandidateRosterBadge,
-  isFinalStageCandidate,
   isPreJoiningEligible,
 } from '../lib/recruitmentLifecycle';
 
@@ -90,12 +85,11 @@ const SECTIONS = {
   },
   agreements: {
     id: 'agreements',
-    title: 'Agreements & Joining',
+    title: 'Agreements & Pre-Joining',
     tabs: [
       { id: 'pre-joining', label: 'Pre-Joining' },
       { id: 'studio', label: 'Agreements Studio' },
       { id: 'vault', label: 'Signed Vault' },
-      { id: 'joining', label: 'Candidate & Trainee Dates' },
     ],
   },
   training: {
@@ -257,10 +251,15 @@ const getTrainingLifecycle = (record) => {
     record?.joiningDateProvided ||
     record?.entryDate ||
     record?.createdAt;
+  const trainingTargetDays = Math.max(1, Number(record?.trainingDurationDays) || 8);
+  const isExtendedTraining =
+    trainingTargetDays > 8 ||
+    normalizeStatus(record?.trainingDay8Decision) === 'extended training' ||
+    normalizeStatus(record?.trainingStatus) === 'extended training';
   const trainingDays = trainingStart
     ? Math.max(0, Math.floor((nowMs - new Date(trainingStart).getTime()) / DAY_MS))
     : 0;
-  const isDay8Ready = !isDropped && !isOfficial && !isProbation && trainingDays >= 8;
+  const isDay8Ready = !isDropped && !isOfficial && !isProbation && trainingDays >= trainingTargetDays;
 
   const probationStart = emp?.probationStartDate || record?.probationStartDate;
   const probationTotalDays = Math.max(
@@ -283,6 +282,8 @@ const getTrainingLifecycle = (record) => {
       label: 'Discontinued',
       tone: 'danger',
       trainingDays,
+      trainingTargetDays,
+      isExtendedTraining,
       probationDays,
       probationTotalDays,
       trainingCreditDays,
@@ -298,6 +299,8 @@ const getTrainingLifecycle = (record) => {
       label: 'Left',
       tone: 'danger',
       trainingDays,
+      trainingTargetDays,
+      isExtendedTraining,
       probationDays,
       probationTotalDays,
       trainingCreditDays,
@@ -313,6 +316,8 @@ const getTrainingLifecycle = (record) => {
       label: 'Ineligible',
       tone: 'danger',
       trainingDays,
+      trainingTargetDays,
+      isExtendedTraining,
       probationDays,
       probationTotalDays,
       trainingCreditDays,
@@ -330,6 +335,8 @@ const getTrainingLifecycle = (record) => {
       label: isEmployeeConverted ? 'Official Employee' : 'Completed',
       tone: 'success',
       trainingDays,
+      trainingTargetDays,
+      isExtendedTraining,
       probationDays,
       probationTotalDays,
       trainingCreditDays,
@@ -346,6 +353,8 @@ const getTrainingLifecycle = (record) => {
       label: 'In Probation',
       tone: 'warning',
       trainingDays,
+      trainingTargetDays,
+      isExtendedTraining,
       probationDays,
       probationTotalDays,
       trainingCreditDays,
@@ -357,9 +366,15 @@ const getTrainingLifecycle = (record) => {
   return {
     bucket: 'Ongoing',
     phase: 'training',
-    label: isDay8Ready ? 'Day 8 Ready' : 'Ongoing',
-    tone: isDay8Ready ? 'accent' : 'primary',
+    label: isDay8Ready
+      ? `Day ${trainingTargetDays} Ready`
+      : isExtendedTraining
+      ? 'Extended Training'
+      : 'Ongoing',
+    tone: isDay8Ready ? 'accent' : isExtendedTraining ? 'warning' : 'primary',
     trainingDays,
+    trainingTargetDays,
+    isExtendedTraining,
     probationDays,
     probationTotalDays,
     trainingCreditDays,
@@ -533,14 +548,12 @@ const ManageInterviews = () => {
   const [branchFilter, setBranchFilter] = useState('');
   const [selected, setSelected] = useState(null);
   const [viewingCandidate, setViewingCandidate] = useState(null);
-  const [resetPasswordCandidate, setResetPasswordCandidate] = useState(null);
   const [form, setForm] = useState(emptyForm());
   const [formErrors, setFormErrors] = useState({});
   const [touched, setTouched] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [sendingMailId, setSendingMailId] = useState(null);
   const [transitionProcessingId, setTransitionProcessingId] = useState('');
   const [uploadingCv, setUploadingCv] = useState(false);
   const [cvFileName, setCvFileName] = useState('');
@@ -610,10 +623,11 @@ const ManageInterviews = () => {
   const handleMoveToProbation = async (record) => {
     if (transitionProcessingId) return;
     const lifecycle = getTrainingLifecycle(record);
+    const targetDays = lifecycle.trainingTargetDays || 8;
     const promptText =
-      lifecycle.trainingDays >= 8
+      lifecycle.trainingDays >= targetDays
         ? `${record.candidateName} has completed ${lifecycle.trainingDays} days of training. Move them to 3-Month Probation (8 training days counted) and activate their Probation Employee account?`
-        : `${record.candidateName} is currently on Day ${lifecycle.trainingDays} of 8 in training. Move them to 3-Month Probation early (8 training days will still be counted)?`;
+        : `${record.candidateName} is currently on Day ${lifecycle.trainingDays} of ${targetDays} in training. Move them to 3-Month Probation early (8 training days will still be counted)?`;
     const confirmed = await feedback.confirm(promptText, {
       title: 'Start Probation Period',
       confirmLabel: 'Move to Probation',
@@ -726,6 +740,11 @@ const ManageInterviews = () => {
   }, [activeSectionKey]);
 
   const persistJoiningSchedules = async (nextList) => {
+    const confirmed = await feedback.confirm(
+      'Save changes to upcoming joining schedules?',
+      { title: 'Save Joining Schedules', confirmLabel: 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSavingSchedules(true);
     try {
       const res = await api.put('/api/interviews/joining-schedules', { schedules: nextList });
@@ -776,7 +795,6 @@ const ManageInterviews = () => {
             getCandidateRosterBadge(r).key !== 'employee'
         ).length,
       vault: agreementsVaultCount,
-      joining: 0,
     };
 
     records.forEach((record) => {
@@ -785,12 +803,6 @@ const ManageInterviews = () => {
       // Pre-joining count (eligible or active in pre-joining workflow)
       if (isPreJoiningEligible(record)) {
         result['pre-joining'] += 1;
-      }
-
-      // Final stage / joining count (candidates & trainees awaiting or assigned joining dates)
-      const stageBadge = getCandidateRosterBadge(record).key;
-      if (isFinalStageCandidate(record) && stageBadge !== 'employee') {
-        result.joining += 1;
       }
 
       // Daily
@@ -943,6 +955,12 @@ const ManageInterviews = () => {
       return;
     }
 
+    const confirmed = await feedback.confirm(
+      `Create recruitment candidate "${form.candidateName.trim()}"?`,
+      { title: 'Create Candidate', confirmLabel: 'Create', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
+
     setSubmitting(true);
     try {
       const notes = (form.comments || form.remarks || '').trim();
@@ -983,45 +1001,6 @@ const ManageInterviews = () => {
       feedback.error(getApiError(requestError, 'Unable to save candidate'));
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleSendCandidateMail = async (record) => {
-    if (!record.email || !String(record.email).includes('@')) {
-      feedback.error('Candidate does not have a valid email address. Edit the candidate to add an email first.');
-      return;
-    }
-
-    const confirmed = await feedback.confirm(
-      `Are you sure you want to send the pre-joining email to ${record.candidateName || 'this candidate'} (${record.email})?`,
-      {
-        title: 'Confirm Pre-Joining Email',
-        confirmLabel: 'Yes',
-        cancelLabel: 'No',
-        tone: 'warning',
-      }
-    );
-    if (!confirmed) return;
-
-    try {
-      setSendingMailId(record._id);
-      const res = await api.post(`/api/agreements/pre-joining/${record._id}/send-email`);
-      feedback.success(res.data?.message || 'Pre-joining email sent successfully via SMTP.');
-      setRecords((prev) =>
-        prev.map((item) =>
-          item._id === record._id
-            ? {
-                ...item,
-                preJoiningStatus: res.data?.preJoiningStatus || 'mail_sent',
-                preJoiningSentAt: new Date().toISOString(),
-              }
-            : item
-        )
-      );
-    } catch (requestError) {
-      feedback.error(getApiError(requestError, 'Failed to send pre-joining email'));
-    } finally {
-      setSendingMailId(null);
     }
   };
 
@@ -1135,7 +1114,7 @@ const ManageInterviews = () => {
 
       {/* 2. Pipeline Subtabs with Clean Underline Indicator */}
       {currentSection.tabs.length > 0 && (
-        <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar pt-1">
+        <div className="flex items-center flex-wrap gap-x-6 gap-y-2 border-b border-slate-200 dark:border-slate-800 pt-1">
         {currentSection.tabs.map((tab) => {
           const isActive = activeSubTab === tab.id;
           const count = counts[tab.id] ?? 0;
@@ -1152,7 +1131,7 @@ const ManageInterviews = () => {
                     }
                   : undefined
               }
-              className={`flex items-center gap-2 pb-2.5 text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 border-b-2 -mb-px ${
+              className={`flex items-center gap-2 pb-2.5 text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 border-b-2 -mb-px focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 rounded-t-md ${
                 isActive
                   ? 'border-blue-600 text-blue-600 dark:text-blue-400 font-bold'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -1585,23 +1564,23 @@ const ManageInterviews = () => {
         </div>
 
         {/* Content Area: Candidates Pipeline Table */}
-        <div className="overflow-x-auto lg:overflow-x-visible">
-          <table className="w-full lg:table-fixed text-left border-collapse">
+        <div className="overflow-x-auto">
+          <table className="w-full table-auto text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 text-[10.5px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                <th className="py-2.5 pl-4 pr-2 lg:w-[19%]">CANDIDATE</th>
-                <th className="py-2.5 px-2 lg:w-[12%]">PHONE</th>
-                <th className="py-2.5 px-2 lg:w-[14%]">POST &amp; BRANCH</th>
-                <th className="py-2.5 px-2 lg:w-[13%]">STATUS</th>
-                <th className="py-2.5 px-2 lg:w-[15%]">
+                <th className="py-2.5 pl-4 pr-2">CANDIDATE</th>
+                <th className="py-2.5 px-2">PHONE</th>
+                <th className="py-2.5 px-2">POST &amp; BRANCH</th>
+                <th className="py-2.5 px-2">STATUS</th>
+                <th className="py-2.5 px-2">
                   {activeSectionKey === 'training'
                     ? 'STAGE PROGRESS'
                     : activeSectionKey === 'assessment'
                     ? 'SCORE'
                     : 'SCHEDULE'}
                 </th>
-                <th className="py-2.5 px-2 lg:w-[9%]">NOTES</th>
-                <th className="py-2.5 pr-4 pl-2 text-right lg:w-[18%]">ACTIONS</th>
+                <th className="py-2.5 px-2">NOTES</th>
+                <th className="py-2.5 pr-4 pl-2 text-right w-[1%] whitespace-nowrap">ACTIONS</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
@@ -1631,7 +1610,7 @@ const ManageInterviews = () => {
                     onClick={() => navigate(`/interview/${record._id}`)}
                     className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors cursor-pointer align-middle"
                   >
-                    <td className="py-2.5 pl-4 pr-2">
+                    <td className="py-2.5 pl-4 pr-2 max-w-[230px]">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1683,7 +1662,7 @@ const ManageInterviews = () => {
                         {statusLabel}
                       </StatusBadge>
                     </td>
-                    <td className="py-2.5 px-2 text-slate-600 dark:text-slate-400">
+                    <td className="py-2.5 px-2 text-slate-600 dark:text-slate-400 max-w-[180px]">
                       {activeSectionKey === 'training' && trainingLifecycle ? (
                         trainingLifecycle.phase === 'probation' ? (
                           <div className="flex flex-col gap-1">
@@ -1729,27 +1708,33 @@ const ManageInterviews = () => {
                         ) : (
                           <div className="flex flex-col gap-1">
                             <div className="flex items-center justify-between gap-1 text-[11px] font-semibold whitespace-nowrap">
-                              <span className={trainingLifecycle.isDay8Ready ? 'text-emerald-700 dark:text-emerald-300' : 'text-blue-700 dark:text-blue-300'}>
-                                Day {Math.min(trainingLifecycle.trainingDays, 8)} / 8
+                              <span className={trainingLifecycle.isDay8Ready ? 'text-emerald-700 dark:text-emerald-300' : trainingLifecycle.isExtendedTraining ? 'text-amber-700 dark:text-amber-300' : 'text-blue-700 dark:text-blue-300'}>
+                                Day {Math.min(trainingLifecycle.trainingDays, trainingLifecycle.trainingTargetDays)} / {trainingLifecycle.trainingTargetDays}
                               </span>
                               <span className="text-[10px] text-slate-400">
                                 {trainingLifecycle.isDay8Ready
                                   ? 'Ready'
-                                  : `${Math.max(0, 8 - trainingLifecycle.trainingDays)}d left`}
+                                  : `${Math.max(0, trainingLifecycle.trainingTargetDays - trainingLifecycle.trainingDays)}d left`}
                               </span>
                             </div>
                             <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                               <div
                                 className={`h-1.5 rounded-full transition-all ${
-                                  trainingLifecycle.isDay8Ready ? 'bg-emerald-500' : 'bg-blue-500'
+                                  trainingLifecycle.isDay8Ready
+                                    ? 'bg-emerald-500'
+                                    : trainingLifecycle.isExtendedTraining
+                                    ? 'bg-amber-500'
+                                    : 'bg-blue-500'
                                 }`}
                                 style={{
-                                  width: `${Math.min(100, Math.round((trainingLifecycle.trainingDays / 8) * 100))}%`,
+                                  width: `${Math.min(100, Math.round((trainingLifecycle.trainingDays / trainingLifecycle.trainingTargetDays) * 100))}%`,
                                 }}
                               />
                             </div>
                             <span className="text-[10px] text-slate-400 truncate">
-                              8-day training period
+                              {trainingLifecycle.isExtendedTraining
+                                ? `2nd chance · extended to ${trainingLifecycle.trainingTargetDays}d`
+                                : '8-day training period'}
                             </span>
                           </div>
                         )
@@ -1790,7 +1775,7 @@ const ManageInterviews = () => {
                         '—'
                       )}
                     </td>
-                    <td className="py-2.5 px-2 text-slate-600 dark:text-slate-400">
+                    <td className="py-2.5 px-2 text-slate-600 dark:text-slate-400 max-w-[180px]">
                       <span
                         className="line-clamp-2 text-slate-700 dark:text-slate-300 font-normal text-[11px] leading-snug break-words"
                         title={record.comments || record.remarks || ''}
@@ -1799,9 +1784,9 @@ const ManageInterviews = () => {
                       </span>
                     </td>
                     <td className="py-2.5 pr-4 pl-2 text-right whitespace-nowrap">
-                      <div className="flex flex-col items-end justify-center gap-1">
+                      <div className="flex items-center justify-end gap-1.5">
                         {hasLifecycleActions && (
-                          <div className="flex items-center justify-end gap-1">
+                          <>
                             {trainingLifecycle.phase === 'training' && (
                               <button
                                 type="button"
@@ -1810,7 +1795,7 @@ const ManageInterviews = () => {
                                   e.stopPropagation();
                                   handleMoveToProbation(record);
                                 }}
-                                className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                                className={`px-2 py-1 rounded-md text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
                                   trainingLifecycle.isDay8Ready
                                     ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-2xs'
                                     : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80'
@@ -1829,7 +1814,7 @@ const ManageInterviews = () => {
                                   e.stopPropagation();
                                   handleConvertToOfficialEmployee(record);
                                 }}
-                                className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                                className={`px-2 py-1 rounded-md text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
                                   trainingLifecycle.isProbationReady
                                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
                                     : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80'
@@ -1849,106 +1834,26 @@ const ManageInterviews = () => {
                                     e.stopPropagation();
                                     navigate(`/employee/${trainingLifecycle.employeeId}`);
                                   }}
-                                  className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold inline-flex items-center gap-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 transition-colors cursor-pointer whitespace-nowrap"
+                                  className="px-2 py-1 rounded-md text-[10.5px] font-semibold inline-flex items-center gap-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 transition-colors cursor-pointer whitespace-nowrap"
                                   title="Open Employee Profile"
                                 >
                                   <UserCheck size={10} />
                                   <span>Profile</span>
                                 </button>
                               )}
-                          </div>
+                          </>
                         )}
-                        <div className="flex items-center justify-end gap-0.5">
-                          <button
-                            className="w-6 h-6 rounded-md text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setViewingCandidate(record);
-                            }}
-                            title="View Personal & Professional Information"
-                          >
-                            <Eye size={13} />
-                          </button>
-                          <button
-                            className="w-6 h-6 rounded-md text-indigo-600 hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
-                            type="button"
-                            disabled={sendingMailId === record._id}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleSendCandidateMail(record);
-                            }}
-                            title={
-                              record.preJoiningStatus === 'mail_sent' || record.preJoiningStatus === 'completed'
-                                ? 'Resend Pre-Joining Email via SMTP'
-                                : 'Send Pre-Joining Email via SMTP'
-                            }
-                          >
-                            {sendingMailId === record._id ? (
-                              <div className="w-3 h-3 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-                            ) : (
-                              <Send size={13} />
-                            )}
-                          </button>
-                          <button
-                            className="w-6 h-6 rounded-md text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (record.preJoiningStatus === 'completed') {
-                                setSelectedAgreementCandidateId(record._id);
-                                setMainSection('agreements');
-                                setActiveSubTab('studio');
-                                setSearchParams({ section: 'agreements', candidateId: record._id });
-                              } else {
-                                feedback.warning('Candidate must submit the Pre-Joining form before opening Agreement Studio & Editor.');
-                                setMainSection('agreements');
-                                setActiveSubTab('pre-joining');
-                                setSearchParams({ section: 'agreements', tab: 'pre-joining' });
-                              }
-                            }}
-                            title={
-                              record.preJoiningStatus === 'completed'
-                                ? 'Open in Agreement Studio & Editor'
-                                : 'Awaiting Pre-Joining submission — open Pre-Joining dispatch'
-                            }
-                          >
-                            <FileSignature size={13} />
-                          </button>
-                          <button
-                            className="w-6 h-6 rounded-md text-amber-600 hover:bg-amber-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setResetPasswordCandidate(record);
-                            }}
-                            title="Reset Assessment / Pre-Joining Password"
-                          >
-                            <KeyRound size={13} />
-                          </button>
-                          <button
-                            className="w-6 h-6 rounded-md text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigate(`/edit-candidate/${record._id}`);
-                            }}
-                            title="Edit"
-                          >
-                            <Edit3 size={13} />
-                          </button>
-                          <button
-                            className="w-6 h-6 rounded-md text-rose-500 hover:bg-rose-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              remove(record);
-                            }}
-                            title="Delete"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
+                        <button
+                          className="w-7 h-7 rounded-md text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewingCandidate(record);
+                          }}
+                          title="View Details, Edit, or Delete"
+                        >
+                          <Eye size={14} />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -2308,11 +2213,6 @@ const ManageInterviews = () => {
           setMainSection(nextSec);
           setActiveSubTab(nextSec === 'training' ? getTrainingLifecycle(updated).bucket : updated.status);
         }}
-      />
-
-      <ResetCandidatePasswordModal
-        candidate={resetPasswordCandidate}
-        onClose={() => setResetPasswordCandidate(null)}
       />
     </div>
   );

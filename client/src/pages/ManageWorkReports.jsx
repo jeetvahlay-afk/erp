@@ -93,6 +93,11 @@ const ManageWorkReports = () => {
       feedback.error('Task title is required.');
       return;
     }
+    const confirmed = await feedback.confirm(
+      `Assign task "${assignForm.title.trim()}" to the selected employee?`,
+      { title: 'Assign Task', confirmLabel: 'Assign', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setAssigning(true);
     try {
       await api.post('/api/tasks', {

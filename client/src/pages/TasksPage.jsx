@@ -80,6 +80,11 @@ const TasksPage = ({ view = 'my' }) => {
   }, [view]);
 
   const create = async () => {
+    const confirmed = await feedback.confirm(
+      `Create task "${form.title.trim() || 'Untitled task'}"?`,
+      { title: 'Create Task', confirmLabel: 'Create', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     try {
       await api.post('/api/tasks', form);
       setModalOpen(false);
@@ -92,6 +97,11 @@ const TasksPage = ({ view = 'my' }) => {
   };
 
   const setStatus = async (task, status) => {
+    const confirmed = await feedback.confirm(
+      `Update status of "${task.title}" to "${status}"?`,
+      { title: 'Update Task Status', confirmLabel: 'Update', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     try {
       await api.patch(`/api/tasks/${task._id}`, { status });
       feedback.success(`Task status updated to ${status}`);

@@ -363,6 +363,13 @@ const ManageRoles = () => {
       feedback.error('Role name is required.');
       return;
     }
+    const confirmed = await feedback.confirm(
+      form._id
+        ? `Save permission and route updates for role "${form.name.trim()}"?`
+        : `Create role "${form.name.trim()}"?`,
+      { title: form._id ? 'Update Role' : 'Create Role', confirmLabel: form._id ? 'Save' : 'Create', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSaving(true);
     try {
       const payload = {

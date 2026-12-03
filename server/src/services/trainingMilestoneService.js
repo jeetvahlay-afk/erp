@@ -337,12 +337,16 @@ const checkTrainingDay8Milestones = async () => {
 
       const diffMs = now.getTime() - new Date(startDate).getTime();
       const diffDays = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+      const targetDays = Number(candidate.trainingDurationDays) || TRAINING_CREDITED_DAYS;
+      const isExtended = targetDays > TRAINING_CREDITED_DAYS;
 
-      // Check if candidate has reached or completed 8 days of training
-      if (diffDays >= 8) {
+      // Check if candidate has reached or completed their training period (default 8 days, or extended days)
+      if (diffDays >= targetDays) {
         const candidateName = candidate.candidateName || 'Trainee';
-        const notificationTitle = `Training Milestone: ${candidateName} (8 Days Completed)`;
-        const notificationMessage = 'The trainee has successfully completed 8 days of training. Would you like to start their probation period?';
+        const notificationTitle = `Training Milestone: ${candidateName} (${targetDays} Days Completed)`;
+        const notificationMessage = isExtended
+          ? `The trainee has completed ${targetDays} days of extended training. Would you like to start their probation period?`
+          : 'The trainee has successfully completed 8 days of training. Would you like to start their probation period?';
         const link = `/interview/${candidate._id}?action=probation-decision`;
         const metadata = {
           category: 'training_probation_check',
@@ -350,6 +354,7 @@ const checkTrainingDay8Milestones = async () => {
           candidateName,
           department: candidate.department || '',
           daysInTraining: diffDays,
+          trainingDurationDays: targetDays,
           trainingStartDate: startDate,
           actionRequired: true,
         };
@@ -377,12 +382,13 @@ const checkTrainingDay8Milestones = async () => {
         await createMilestoneTasks({
           assigneeIds: taskAssignees,
           assignedById: taskAssignees[0] || candidate.createdBy,
-          title: `Review 8-Day Training: ${candidateName}`,
+          title: `Review ${targetDays}-Day Training: ${candidateName}`,
           description: `${candidateName} — ${notificationMessage} Review at: ${link}`,
           dueDate: now,
         });
 
         candidate.trainingStartDate = startDate;
+        candidate.trainingDurationDays = targetDays;
         candidate.trainingDay8Notified = true;
         candidate.trainingDay8NotifiedAt = now;
         await candidate.save();

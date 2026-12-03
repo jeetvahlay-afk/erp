@@ -32,7 +32,7 @@ const FIELDS = [
   'email', 'replyStatus', 'joiningDateProvided', 'joiningTimeProvided', 'candidateJoinedOn', 'trainingStatus',
   'gender', 'maritalStatus', 'address', 'experience', 'experienceType', 'candidateType', 'cvUrl', 'interviewScore',
   'assessmentScore', 'remarks', 'comments', 'salaryStructure', 'incentiveStructure', 'firstMailStatus', 'finalMailStatus',
-  'stageNotes', 'convertedUserId', 'probationStartDate', 'probationDurationMonths', 'probation3MonthNotified', 'probation3MonthDecision',
+  'stageNotes', 'convertedUserId', 'probationStartDate', 'probationDurationMonths', 'probation3MonthNotified', 'probation3MonthDecision', 'trainingDurationDays',
 ];
 
 const normalizePayload = (body) => {
@@ -260,9 +260,10 @@ const decideProbation = asyncHandler(async (req, res) => {
   if (!candidate) throw new AppError('Candidate not found', 404, 'CANDIDATE_NOT_FOUND');
   assertInterviewAccess(req.user, candidate, 'You can only decide probation for candidates within your access scope');
 
-  const { decision, reason } = req.body;
+  const { decision, extraDays, durationDays, reason } = req.body;
   validators.ensure(['probation', 'extend', 'ineligible'].includes(decision), 'Valid decision (probation, extend, ineligible) is required', 'decision');
 
+  const cleanReason = String(reason || '').trim().slice(0, 1000);
   let newStatus = candidate.status;
   let newStage = candidate.stage;
   let decisionSummary = '';
@@ -283,19 +284,67 @@ const decideProbation = asyncHandler(async (req, res) => {
 
     decisionSummary = `${candidate.candidateName} moved to Probation Period and converted to Employee (${probationEmployee.employeeId || probationEmployee.name}) with tag 'Probation'`;
   } else if (decision === 'extend') {
+    validators.ensure(cleanReason.length >= 2, 'Please provide a reason for extending training (2nd chance)', 'reason');
+    const addDays = Math.min(Math.max(Number(extraDays ?? durationDays) || 4, 1), 60);
+    const prevDuration = Number(candidate.trainingDurationDays) || 8;
+    const nextDuration = Math.min(prevDuration + addDays, 90);
+
+    newStatus = 'Ongoing';
+    newStage = 'Training Candidates';
+    candidate.status = newStatus;
+    candidate.stage = newStage;
+    candidate.trainingStatus = 'Extended Training';
     candidate.trainingDay8Decision = 'Extended Training';
-    decisionSummary = `${candidate.candidateName} retained in Training for extended evaluation`;
+    candidate.trainingDurationDays = nextDuration;
+    candidate.trainingDay8Notified = false;
+    candidate.trainingDay8NotifiedAt = undefined;
+    if (!candidate.trainingStartDate) {
+      candidate.trainingStartDate = candidate.candidateJoinedOn || candidate.joiningDateProvided || new Date();
+    }
+
+    const existingExtensions = Array.isArray(candidate.trainingExtensions) ? candidate.trainingExtensions : [];
+    existingExtensions.push({
+      extendedBy: req.user._id,
+      extendedByName: req.user.name,
+      extendedAt: new Date(),
+      extraDays: addDays,
+      previousDurationDays: prevDuration,
+      newDurationDays: nextDuration,
+      reason: cleanReason,
+    });
+    candidate.trainingExtensions = existingExtensions;
+
+    if (candidate.convertedUserId) {
+      await User.updateOne(
+        { _id: candidate.convertedUserId, employmentType: 'Intern', deletedAt: null },
+        { $set: { isActive: true } }
+      );
+    }
+
+    candidate.comments = `[2nd Chance · Training Extended +${addDays}d to ${nextDuration}d]: ${cleanReason}`;
+    candidate.remarks = candidate.comments;
+
+    decisionSummary = `${candidate.candidateName}'s training extended by ${addDays} day(s) (target: ${nextDuration} days) as a 2nd chance`;
   } else if (decision === 'ineligible') {
     newStatus = 'Ineligible';
+    newStage = 'Training Candidates';
     candidate.status = newStatus;
+    candidate.stage = newStage;
     candidate.trainingStatus = 'Ineligible';
     candidate.trainingDay8Decision = 'Ineligible';
+    if (cleanReason) {
+      candidate.comments = `[Ineligible after training]: ${cleanReason}`;
+      candidate.remarks = candidate.comments;
+    }
     decisionSummary = `${candidate.candidateName} marked ineligible after training`;
   }
 
   candidate.updatedBy = req.user._id;
   const existingNotes = candidate.stageNotes && typeof candidate.stageNotes === 'object' ? { ...candidate.stageNotes } : {};
-  const noteEntry = `[Probation Decision by ${req.user.name} on ${new Date().toISOString().slice(0, 10)}]: ${decision.toUpperCase()}${reason ? ` - ${reason}` : ''}`;
+  const noteLabel = decision === 'extend'
+    ? `2ND CHANCE (+${Math.min(Math.max(Number(extraDays ?? durationDays) || 4, 1), 60)}d → ${candidate.trainingDurationDays}d total)`
+    : decision.toUpperCase();
+  const noteEntry = `[Training Decision by ${req.user.name} on ${new Date().toISOString().slice(0, 10)}]: ${noteLabel}${cleanReason ? ` - ${cleanReason}` : ''}`;
   existingNotes.training = existingNotes.training ? `${existingNotes.training}\n${noteEntry}` : noteEntry;
   candidate.stageNotes = existingNotes;
 
@@ -305,9 +354,15 @@ const decideProbation = asyncHandler(async (req, res) => {
     candidateName: candidate.candidateName,
     decision,
     newStatus,
-    reason: reason || '',
-    summary: `${req.user.name} decided 8-day training outcome for ${candidate.candidateName}: ${decision.toUpperCase()}${reason ? ` (${reason})` : ''}`,
+    extraDays: decision === 'extend' ? Number(extraDays ?? durationDays) || 4 : 0,
+    trainingDurationDays: candidate.trainingDurationDays || 8,
+    reason: cleanReason,
+    summary: `${req.user.name} decided training outcome for ${candidate.candidateName}: ${noteLabel}${cleanReason ? ` (${cleanReason})` : ''}`,
   });
+
+  if (decision === 'extend') {
+    setImmediate(() => { checkTrainingDay8Milestones().catch(() => {}); });
+  }
 
   res.json({
     candidate,

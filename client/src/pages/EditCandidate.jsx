@@ -264,6 +264,12 @@ const EditCandidate = () => {
       return;
     }
 
+    const confirmed = await feedback.confirm(
+      `Save changes to candidate "${candidateName}"?`,
+      { title: 'Update Candidate', confirmLabel: 'Save Changes', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
+
     setState((current) => ({ ...current, saving: true }));
     try {
       const code = form.countryCode || '+91';

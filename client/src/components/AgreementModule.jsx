@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import useDebounce from '../hooks/useDebounce';
 import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import ResetCandidatePasswordModal from './ResetCandidatePasswordModal';
@@ -8,7 +7,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Briefcase,
-  Calendar,
   Check,
   CheckCircle2,
   CheckSquare,
@@ -67,12 +65,11 @@ import {
   formatHtmlForDisplay,
 } from '../constants/agreementTemplates';
 import { downloadAgreementPdf } from '../utils/pdfGenerator';
-import { Avatar, formatDate, Modal, SearchInput, StatusBadge } from './ui/EnterpriseUI';
+import { Avatar, formatDate, Modal, SearchInput } from './ui/EnterpriseUI';
 import {
   getCandidateRosterBadge,
   getPersonCode,
   getUserRosterBadge,
-  isFinalStageCandidate,
   isPreJoiningEligible,
 } from '../lib/recruitmentLifecycle';
 
@@ -720,8 +717,7 @@ export default function AgreementModule({
   onCandidateChange,
   hideSubtabs = false,
 }) {
-  const navigate = useNavigate();
-  // Subtab: 'studio' | 'vault' | 'joining'
+  // Subtab: 'pre-joining' | 'studio' | 'vault'
   const [currentTab, setCurrentTab] = useState(activeTab || 'studio');
 
   useEffect(() => {
@@ -768,11 +764,7 @@ export default function AgreementModule({
   const [saving, setSaving] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [vaultSearch, setVaultSearch] = useState('');
-  const [vaultStatusFilter, setVaultStatusFilter] = useState('all');
   const [vaultTypeFilter, setVaultTypeFilter] = useState('all');
-  const [joiningSearch, setJoiningSearch] = useState('');
-  const [joiningTypeFilter, setJoiningTypeFilter] = useState('all');
-  const [updatingJoiningDateId, setUpdatingJoiningDateId] = useState(null);
 
   // Pre-Joining States
   const [preJoiningViewMode, setPreJoiningViewMode] = useState('roster'); // 'roster' | 'submitted'
@@ -1616,13 +1608,11 @@ export default function AgreementModule({
 
   const handleResetToDefaultTemplate = async () => {
     const docTitle = DOC_TYPES.find((d) => d.key === activeType)?.label || activeType;
-    if (
-      !window.confirm(
-        `Reset "${docTitle}" template to official system default coded template?\n\nThis will restore the canonical clean template, clear any mistakenly uploaded files, and synchronize any existing agreement in the database.`
-      )
-    ) {
-      return;
-    }
+    const confirmed = await feedback.confirm(
+      `Reset "${docTitle}" template to official system default coded template?\n\nThis will restore the canonical clean template, clear any mistakenly uploaded files, and synchronize any existing agreement in the database.`,
+      { title: 'Reset Template', confirmLabel: 'Reset Template', cancelLabel: 'Cancel', tone: 'danger' }
+    );
+    if (!confirmed) return;
 
     const defaultTpl = DEFAULT_TEMPLATES[activeType] || '';
 
@@ -1653,9 +1643,10 @@ export default function AgreementModule({
         setSaving(true);
         const shouldResetSigning =
           (existing.status === 'signed' || existing.candidateHasSigned) &&
-          window.confirm(
-            'This agreement was already signed.\n\nDo you also want to reset its status to Pending so the candidate can sign the clean default template?'
-          );
+          (await feedback.confirm(
+            'This agreement was already signed. Do you also want to reset its status to Pending so the candidate can sign the clean default template?',
+            { title: 'Reset Signing Status?', confirmLabel: 'Reset to Pending', cancelLabel: 'Keep Signed', tone: 'warning' }
+          ));
 
         await api.put(`/api/agreements/${existing._id}`, {
           templateId: activeType,
@@ -1696,8 +1687,9 @@ export default function AgreementModule({
 
     const shouldResetSigning =
       (ag.status === 'signed' || ag.candidateHasSigned)
-        ? window.confirm(
-          `This agreement was already signed.\n\nDo you want to reset its signing status to Pending so the recipient can sign the clean default template?\n\nClick OK to reset to Pending, or Cancel to keep signed status while updating document content.`
+        ? await feedback.confirm(
+          'This agreement was already signed. Do you want to reset its signing status to Pending so the recipient can sign the clean default template?',
+          { title: 'Reset Signing Status?', confirmLabel: 'Reset to Pending', cancelLabel: 'Keep Signed', tone: 'warning' }
         )
         : false;
 
@@ -2041,6 +2033,11 @@ export default function AgreementModule({
       feedback.error('No existing agreement to update for this template.');
       return;
     }
+    const confirmed = await feedback.confirm(
+      `Save updates to "${activeCreatedAg.documentTitle || DOC_TYPES.find((d) => d.key === activeType)?.label || 'this agreement'}"?`,
+      { title: 'Update Agreement', confirmLabel: 'Update', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     try {
       setSaving(true);
       await api.put(`/api/agreements/${activeCreatedAg._id}`, {
@@ -2266,51 +2263,6 @@ export default function AgreementModule({
       fetchAllAgreements();
     } catch (err) {
       feedback.error(getApiError(err, 'Failed to delete agreement'));
-    }
-  };
-
-  // Update Joining Date & Time handler for candidate in joining view
-  const handleUpdateJoiningDate = async (candId, newDate, newTime) => {
-    try {
-      setUpdatingJoiningDateId(candId);
-      const payload = {};
-      if (newDate !== undefined) {
-        payload.joiningDateProvided = newDate;
-        payload.joiningDate = newDate;
-      }
-      if (newTime !== undefined) {
-        payload.joiningTimeProvided = newTime;
-      }
-      await api.put(`/api/interviews/${candId}`, payload);
-      feedback.success('Joining date and time updated');
-      fetchCandidates();
-    } catch (err) {
-      feedback.error(getApiError(err, 'Failed to update joining schedule'));
-    } finally {
-      setUpdatingJoiningDateId(null);
-    }
-  };
-
-  const handleStartTraining = async (cand) => {
-    const confirmed = await feedback.confirm(
-      `Start 8-day training for ${cand.candidateName || 'this candidate'}?`,
-      {
-        title: 'Start 8-Day Training',
-        confirmLabel: 'Start Training',
-        cancelLabel: 'Cancel',
-        tone: 'warning',
-      }
-    );
-    if (!confirmed) return;
-    try {
-      await api.put(`/api/interviews/${cand._id}`, {
-        status: 'Ongoing',
-        stage: 'Training Candidates',
-      });
-      feedback.success(`${cand.candidateName} enrolled in 8-day Training!`);
-      fetchCandidates();
-    } catch (err) {
-      feedback.error(getApiError(err, 'Failed to enroll candidate in training'));
     }
   };
 
@@ -2731,10 +2683,12 @@ export default function AgreementModule({
     [employeesById, candidatesById]
   );
 
-  // Filtered vault agreements
+  // Filtered vault agreements (strictly signed & executed records)
   const filteredVaultAgreements = useMemo(() => {
     const q = vaultSearch.trim().toLowerCase();
     return allAgreements.filter((ag) => {
+      if (!(ag.status === 'signed' || ag.candidateHasSigned)) return false;
+
       const { badge, code } = resolveVaultRecipientMeta(ag);
       const matchSearch =
         !q ||
@@ -2743,52 +2697,15 @@ export default function AgreementModule({
         ag.documentTitle?.toLowerCase().includes(q) ||
         code.toLowerCase().includes(q);
 
-      const matchStatus =
-        vaultStatusFilter === 'all' ||
-        ag.status === vaultStatusFilter ||
-        (vaultStatusFilter === 'signed' && ag.candidateHasSigned);
-
       const matchType =
         vaultTypeFilter === 'all' ||
         (vaultTypeFilter === 'trainee'
           ? badge.key === 'trainee' || badge.key === 'probation'
           : badge.key === vaultTypeFilter);
 
-      return matchSearch && matchStatus && matchType;
+      return matchSearch && matchType;
     });
-  }, [allAgreements, vaultSearch, vaultStatusFilter, vaultTypeFilter, resolveVaultRecipientMeta]);
-
-  // Candidates & Trainees eligible for Joining Dates
-  const finalStageCandidates = useMemo(() => {
-    return candidates.filter((cand) => {
-      if (!isFinalStageCandidate(cand)) return false;
-      return true;
-    });
-  }, [candidates]);
-
-  const joiningActiveCount = useMemo(() => {
-    return finalStageCandidates.filter((cand) => getCandidateRosterBadge(cand).key !== 'employee').length;
-  }, [finalStageCandidates]);
-
-  const filteredFinalStageCandidates = useMemo(() => {
-    const q = joiningSearch.trim().toLowerCase();
-    return finalStageCandidates.filter((cand) => {
-      const badgeKey = getCandidateRosterBadge(cand).key;
-      if (joiningTypeFilter === 'all' && badgeKey === 'employee') return false;
-      if (joiningTypeFilter === 'candidate' && badgeKey !== 'candidate') return false;
-      if (joiningTypeFilter === 'trainee' && badgeKey !== 'trainee' && badgeKey !== 'probation') return false;
-      if (joiningTypeFilter === 'employee' && badgeKey !== 'employee') return false;
-      if (!q) return true;
-      const code = getPersonCode(cand).toLowerCase();
-      return (
-        String(cand.candidateName || '').toLowerCase().includes(q) ||
-        String(cand.email || '').toLowerCase().includes(q) ||
-        String(cand.phoneNumber || '').toLowerCase().includes(q) ||
-        String(cand.candidatePost || '').toLowerCase().includes(q) ||
-        code.includes(q)
-      );
-    });
-  }, [finalStageCandidates, joiningSearch, joiningTypeFilter]);
+  }, [allAgreements, vaultSearch, vaultTypeFilter, resolveVaultRecipientMeta]);
 
   // Agreements map by person id
   const personAgreementsMap = useMemo(() => {
@@ -2942,13 +2859,13 @@ export default function AgreementModule({
       {/* Module Navigation & Roster Switcher Bar */}
       {(!hideSubtabs || (currentTab === 'studio' && !showRosterList && selectedPerson)) && (
         <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
-          {/* Subtabs: Pre-Joining | Studio | Vault | Joining (hidden when controlled by parent page) */}
+          {/* Subtabs: Pre-Joining | Studio | Vault (hidden when controlled by parent page) */}
           {!hideSubtabs && (
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleTabSelect('pre-joining')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${currentTab === 'pre-joining'
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 ${currentTab === 'pre-joining'
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                   }`}
@@ -2959,7 +2876,7 @@ export default function AgreementModule({
               <button
                 type="button"
                 onClick={() => handleTabSelect('studio')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${currentTab === 'studio'
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 ${currentTab === 'studio'
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                   }`}
@@ -2970,23 +2887,12 @@ export default function AgreementModule({
               <button
                 type="button"
                 onClick={() => handleTabSelect('vault')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${currentTab === 'vault'
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 ${currentTab === 'vault'
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                   }`}
               >
                 <ShieldCheck size={15} /> Signed Vault ({allAgreements.filter((a) => a.status === 'signed' || a.candidateHasSigned).length})
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleTabSelect('joining')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${currentTab === 'joining'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                  }`}
-              >
-                <Calendar size={15} /> Candidate &amp; Trainee Dates ({joiningActiveCount})
               </button>
             </div>
           )}
@@ -5236,16 +5142,9 @@ export default function AgreementModule({
                 <option value="employee">Employees</option>
               </select>
 
-              <select
-                value={vaultStatusFilter}
-                onChange={(e) => setVaultStatusFilter(e.target.value)}
-                className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white"
-              >
-                <option value="all">All Statuses</option>
-                <option value="signed">Signed & Verified</option>
-                <option value="pending">Pending Signature</option>
-                <option value="draft">Drafts</option>
-              </select>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 text-xs font-semibold">
+                <CheckCircle2 size={13} /> Signed &amp; Verified Only ({filteredVaultAgreements.length})
+              </span>
             </div>
 
             <button
@@ -5410,199 +5309,6 @@ export default function AgreementModule({
                               >
                                 <Trash2 size={15} />
                               </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* VIEW 3: JOINING DATE & FINAL STAGE ONBOARDING */}
-      {currentTab === 'joining' && (
-        <div className="space-y-6">
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Calendar className="text-blue-600" size={17} />
-                Candidate &amp; Trainee Joining Dates
-              </h3>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <SearchInput
-                value={joiningSearch}
-                onChange={setJoiningSearch}
-                placeholder="Search by name, code, post..."
-              />
-              <select
-                value={joiningTypeFilter}
-                onChange={(e) => setJoiningTypeFilter(e.target.value)}
-                className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white"
-              >
-                <option value="all">Candidates &amp; Trainees ({joiningActiveCount})</option>
-                <option value="candidate">Candidates (Pre-Joining / Selected)</option>
-                <option value="trainee">Trainees (8-Day &amp; Probation)</option>
-                <option value="employee">Converted Official Employees</option>
-              </select>
-              <button
-                type="button"
-                onClick={fetchCandidates}
-                className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                title="Refresh Roster"
-              >
-                <RefreshCw size={16} />
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-            {filteredFinalStageCandidates.length === 0 ? (
-              <div className="p-12 text-center text-xs text-slate-500 space-y-2">
-                <UserCheck className="mx-auto text-slate-400" size={32} />
-                <p>No candidates match the selected stage or filter.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase tracking-wider font-bold">
-                    <tr>
-                      <th className="px-5 py-3.5">Candidate</th>
-                      <th className="px-5 py-3.5">Designation &amp; Branch</th>
-                      <th className="px-5 py-3.5">Stage / Status</th>
-                      <th className="px-5 py-3.5">Joining Date &amp; Time</th>
-                      <th className="px-5 py-3.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                    {filteredFinalStageCandidates.map((cand) => {
-                      const currentDateVal =
-                        cand.joiningDateProvided
-                          ? new Date(cand.joiningDateProvided).toISOString().slice(0, 10)
-                          : cand.joiningDate
-                          ? new Date(cand.joiningDate).toISOString().slice(0, 10)
-                          : '';
-                      const currentTimeVal = cand.joiningTimeProvided || '';
-                      const rawStatus = cand.status || cand.stage || 'Selected';
-                      const normStatus = String(rawStatus).toLowerCase();
-                      const normStage = String(cand.stage || '').toLowerCase();
-                      const statusTone =
-                        normStatus.includes('joined') || normStatus === 'completed' || normStatus === 'selected'
-                          ? 'success'
-                          : normStatus.includes('probation')
-                          ? 'warning'
-                          : normStatus.includes('ongoing') || normStage.includes('training')
-                          ? 'primary'
-                          : 'info';
-                      const rosterBadge = getCandidateRosterBadge(cand);
-                      const candCode = getPersonCode(cand);
-                      const isAlreadyInTraining = rosterBadge.key === 'trainee';
-                      const isConvertedStaff = Boolean(cand.convertedUserId) && (rosterBadge.key === 'probation' || rosterBadge.key === 'employee');
-
-                      return (
-                        <tr
-                          key={cand._id}
-                          className="hover:bg-slate-50/80 dark:hover:bg-slate-700/30 transition-colors"
-                        >
-                          <td className="px-5 py-3.5">
-                            <div>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <p className="font-bold text-slate-900 dark:text-white">
-                                  {cand.candidateName}
-                                </p>
-                                {candCode && (
-                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-600">
-                                    {candCode}
-                                  </span>
-                                )}
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${rosterBadge.badgeClass}`}>
-                                  {rosterBadge.label}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-slate-500">{cand.email || cand.phoneNumber}</p>
-                            </div>
-                          </td>
-
-                          <td className="px-5 py-3.5">
-                            <p className="font-semibold text-slate-800 dark:text-slate-200">
-                              {cand.candidatePost || 'Trainee'}
-                            </p>
-                            <p className="text-[11px] text-slate-500">{cand.branch || 'Ahmedabad'}</p>
-                          </td>
-
-                          <td className="px-5 py-3.5">
-                            <StatusBadge tone={statusTone}>{rawStatus}</StatusBadge>
-                          </td>
-
-                          <td className="px-5 py-3.5">
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="date"
-                                defaultValue={currentDateVal}
-                                onBlur={(e) => {
-                                  if (e.target.value !== currentDateVal) {
-                                    handleUpdateJoiningDate(cand._id, e.target.value, undefined);
-                                  }
-                                }}
-                                className="px-2.5 py-1 text-xs rounded-none border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-white"
-                              />
-                              <input
-                                type="time"
-                                defaultValue={currentTimeVal}
-                                onBlur={(e) => {
-                                  if (e.target.value !== currentTimeVal) {
-                                    handleUpdateJoiningDate(cand._id, undefined, e.target.value);
-                                  }
-                                }}
-                                className="px-2.5 py-1 text-xs rounded-none border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-white"
-                              />
-                              {updatingJoiningDateId === cand._id && (
-                                <div className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="px-5 py-3.5 text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => navigate(`/interview/${cand._id}`)}
-                                className="px-3 py-1.5 rounded-lg bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                                title="Open Candidate Dossier"
-                              >
-                                <Eye size={13} /> Dossier
-                              </button>
-
-                              {isConvertedStaff ? (
-                                <button
-                                  type="button"
-                                  onClick={() => navigate(`/employee/${cand.convertedUserId}`)}
-                                  className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-100 transition-colors cursor-pointer"
-                                >
-                                  <UserCheck size={13} /> View Employee
-                                </button>
-                              ) : isAlreadyInTraining ? (
-                                <button
-                                  type="button"
-                                  onClick={() => navigate('/manage-interviews?section=training')}
-                                  className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-blue-100 transition-colors cursor-pointer"
-                                >
-                                  <ArrowRight size={13} /> Training Stage
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleStartTraining(cand)}
-                                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-                                >
-                                  <ArrowRight size={13} /> Start Training
-                                </button>
-                              )}
                             </div>
                           </td>
                         </tr>

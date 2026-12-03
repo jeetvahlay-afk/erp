@@ -8,6 +8,8 @@ const Department = require('../models/Department');
 const BreakLog = require('../models/BreakLog');
 const Notification = require('../models/Notification');
 const Settings = require('../models/Settings');
+const Task = require('../models/Task');
+const WorkReport = require('../models/WorkReport');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const { startOfLogicalShiftDay, createFromIST, getISTComponents, isIsoDate, isIsoMonth } = require('../utils/date');
@@ -483,7 +485,9 @@ const employeeDashboard = async (user, query = {}) => {
   const weekStart = addDays(startOfDay(validDate), -6);
   const monthStart = startOfMonth(validDate);
   const yearStart = startOfYear(validDate);
-  const [employee, attendanceRows, todayAttendance, breaks, leaves, policy, payroll, notifications] = await Promise.all([
+  const reportIso = isIsoDate(query.date) ? query.date : todayIstIso;
+  const reportDateObj = reportIso ? new Date(`${reportIso}T00:00:00.000Z`) : startOfDay(validDate);
+  const [employee, attendanceRows, todayAttendance, breaks, leaves, policy, payroll, notifications, allTasks, todayWorkReport, recentWorkReports] = await Promise.all([
     User.findById(user._id).lean(),
     Attendance.find({ user: user._id, date: { $gte: yearStart } }).sort({ date: -1 }).lean(),
     Attendance.findOne({ user: user._id, date: today }).lean(),
@@ -492,6 +496,9 @@ const employeeDashboard = async (user, query = {}) => {
     getLeavePolicy(),
     Payroll.findOne({ user: user._id }).sort({ month: -1 }).lean(),
     Notification.find({ recipient: user._id }).sort({ createdAt: -1 }).limit(5).lean(),
+    Task.find({ assignee: user._id }).sort({ status: 1, dueDate: 1, createdAt: -1 }).limit(25).lean(),
+    WorkReport.findOne({ user: user._id, date: reportDateObj }).lean(),
+    WorkReport.find({ user: user._id }).sort({ date: -1 }).limit(7).lean(),
   ]);
   const approvedLeaves = leaves.filter((leave) => leave.status === 'Approved');
   const usedByType = approvedLeaves.reduce((map, leave) => {
@@ -528,6 +535,18 @@ const employeeDashboard = async (user, query = {}) => {
   const weekHours = sum(attendanceRows.filter((row) => new Date(row.date) >= weekStart).map(getRowHours));
   const monthHours = sum(attendanceRows.filter((row) => new Date(row.date) >= monthStart).map(getRowHours));
   const yearlyHours = sum(attendanceRows.map(getRowHours));
+  const taskList = Array.isArray(allTasks) ? allTasks : [];
+  const tasksSummary = {
+    total: taskList.length,
+    pending: taskList.filter((t) => t.status === 'pending').length,
+    inProgress: taskList.filter((t) => t.status === 'in progress').length,
+    completed: taskList.filter((t) => t.status === 'completed').length,
+  };
+  const prioritizedTasks = [
+    ...taskList.filter((t) => t.status !== 'completed'),
+    ...taskList.filter((t) => t.status === 'completed'),
+  ].slice(0, 8);
+
   return {
     view: 'employee', generatedAt: new Date(), employee,
     attendance: {
@@ -548,6 +567,13 @@ const employeeDashboard = async (user, query = {}) => {
       rejected: leaves.filter((leave) => leave.status === 'Rejected').length,
     },
     recentLeaves: leaves.slice(0, 5), payroll, notifications,
+    tasks: prioritizedTasks,
+    tasksSummary,
+    workReport: {
+      date: reportIso,
+      today: todayWorkReport || null,
+      recent: Array.isArray(recentWorkReports) ? recentWorkReports : [],
+    },
   };
 };
 

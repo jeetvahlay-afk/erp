@@ -20,7 +20,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import api from '../lib/api';
+import api, { getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
 
 export const getStageKeyForStatus = (status) => {
@@ -73,6 +73,37 @@ export const COMMON_REJECTION_REASONS = [
   'Candidate Declined / Opted Out',
   'Cultural & Behavioral Fit',
 ];
+
+export const TRAINING_EXTENSION_DAY_OPTIONS = [2, 4, 7, 8];
+
+export const TRAINING_EXTENSION_REASONS = [
+  'Needs Extra Practical Practice',
+  'Attendance / Health Recovery',
+  'Communication Improvement Needed',
+  'Slow Tool / Process Adaptation',
+  'Trainer Recommended 2nd Chance',
+];
+
+export const isCandidateTrainingEligibleForSecondChance = (candidate) => {
+  if (!candidate) return false;
+  const status = String(candidate.status || '').toLowerCase().trim();
+  const tStatus = String(candidate.trainingStatus || '').toLowerCase().trim();
+  const stage = String(candidate.stage || '').toLowerCase().trim();
+  const hasTrainingHistory = Boolean(
+    candidate.trainingStartDate ||
+    candidate.stageNotes?.training ||
+    (Array.isArray(candidate.trainingExtensions) && candidate.trainingExtensions.length > 0)
+  );
+  if (stage.includes('joined') || status === 'joined' || status.includes('probation') || tStatus.includes('probation')) {
+    return false;
+  }
+  return (
+    stage.includes('training') ||
+    ['ongoing', 'in training', 'training', 'extended training', 'ineligible', 'left', 'discontinued'].includes(status) ||
+    ['ongoing', 'in training', 'training', 'extended training', 'ineligible'].includes(tStatus) ||
+    hasTrainingHistory
+  );
+};
 
 export const getCandidateStageLevel = (candidate) => {
   if (!candidate) return 0;
@@ -137,15 +168,31 @@ const CandidateDetailsModal = ({
   onEdit,
   onDelete,
   onUpdate,
+  initialDecisionMode = null,
 }) => {
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
   const [movingRound, setMovingRound] = useState(false);
 
+  // Reject / 2nd Chance (Extend Training) modal state
+  const [decisionMode, setDecisionMode] = useState(initialDecisionMode);
+  const [rejectionReason, setRejectionReason] = useState(COMMON_REJECTION_REASONS[0]);
+  const [customRejectionNote, setCustomRejectionNote] = useState('');
+  const [extendDays, setExtendDays] = useState(4);
+  const [extendReason, setExtendReason] = useState('');
+  const [submittingDecision, setSubmittingDecision] = useState(false);
+
   const currentCandidateStageKey = getStageKeyForStatus(candidate?.status);
   const [activeNotesStage, setActiveNotesStage] = useState(currentCandidateStageKey);
   const [stageNotes, setStageNotes] = useState({});
+
+  useEffect(() => {
+    setDecisionMode(initialDecisionMode || null);
+    setExtendDays(4);
+    setExtendReason('');
+    setCustomRejectionNote('');
+  }, [candidate?._id, initialDecisionMode]);
 
   useEffect(() => {
     if (candidate) {
@@ -207,6 +254,11 @@ const CandidateDetailsModal = ({
   };
 
   const handleSaveNotes = async () => {
+    const confirmed = await feedback.confirm(
+      `Save stage notes for "${candidate.candidateName}"?`,
+      { title: 'Save Notes', confirmLabel: 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSavingNotes(true);
     try {
       const currentKey = getStageKeyForStatus(candidate.status);
@@ -259,6 +311,17 @@ const CandidateDetailsModal = ({
   };
 
   const handleSetAssessmentStatus = async (newStatus) => {
+    const isRejected = String(newStatus).toLowerCase() === 'red';
+    const confirmed = await feedback.confirm(
+      `Update assessment status of "${candidate.candidateName}" to "${newStatus}"?`,
+      {
+        title: 'Update Assessment Status',
+        confirmLabel: 'Update',
+        cancelLabel: 'Cancel',
+        tone: isRejected ? 'danger' : 'warning',
+      }
+    );
+    if (!confirmed) return;
     try {
       const { data } = await api.put(`/api/interviews/${candidate._id}`, {
         ...candidate,
@@ -275,6 +338,11 @@ const CandidateDetailsModal = ({
   const nextStage = getNextStageInfo();
 
   const handleNextRound = async () => {
+    const confirmed = await feedback.confirm(
+      `Advance "${candidate.candidateName}" to "${nextStage.nextStatus}"?`,
+      { title: 'Advance Candidate', confirmLabel: 'Advance', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setMovingRound(true);
     try {
       const nextKey = getStageKeyForStatus(nextStage.nextStatus);
@@ -302,14 +370,29 @@ const CandidateDetailsModal = ({
     }
   };
 
-  const handleReject = async () => {
-    const inputReason = window.prompt(
-      `Please provide the reason why "${candidate.candidateName}" is being rejected:`,
-      'Assessment score below criteria'
-    );
-    if (inputReason === null) return; // cancelled
+  const canGiveSecondChance = isCandidateTrainingEligibleForSecondChance(candidate);
+  const currentTrainingDays = Number(candidate?.trainingDurationDays) || 8;
+  const isRejectedOrDropped = ['rejected', 'ineligible', 'left', 'discontinued'].includes(
+    String(candidate?.status || '').toLowerCase().trim()
+  );
 
-    const fullReason = inputReason.trim() || 'Assessment score below criteria';
+  const openDecisionDialog = (mode) => {
+    setRejectionReason(COMMON_REJECTION_REASONS[0]);
+    setCustomRejectionNote('');
+    setExtendDays(4);
+    setExtendReason('');
+    setDecisionMode(mode);
+  };
+
+  const handleConfirmReject = async () => {
+    const fullReason = [rejectionReason, customRejectionNote.trim()].filter(Boolean).join(' — ');
+    const confirmed = await feedback.confirm(
+      `Mark "${candidate.candidateName}" as Rejected? Reason: ${fullReason}`,
+      { title: 'Confirm Rejection', confirmLabel: 'Reject Candidate', cancelLabel: 'Cancel', tone: 'danger' }
+    );
+    if (!confirmed) return;
+
+    setSubmittingDecision(true);
     try {
       const updatedStageNotes = { ...stageNotes, rejected: fullReason };
       const { data } = await api.put(`/api/interviews/${candidate._id}`, {
@@ -321,10 +404,45 @@ const CandidateDetailsModal = ({
         remarks: `[Rejected at ${candidate.stage || 'Recruitment'}] ${fullReason}`,
       });
       feedback.info('Candidate marked as Rejected');
+      setDecisionMode(null);
       if (onUpdate) onUpdate(data);
       if (onClose) onClose();
-    } catch {
-      feedback.error('Failed to update candidate status');
+    } catch (err) {
+      feedback.error(getApiError(err, 'Failed to update candidate status'));
+    } finally {
+      setSubmittingDecision(false);
+    }
+  };
+
+  const handleConfirmExtendTraining = async () => {
+    const cleanReason = extendReason.trim();
+    const numericDays = Math.min(Math.max(Number(extendDays) || 0, 1), 30);
+    if (!cleanReason || cleanReason.length < 2) {
+      feedback.error('Please enter a reason for extending training (2nd chance).');
+      return;
+    }
+    const newTotal = currentTrainingDays + numericDays;
+    const confirmed = await feedback.confirm(
+      `Extend training for "${candidate.candidateName}" by +${numericDays} day(s) (new target: ${newTotal} days) as a 2nd chance?`,
+      { title: 'Extend Training (2nd Chance)', confirmLabel: 'Grant 2nd Chance', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
+
+    setSubmittingDecision(true);
+    try {
+      const res = await api.post(`/api/interviews/${candidate._id}/probation-decision`, {
+        decision: 'extend',
+        extraDays: numericDays,
+        reason: cleanReason,
+      });
+      feedback.success(res.data?.message || `Training extended by ${numericDays} day(s).`);
+      setDecisionMode(null);
+      if (onUpdate) onUpdate(res.data?.candidate || candidate);
+      if (onClose) onClose();
+    } catch (err) {
+      feedback.error(getApiError(err, 'Failed to extend training period'));
+    } finally {
+      setSubmittingDecision(false);
     }
   };
 
@@ -875,30 +993,295 @@ const CandidateDetailsModal = ({
               </button>
             )}
 
-            {/* Bottom: Move to 1st Round / Next Stage & Reject */}
-            <div className="flex items-center gap-2.5 mt-auto">
-              <button
-                type="button"
-                disabled={movingRound}
-                onClick={handleNextRound}
-                style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-xl text-xs shadow-xs flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50"
-              >
-                <RotateCcw size={14} />
-                <span>{nextStage.label} →</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleReject}
-                className="border border-rose-200 dark:border-rose-900/60 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 font-semibold py-2.5 px-4 rounded-xl text-xs shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                <X size={14} />
-                <span>Reject</span>
-              </button>
+            {/* Bottom: Move to 1st Round / Next Stage, 2nd Chance & Reject */}
+            <div className="flex flex-wrap items-center gap-2 mt-auto">
+              {!isRejectedOrDropped && (
+                <button
+                  type="button"
+                  disabled={movingRound}
+                  onClick={handleNextRound}
+                  style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                  className="flex-1 min-w-[140px] bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-xl text-xs shadow-xs flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw size={14} />
+                  <span>{nextStage.label} →</span>
+                </button>
+              )}
+              {!isRejectedOrDropped && (
+                <button
+                  type="button"
+                  onClick={() => openDecisionDialog(canGiveSecondChance ? 'choose' : 'reject')}
+                  className="border border-rose-200 dark:border-rose-900/60 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 font-semibold py-2.5 px-4 rounded-xl text-xs shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <X size={14} />
+                  <span>Reject</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
       </div>
+
+      {/* Reject or Give 2nd Chance (Extend Training) Decision Dialog */}
+      {decisionMode && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submittingDecision) setDecisionMode(null);
+          }}
+        >
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-lg p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {decisionMode === 'choose'
+                    ? `Reject or Give 2nd Chance: ${candidate.candidateName}`
+                    : decisionMode === 'extend'
+                    ? `Extend Training (2nd Chance): ${candidate.candidateName}`
+                    : `Reject Candidate: ${candidate.candidateName}`}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {decisionMode === 'choose'
+                    ? `This candidate is in the ${currentTrainingDays}-day training stage. Choose whether to grant a 2nd chance or reject.`
+                    : decisionMode === 'extend'
+                    ? `Extend the ${currentTrainingDays}-day training target with extra days and record the reason.`
+                    : 'Record the reason for rejecting this candidate.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={submittingDecision}
+                onClick={() => setDecisionMode(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {decisionMode === 'choose' ? (
+              <div className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setDecisionMode('extend')}
+                    className="p-4 rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50/60 hover:bg-amber-100/70 dark:bg-amber-950/40 text-left space-y-1 transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-200">
+                      <RotateCcw size={15} />
+                      <span>Give 2nd Chance</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      Extend training by custom days and record the reason.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDecisionMode('reject')}
+                    className="p-4 rounded-2xl border-2 border-rose-200 dark:border-rose-900/60 bg-rose-50/50 hover:bg-rose-100/60 dark:bg-rose-950/30 text-left space-y-1 transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+                      <X size={15} />
+                      <span>Reject Candidate</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      Proceed with rejection and record reason.
+                    </p>
+                  </button>
+                </div>
+
+                <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setDecisionMode(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {canGiveSecondChance && !isRejectedOrDropped && (
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setDecisionMode('extend')}
+                      className={`py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        decisionMode === 'extend'
+                          ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      2nd Chance (Extend Training)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDecisionMode('reject')}
+                      className={`py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        decisionMode === 'reject'
+                          ? 'bg-white dark:bg-slate-900 text-rose-600 shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Reject Candidate
+                    </button>
+                  </div>
+                )}
+
+                {decisionMode === 'extend' ? (
+              <div className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Extend Training By (Days)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {TRAINING_EXTENSION_DAY_OPTIONS.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setExtendDays(d)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                          Number(extendDays) === d
+                            ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-400 text-amber-800 dark:text-amber-200'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        +{d} Days
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={extendDays}
+                      onChange={(e) => setExtendDays(e.target.value)}
+                      className="w-20 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white"
+                      aria-label="Custom extension days"
+                    />
+                  </div>
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium mt-1.5">
+                    Target updates from {currentTrainingDays} days to{' '}
+                    <strong>{currentTrainingDays + Math.min(Math.max(Number(extendDays) || 0, 1), 30)} days</strong>.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Quick Reasons
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TRAINING_EXTENSION_REASONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setExtendReason(r)}
+                        className={`text-[11px] px-2.5 py-1 rounded-lg border font-medium transition cursor-pointer ${
+                          extendReason === r
+                            ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 text-amber-800 dark:text-amber-200 font-semibold'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Reason for 2nd Chance <span className="text-rose-500">*</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={extendReason}
+                    onChange={(e) => setExtendReason(e.target.value)}
+                    placeholder="Explain why a 2nd chance is granted and what must improve during the extended training..."
+                    className="w-full bg-slate-50/60 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-500 resize-y"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    disabled={submittingDecision}
+                    onClick={() => setDecisionMode(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submittingDecision}
+                    onClick={handleConfirmExtendTraining}
+                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {submittingDecision ? 'Saving…' : 'Grant 2nd Chance & Extend'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Primary Reason
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMMON_REJECTION_REASONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setRejectionReason(r)}
+                        className={`text-[11px] px-2.5 py-1 rounded-lg border font-medium transition cursor-pointer ${
+                          rejectionReason === r
+                            ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 text-rose-700 dark:text-rose-300 font-semibold'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Detailed Rejection Notes
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={customRejectionNote}
+                    onChange={(e) => setCustomRejectionNote(e.target.value)}
+                    placeholder="Enter rejection reason and evaluation notes..."
+                    className="w-full bg-slate-50/60 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-rose-500 resize-y"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    disabled={submittingDecision}
+                    onClick={() => setDecisionMode(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submittingDecision}
+                    onClick={handleConfirmReject}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {submittingDecision ? 'Rejecting…' : 'Confirm Rejection'}
+                  </button>
+                </div>
+              </div>
+            )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 

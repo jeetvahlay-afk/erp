@@ -632,6 +632,16 @@ const EmployeeWorkspacePage = ({ type }) => {
   const handleCreateContent = async () => {
     if (!form.title.trim() || !form.body.trim()) { feedback.error('Title and description/body are required.'); return; }
     if (type === 'events' && !form.startsAt) { feedback.error('Start date is required for events.'); return; }
+    const confirmed = await feedback.confirm(
+      `Publish this ${type === 'announcements' ? 'announcement' : 'event'} "${form.title.trim()}"?`,
+      {
+        title: type === 'announcements' ? 'Publish Announcement' : 'Create Event',
+        confirmLabel: type === 'announcements' ? 'Publish' : 'Create',
+        cancelLabel: 'Cancel',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
     try {
       const payload = {
         title: form.title.trim(), body: form.body.trim(),

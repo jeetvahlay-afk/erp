@@ -14,8 +14,18 @@ describe('buildReminderPopupQueue', () => {
         formattedDate: '04 Dec 2026',
         times: ['11:30 AM'],
         milestones: [
-          { id: 'm1', text: '8-day training complete for Alice' },
-          { id: 'm2', text: '90-day probation review for Bob' },
+          {
+            id: 'm1',
+            kind: 'training_8',
+            link: '/interview/507f1f77bcf86cd799439011?action=probation-decision',
+            text: '8-day training complete for Alice',
+          },
+          {
+            id: 'm2',
+            kind: 'probation_90',
+            link: '/employee/507f1f77bcf86cd799439012?action=official-conversion',
+            text: '90-day probation review for Bob',
+          },
         ],
       },
       duePersonalReminders: [
@@ -33,7 +43,12 @@ describe('buildReminderPopupQueue', () => {
       'personal',
     ]);
     expect(queue[0].times).toEqual(['10:00 AM', '02:00 PM']);
+    expect(queue[0].link).toBe('/manage-interviews');
     expect(queue[1].times).toEqual(['11:30 AM']);
+    expect(queue[2].link).toBe('/interview/507f1f77bcf86cd799439011?action=probation-decision');
+    expect(queue[2].actionLabel).toBe('View Candidate');
+    expect(queue[3].link).toBe('/employee/507f1f77bcf86cd799439012?action=official-conversion');
+    expect(queue[3].actionLabel).toBe('View Employee');
     expect(queue[4].reminder._id).toBe('p1');
     expect(queue[5].reminder._id).toBe('p2');
   });

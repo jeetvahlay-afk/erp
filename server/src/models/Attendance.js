@@ -16,6 +16,8 @@ const attendanceSchema = new mongoose.Schema({
   lateCountInMonth: { type: Number, default: 0 },
   lateReason: { type: String, trim: true, maxlength: 2000 },
   lateReasonSubmittedAt: { type: Date },
+  earlyCheckoutReason: { type: String, trim: true, maxlength: 2000 },
+  earlyCheckoutReasonSubmittedAt: { type: Date },
   extendedUntil: { type: Date },
   overtimeExtensions: { type: Number, default: 0 },
   autoPunchedOut: { type: Boolean, default: false },

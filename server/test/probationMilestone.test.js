@@ -12,7 +12,10 @@ const User = require('../src/models/User');
 const Role = require('../src/models/Role');
 const Task = require('../src/models/Task');
 const Notification = require('../src/models/Notification');
+const AuditLog = require('../src/models/AuditLog');
+const Interview = require('../src/models/Interview');
 const RecruitmentManagement = require('../src/models/RecruitmentManagement');
+const { getHrPendingMilestones } = require('../src/services/joiningReminderService');
 
 test('probation milestone service exports all required helpers and handlers', () => {
   assert.equal(typeof checkTrainingDay8Milestones, 'function');
@@ -168,4 +171,161 @@ test('checkTrainingDay8Milestones notifies HR & department head and creates task
       && batch.some((n) => String(n.recipient) === String(deptHeadId) && n.message.includes(expectedMessage)),
     ),
   );
+});
+
+test('decideProbation extend grants 2nd chance with extra days and reason (even from Rejected status)', async (t) => {
+  const candidateId = new mongoose.Types.ObjectId();
+  const actorId = new mongoose.Types.ObjectId();
+  let savedCandidate = false;
+  let updatedTraineeQuery = null;
+
+  const mockCandidate = {
+    _id: candidateId,
+    candidateName: 'Priya Nair',
+    department: 'Engineering',
+    stage: 'Interview Candidate Updates',
+    status: 'Rejected',
+    trainingStatus: 'Ineligible',
+    trainingDurationDays: 8,
+    trainingDay8Notified: true,
+    trainingDay8NotifiedAt: new Date(),
+    trainingExtensions: [],
+    stageNotes: { rejected: 'Needs stronger pitch' },
+    convertedUserId: new mongoose.Types.ObjectId(),
+    async save() { savedCandidate = true; },
+  };
+
+  t.mock.method(Interview, 'findById', async () => mockCandidate);
+  t.mock.method(User, 'updateOne', async (query) => {
+    updatedTraineeQuery = query;
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(AuditLog, 'create', async () => ({}));
+  t.mock.method(RecruitmentManagement, 'find', async () => []);
+
+  const missingReasonReq = {
+    params: { id: String(candidateId) },
+    user: { _id: actorId, name: 'HR Lead', role: 'hr' },
+    body: { decision: 'extend', extraDays: 4, reason: ' ' },
+  };
+  const missingReasonRes = { json() {} };
+  await assert.rejects(
+    () => new Promise((resolve, reject) => {
+      interviewController.decideProbation(missingReasonReq, missingReasonRes, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    }),
+    (err) => err && err.statusCode === 400,
+  );
+
+  let responsePayload = null;
+  await new Promise((resolve, reject) => {
+    const req = {
+      params: { id: String(candidateId) },
+      user: { _id: actorId, name: 'HR Lead', role: 'hr' },
+      body: { decision: 'extend', extraDays: 4, reason: 'Needs 4 more days to pass mock calls' },
+    };
+    const res = {
+      json(data) {
+        responsePayload = data;
+        resolve();
+      },
+    };
+    interviewController.decideProbation(req, res, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+
+  assert.equal(savedCandidate, true);
+  assert.equal(mockCandidate.status, 'Ongoing');
+  assert.equal(mockCandidate.stage, 'Training Candidates');
+  assert.equal(mockCandidate.trainingStatus, 'Extended Training');
+  assert.equal(mockCandidate.trainingDay8Decision, 'Extended Training');
+  assert.equal(mockCandidate.trainingDurationDays, 12);
+  assert.equal(mockCandidate.trainingDay8Notified, false);
+  assert.equal(mockCandidate.trainingExtensions.length, 1);
+  assert.equal(mockCandidate.trainingExtensions[0].extraDays, 4);
+  assert.equal(mockCandidate.trainingExtensions[0].newDurationDays, 12);
+  assert.equal(mockCandidate.trainingExtensions[0].reason, 'Needs 4 more days to pass mock calls');
+  assert.ok(mockCandidate.stageNotes.training.includes('2ND CHANCE (+4d'));
+  assert.equal(updatedTraineeQuery.employmentType, 'Intern');
+  assert.ok(responsePayload?.message?.includes('12 days'));
+  await new Promise((resolve) => setImmediate(resolve));
+});
+
+test('checkTrainingDay8Milestones waits until extended trainingDurationDays elapse', async (t) => {
+  const candidateId = new mongoose.Types.ObjectId();
+  const hrId = new mongoose.Types.ObjectId();
+  const nineDaysAgo = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000);
+  const createdTasks = [];
+  let saved = false;
+
+  const extendedCandidate = {
+    _id: candidateId,
+    candidateName: 'Priya Nair',
+    department: 'Engineering',
+    stage: 'Training Candidates',
+    status: 'Ongoing',
+    trainingStartDate: nineDaysAgo,
+    trainingDurationDays: 12,
+    trainingDay8Notified: false,
+    async save() { saved = true; },
+  };
+
+  t.mock.method(RecruitmentManagement, 'find', async () => [extendedCandidate]);
+  t.mock.method(Role, 'find', () => ({ distinct: async () => [] }));
+  t.mock.method(User, 'find', (query) => {
+    if (query?.$or) return { select: () => ({ lean: async () => [{ _id: hrId, role: 'hr' }] }) };
+    if (query?.role) return { distinct: async () => [] };
+    return { select: () => ({ lean: async () => [] }) };
+  });
+  t.mock.method(Notification, 'insertMany', async (docs) => docs);
+  t.mock.method(Task, 'create', async (doc) => {
+    createdTasks.push(doc);
+    return doc;
+  });
+
+  await checkTrainingDay8Milestones();
+  assert.equal(saved, false);
+  assert.equal(createdTasks.length, 0);
+
+  extendedCandidate.trainingStartDate = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000);
+  await checkTrainingDay8Milestones();
+  assert.equal(saved, true);
+  assert.equal(extendedCandidate.trainingDay8Notified, true);
+  assert.equal(createdTasks.length, 1);
+  assert.ok(createdTasks[0].title.includes('12-Day Training'));
+  assert.ok(createdTasks[0].description.includes('12 days of extended training'));
+});
+
+test('getHrPendingMilestones formats extended training day counts cleanly', async (t) => {
+  const userId = new mongoose.Types.ObjectId();
+  const candidateId = new mongoose.Types.ObjectId();
+  t.mock.method(Task, 'find', () => ({
+    select: () => ({
+      sort: () => ({
+        lean: async () => [
+          {
+            _id: new mongoose.Types.ObjectId(),
+            title: 'Review 12-Day Training: Priya Nair',
+            description: `Review at /interview/${candidateId}?action=probation-decision`,
+            status: 'pending',
+          },
+        ],
+      }),
+    }),
+  }));
+  t.mock.method(Notification, 'find', () => ({
+    select: () => ({
+      sort: () => ({
+        lean: async () => [],
+      }),
+    }),
+  }));
+
+  const milestones = await getHrPendingMilestones(userId);
+  assert.equal(milestones.length, 1);
+  assert.equal(milestones[0].text, "Priya Nair's 12 days training is completed.");
 });

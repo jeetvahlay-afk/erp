@@ -98,7 +98,7 @@ const ManageShift = () => {
     }
   };
 
-  const saveShift = () => {
+  const saveShift = async () => {
     if (!editing.shiftName.trim() || !editing.startTime || !editing.endTime) {
       feedback.error('Shift name, start time, and end time are required.');
       return;
@@ -107,7 +107,13 @@ const ManageShift = () => {
       ...editing,
       gracePeriod: editing.gracePeriod === '' || editing.gracePeriod === undefined ? 15 : Number(editing.gracePeriod),
     };
-    const next = shifts.some((shift) => shift.id === cleanShift.id)
+    const isUpdate = shifts.some((shift) => shift.id === cleanShift.id);
+    const confirmed = await feedback.confirm(
+      isUpdate ? `Save updates to shift "${cleanShift.shiftName.trim()}"?` : `Create shift "${cleanShift.shiftName.trim()}"?`,
+      { title: isUpdate ? 'Update Shift' : 'Create Shift', confirmLabel: isUpdate ? 'Save' : 'Create', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
+    const next = isUpdate
       ? shifts.map((shift) => (shift.id === cleanShift.id ? cleanShift : shift))
       : [...shifts, cleanShift];
     persist(next.sort((a, b) => a.startTime.localeCompare(b.startTime)));
@@ -144,6 +150,11 @@ const ManageShift = () => {
 
   const saveAssignments = async () => {
     if (!assigning) return;
+    const confirmed = await feedback.confirm(
+      `Update shift assignments for "${assigning.shiftName || 'this shift'}" (${selectedEmployees.length} employee(s) selected)?`,
+      { title: 'Save Shift Assignments', confirmLabel: 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setState((current) => ({ ...current, saving: true }));
     try {
       await api.post('/api/users/bulk-shift', {

@@ -84,6 +84,11 @@ const ManageRoutes = () => {
   };
 
   const save = async () => {
+    const confirmed = await feedback.confirm(
+      `Save route access updates for "${selected?.name || 'this user'}"?`,
+      { title: 'Save Route Access', confirmLabel: 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSaving(true);
     try {
       const { data } = await api.put(`/api/users/${selected._id}`, { allowedRoutes: routes });

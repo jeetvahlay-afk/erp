@@ -28,6 +28,8 @@ export const buildReminderPopupQueue = ({
           title: 'Today is a Joining Date',
           dateLabel: hrReminder.todayFormattedDate || hrReminder.todayDate || 'Today',
           times: todayTimes,
+          link: '/manage-interviews',
+          actionLabel: 'Open Interviews',
         });
       }
     }
@@ -46,6 +48,8 @@ export const buildReminderPopupQueue = ({
           title: 'Tomorrow is a Joining Date',
           dateLabel: hrReminder.formattedDate || hrReminder.tomorrowDate || 'Tomorrow',
           times: tomorrowTimes,
+          link: '/manage-interviews',
+          actionLabel: 'Open Interviews',
         });
       }
     }
@@ -54,12 +58,16 @@ export const buildReminderPopupQueue = ({
       const token = milestone.id || milestone.text || '';
       const dismissKey = getHrItemDismissKey(userId, 'milestone', token);
       if (!isDismissed(dismissKey)) {
+        const isTraining = milestone.kind === 'training_8';
         queue.push({
           key: dismissKey,
           dismissKey,
           kind: 'hr-milestone',
-          title: 'Training & Probation Update',
+          milestoneKind: milestone.kind,
+          title: isTraining ? '8-Day Training Completed' : '90-Day Probation Completed',
           text: milestone.text || '',
+          link: milestone.link || (isTraining ? '/manage-interviews' : '/manage-employee'),
+          actionLabel: isTraining ? 'View Candidate' : 'View Employee',
         });
       }
     }

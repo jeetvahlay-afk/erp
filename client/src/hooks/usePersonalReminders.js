@@ -48,11 +48,12 @@ export const usePersonalReminders = ({ userId = null, pollIntervalMs = 30000 } =
   }, [userId]);
 
   const createReminder = useCallback(
-    async ({ remindAt, description = '' }) => {
+    async ({ remindAt, reason = '', description = '' }) => {
       setSaving(true);
       try {
         const res = await api.post('/api/reminders', {
           remindAt,
+          reason: String(reason || '').trim(),
           description: String(description || '').trim(),
         });
         feedback.success('Personal reminder saved');

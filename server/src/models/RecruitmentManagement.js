@@ -94,6 +94,19 @@ const uploadedDocSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const trainingExtensionSchema = new mongoose.Schema(
+  {
+    extendedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    extendedByName: { type: String, trim: true, maxlength: 120 },
+    extendedAt: { type: Date, default: Date.now },
+    extraDays: { type: Number, required: true, min: 1, max: 60 },
+    previousDurationDays: { type: Number, min: 1, max: 180 },
+    newDurationDays: { type: Number, min: 1, max: 180 },
+    reason: { type: String, trim: true, maxlength: 1000 },
+  },
+  { _id: false }
+);
+
 const preJoiningDataSchema = new mongoose.Schema(
   {
     // Step 1: Personal, Medical & Emergency Contact Info
@@ -203,6 +216,8 @@ const recruitmentManagementSchema = new mongoose.Schema(
     candidateJoinedOn: { type: Date },
     trainingStatus: { type: String, trim: true, maxlength: 120 },
     trainingStartDate: { type: Date, index: true },
+    trainingDurationDays: { type: Number, default: 8, min: 1, max: 90 },
+    trainingExtensions: { type: [trainingExtensionSchema], default: [] },
     trainingDay8Notified: { type: Boolean, default: false, index: true },
     trainingDay8NotifiedAt: { type: Date },
     trainingDay8Decision: { type: String, enum: ['Pending', 'Moved to Probation', 'Extended Training', 'Completed', 'Ineligible'], default: 'Pending' },

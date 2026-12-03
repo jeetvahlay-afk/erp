@@ -7,8 +7,12 @@ process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/team
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-with-at-least-thirty-two-characters';
 
 const Attendance = require('../src/models/Attendance');
+const BreakLog = require('../src/models/BreakLog');
+const Notification = require('../src/models/Notification');
+const AuditLog = require('../src/models/AuditLog');
 const Settings = require('../src/models/Settings');
-const { resolveShiftDetails, getShiftStatus } = require('../src/controllers/attendanceController');
+const User = require('../src/models/User');
+const { resolveShiftDetails, getShiftStatus, punchInOut } = require('../src/controllers/attendanceController');
 const { getISTComponents } = require('../src/utils/date');
 
 test('Attendance model: 3rd late penalty cuts 4.5 hours and sets status to Half Day', async () => {
@@ -157,4 +161,55 @@ test('getShiftStatus reports isEarlyCheckout true when shift completed under 7.5
   assert.equal(payload.isShiftCompleted, true);
   assert.equal(payload.isEarlyCheckout, true);
   assert.equal(payload.status, 'Present');
+});
+
+test('punchInOut requires earlyCheckoutReason when checking out under 7.5 hours and saves it when provided', async (t) => {
+  const userId = new mongoose.Types.ObjectId();
+  const loginTime = new Date(Date.now() - 3 * 3600000);
+  let savedRecord = false;
+  const mockRecord = {
+    _id: new mongoose.Types.ObjectId(),
+    user: userId,
+    loginTime,
+    logoutTime: null,
+    isLateCheckIn: false,
+    isLatePenalty: false,
+    isManualOverride: false,
+    async save() { savedRecord = true; },
+    async populate() { return this; },
+    toObject() { return { ...this }; },
+  };
+
+  t.mock.method(Settings, 'findOne', () => ({ lean: async () => ({ config: [] }) }));
+  t.mock.method(Attendance, 'find', () => ({
+    populate: async () => [],
+    lean: async () => [],
+  }));
+  t.mock.method(Attendance, 'findOne', async () => mockRecord);
+  t.mock.method(BreakLog, 'findOne', async () => null);
+  t.mock.method(BreakLog, 'find', () => ({ lean: async () => [] }));
+  t.mock.method(AuditLog, 'create', async () => ({}));
+  t.mock.method(User, 'find', () => ({ select: () => ({ lean: async () => [] }), lean: async () => [] }));
+  t.mock.method(Notification, 'insertMany', async (docs) => docs);
+
+  const invokePunch = (body) => new Promise((resolve, reject) => {
+    const req = { user: { _id: userId, name: 'Demo Emp', role: 'user', shift: '' }, body };
+    const res = { json: resolve };
+    punchInOut(req, res, (err) => {
+      if (err) reject(err);
+    });
+  });
+
+  await assert.rejects(
+    invokePunch({ action: 'out' }),
+    (err) => err && err.statusCode === 400 && err.code === 'EARLY_CHECKOUT_REASON_REQUIRED'
+  );
+  assert.equal(savedRecord, false);
+
+  mockRecord.logoutTime = null;
+  const result = await invokePunch({ action: 'out', earlyCheckoutReason: 'Medical appointment scheduled in afternoon' });
+  assert.equal(savedRecord, true);
+  assert.equal(mockRecord.isEarlyCheckout, true);
+  assert.equal(mockRecord.earlyCheckoutReason, 'Medical appointment scheduled in afternoon');
+  assert.ok(result.record);
 });

@@ -261,6 +261,13 @@ export default function SalarySlipModal({
       feedback.error('Select an employee before saving a salary slip.');
       return null;
     }
+    if (!silent) {
+      const confirmed = await feedback.confirm(
+        `Save salary slip for "${employee.name}" (${MONTH_NAMES[month]} ${year})?`,
+        { title: 'Save Salary Slip', confirmLabel: 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+      );
+      if (!confirmed) return null;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -313,6 +320,11 @@ export default function SalarySlipModal({
   };
 
   const handleEmailSlip = async () => {
+    const confirmed = await feedback.confirm(
+      `Email salary slip (${MONTH_NAMES[month]} ${year}) to ${employee?.email || employee?.name || 'this employee'}?`,
+      { title: 'Email Salary Slip', confirmLabel: 'Send Email', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSendingEmail(true);
     try {
       let idToEmail = savedRecordId;

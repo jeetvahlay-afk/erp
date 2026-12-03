@@ -69,6 +69,11 @@ const MyWorkReport = () => {
   };
 
   const save = async () => {
+    const confirmed = await feedback.confirm(
+      `Save daily work report for ${form?.date || 'this date'}?`,
+      { title: 'Save Work Report', confirmLabel: 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSaving(true);
     try {
       await api.put('/api/work-reports/me', form);

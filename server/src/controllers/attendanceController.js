@@ -308,6 +308,7 @@ const punchInOut = asyncHandler(async (req, res) => {
   await autoResolveMissingPunches(req);
   const action = req.body.action || 'auto';
   const lateReason = req.body.lateReason ? String(req.body.lateReason).trim() : '';
+  const earlyCheckoutReason = req.body.earlyCheckoutReason ? String(req.body.earlyCheckoutReason).trim() : '';
   validators.enumValue(action, ['in', 'out', 'auto'], 'action');
   const shiftDetails = await resolveShiftDetails(req.user);
   const logicalDate = shiftDetails.logicalDate;
@@ -423,6 +424,18 @@ const punchInOut = asyncHandler(async (req, res) => {
     record.totalHours = Math.max(0, grossHours - penalty);
     record.isEarlyCheckout = !record.isManualOverride && grossHours < EARLY_CHECKOUT_MIN_HOURS;
 
+    if (record.isEarlyCheckout) {
+      if (!earlyCheckoutReason || earlyCheckoutReason.length < 5) {
+        throw new AppError(
+          'A valid explanation is required for early check-out (under 7.5 working hours). Please submit your reason.',
+          400,
+          'EARLY_CHECKOUT_REASON_REQUIRED'
+        );
+      }
+      record.earlyCheckoutReason = earlyCheckoutReason;
+      record.earlyCheckoutReasonSubmittedAt = record.logoutTime;
+    }
+
     if (record.isLatePenalty) {
       record.status = 'Half Day';
     } else if (record.isLateCheckIn) {
@@ -435,6 +448,7 @@ const punchInOut = asyncHandler(async (req, res) => {
       totalHours: record.totalHours,
       grossHours: record.grossHours,
       isEarlyCheckout: record.isEarlyCheckout,
+      earlyCheckoutReason: record.earlyCheckoutReason || undefined,
       isLatePenalty: record.isLatePenalty,
       status: record.status,
     });
@@ -476,6 +490,8 @@ const punchInOut = asyncHandler(async (req, res) => {
       penaltyDeductionHours: record.penaltyDeductionHours,
       lateCountInMonth: record.lateCountInMonth,
       lateReason: record.lateReason || undefined,
+      isEarlyCheckout: Boolean(record.isEarlyCheckout),
+      earlyCheckoutReason: record.earlyCheckoutReason || undefined,
     },
   });
 
@@ -493,6 +509,24 @@ const punchInOut = asyncHandler(async (req, res) => {
         userName: req.user.name,
         lateMinutes: record.lateMinutes,
         lateReason: record.lateReason,
+      },
+    });
+  }
+
+  if (resolvedAction === 'out' && record.isEarlyCheckout && record.earlyCheckoutReason) {
+    await dispatchNotifications({
+      roles: ['admin', 'super admin', 'hr'],
+      title: `Early Check-Out: ${req.user.name}`,
+      message: `${req.user.name} checked out early (${Number(record.grossHours || 0).toFixed(2)}h worked). Reason: "${record.earlyCheckoutReason}".`,
+      type: 'warning',
+      link: '/attendance',
+      createdBy: req.user._id,
+      metadata: {
+        attendanceId: record._id,
+        userId: req.user._id,
+        userName: req.user.name,
+        grossHours: record.grossHours,
+        earlyCheckoutReason: record.earlyCheckoutReason,
       },
     });
   }
@@ -601,6 +635,8 @@ const getShiftStatus = asyncHandler(async (req, res) => {
     isPunchedIn,
     isShiftCompleted,
     isEarlyCheckout,
+    earlyCheckoutReason: record?.earlyCheckoutReason || null,
+    earlyCheckoutMinHours: EARLY_CHECKOUT_MIN_HOURS,
     totalHours,
     grossHours: record?.grossHours || totalHours,
     status: record?.status || null,

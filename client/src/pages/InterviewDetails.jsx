@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Clock,
   Copy,
   Download,
   Edit3,
@@ -20,6 +21,7 @@ import {
   MessageCircle,
   Phone,
   PhoneCall,
+  RotateCcw,
   Save,
   Sparkles,
   Trash2,
@@ -42,38 +44,19 @@ import {
   BASE_STAGE_DEFINITIONS,
   REJECTION_STAGE_DEF,
   COMMON_REJECTION_REASONS,
+  TRAINING_EXTENSION_DAY_OPTIONS,
+  TRAINING_EXTENSION_REASONS,
+  isCandidateTrainingEligibleForSecondChance,
 } from '../components/CandidateDetailsModal';
 
 const STAGE_DEFINITIONS = BASE_STAGE_DEFINITIONS;
 
 const getStatusTone = (status) => {
   const norm = String(status || '').toLowerCase().trim();
-  if (norm.includes('new candidate')) return 'info';
-  if (norm.includes('interview scheduled') || norm === 'scheduled') return 'primary';
-  if (norm.includes('reschedule')) return 'warning';
-  if (norm.includes('no response') || norm.includes('no respones')) return 'neutral';
-  if (norm === 'pending' || norm.includes('pending')) return 'warning';
-  if (norm === 'running' || norm.includes('running')) return 'info';
-  if (norm === 'red' || norm.includes('red')) return 'danger';
-  if (norm === 'yellow' || norm.includes('yellow')) return 'warning';
-  if (norm === 'green' || norm.includes('green')) return 'success';
-  if (norm.includes('assessment')) return 'accent';
-  if (norm.includes('1st round')) return 'info';
-  if (norm.includes('2nd round')) return 'primary';
-  if (norm.includes('selected')) return 'success';
-  if (norm.includes('rejected')) return 'danger';
-  if (norm.includes('probation')) return 'amber';
-  if (norm.includes('ongoing') || norm.includes('in training') || norm.includes('training')) return 'primary';
-  if (norm.includes('completed') || norm.includes('joined')) return 'success';
-  if (norm.includes('ineligible') || norm.includes('left') || norm.includes('discontinued')) return 'danger';
-  return 'neutral';
-};
-
-const getInitials = (name) => {
-  if (!name) return 'C';
-  const parts = String(name).trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  if (norm.includes('reschedule') || norm === 'pending' || norm.includes('pending') || norm.includes('yellow') || norm.includes('probation')) return 'warning';
+  if (norm.includes('green') || norm.includes('selected') || norm.includes('completed') || norm.includes('joined')) return 'success';
+  if (norm.includes('red') || norm.includes('rejected') || norm.includes('ineligible') || norm.includes('left') || norm.includes('discontinued')) return 'danger';
+  return 'info';
 };
 
 const InterviewDetails = () => {
@@ -95,21 +78,36 @@ const InterviewDetails = () => {
   const [savingNotes, setSavingNotes] = useState(false);
   const [advancingStage, setAdvancingStage] = useState(false);
 
-  // Reject candidate modal
+  // Reject / 2nd Chance (Extend Training) modal
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
+  const [decisionModalMode, setDecisionModalMode] = useState('reject'); // 'reject' | 'extend'
   const [rejectionReason, setRejectionReason] = useState('Assessment Score Below Criteria');
   const [customRejectionNote, setCustomRejectionNote] = useState('');
+  const [extendDays, setExtendDays] = useState(4);
+  const [extendReason, setExtendReason] = useState('');
   const [savingReject, setSavingReject] = useState(false);
   const [probationDeciding, setProbationDeciding] = useState(false);
 
-  const handleProbationDecision = async (decision) => {
+  const handleProbationDecision = async (decision, extraPayload = {}) => {
+    const label = decision === 'probation'
+      ? 'move this candidate to Probation'
+      : decision === 'extend'
+      ? `extend training for "${interview.candidateName}" by +${extraPayload.extraDays || 4} day(s)`
+      : `record decision "${decision}"`;
+    const confirmed = await feedback.confirm(
+      `Are you sure you want to ${label} for "${interview.candidateName}"?`,
+      { title: 'Confirm Training Decision', confirmLabel: 'Confirm', cancelLabel: 'Cancel', tone: decision === 'ineligible' ? 'danger' : 'warning' }
+    );
+    if (!confirmed) return;
     setProbationDeciding(true);
     try {
       const res = await api.post(`/api/interviews/${interview._id}/probation-decision`, {
         decision,
+        ...extraPayload,
       });
       setInterview(res.data?.candidate || { ...interview, status: decision === 'probation' ? 'Moved to Probation' : interview.status });
       feedback.success(res.data?.message || 'Decision recorded successfully');
+      setRejectModalOpen(false);
       loadInterview();
     } catch (err) {
       feedback.error(getApiError(err, 'Failed to record probation decision'));
@@ -189,6 +187,17 @@ const InterviewDetails = () => {
   };
 
   const handleSetAssessmentStatus = async (newStatus) => {
+    const isRejected = String(newStatus).toLowerCase() === 'red';
+    const confirmed = await feedback.confirm(
+      `Update assessment status of "${interview.candidateName}" to "${newStatus}"?`,
+      {
+        title: 'Update Assessment Status',
+        confirmLabel: 'Update',
+        cancelLabel: 'Cancel',
+        tone: isRejected ? 'danger' : 'warning',
+      }
+    );
+    if (!confirmed) return;
     try {
       const { data } = await api.put(`/api/interviews/${interview._id}`, {
         ...interview,
@@ -203,6 +212,11 @@ const InterviewDetails = () => {
   };
 
   const handleSaveNotes = async () => {
+    const confirmed = await feedback.confirm(
+      `Save interview notes for "${interview.candidateName}"?`,
+      { title: 'Save Notes', confirmLabel: 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSavingNotes(true);
     try {
       const currentNote = stageNotes[activeNotesStage] || '';
@@ -230,6 +244,11 @@ const InterviewDetails = () => {
 
   const handleAdvanceStage = async () => {
     const nextStage = getNextStageInfo();
+    const confirmed = await feedback.confirm(
+      `Advance "${interview.candidateName}" to "${nextStage.nextStatus}"?`,
+      { title: 'Advance Stage', confirmLabel: 'Advance', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setAdvancingStage(true);
     try {
       const nextKey = getStageKeyForStatus(nextStage.nextStatus);
@@ -256,15 +275,34 @@ const InterviewDetails = () => {
   };
 
   const handleOpenRejectModal = () => {
+    setDecisionModalMode(canExtendTraining ? 'choose' : 'reject');
     setRejectionReason('Assessment Score Below Criteria');
     setCustomRejectionNote('');
+    setExtendDays(4);
+    setExtendReason('');
     setRejectModalOpen(true);
   };
 
+  const handleConfirmExtendTraining = async () => {
+    const cleanReason = extendReason.trim();
+    const numericDays = Math.min(Math.max(Number(extendDays) || 0, 1), 30);
+    if (!cleanReason || cleanReason.length < 2) {
+      feedback.error('Please enter a reason for giving a 2nd chance and extending training.');
+      return;
+    }
+    await handleProbationDecision('extend', { extraDays: numericDays, reason: cleanReason });
+  };
+
   const handleConfirmReject = async () => {
+    const fullReason = [rejectionReason, customRejectionNote.trim()].filter(Boolean).join(' — ');
+    const confirmed = await feedback.confirm(
+      `Mark "${interview.candidateName}" as Rejected?`,
+      { title: 'Confirm Rejection', confirmLabel: 'Reject Candidate', cancelLabel: 'Cancel', tone: 'danger' }
+    );
+    if (!confirmed) return;
+
     setSavingReject(true);
     try {
-      const fullReason = [rejectionReason, customRejectionNote.trim()].filter(Boolean).join(' — ');
       const updatedStageNotes = {
         ...stageNotes,
         rejected: fullReason,
@@ -292,7 +330,11 @@ const InterviewDetails = () => {
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(`Permanently delete candidate "${interview.candidateName}"?`)) return;
+    const confirmed = await feedback.confirm(
+      `Permanently delete candidate "${interview.candidateName}"? This cannot be undone.`,
+      { title: 'Delete Candidate', confirmLabel: 'Delete', cancelLabel: 'Cancel', tone: 'danger' }
+    );
+    if (!confirmed) return;
     try {
       await api.delete(`/api/interviews/${interview._id}`);
       feedback.success('Candidate deleted successfully');
@@ -326,14 +368,24 @@ const InterviewDetails = () => {
     interview?.candidateJoinedOn ||
     interview?.joiningDateProvided ||
     interview?.entryDate;
+  const trainingTargetDays = Math.max(1, Number(interview?.trainingDurationDays) || 8);
+  const canExtendTraining = isCandidateTrainingEligibleForSecondChance(interview);
+  const isDroppedOrRejected = ['rejected', 'ineligible', 'left', 'discontinued'].includes(
+    String(interview?.status || '').toLowerCase().trim()
+  );
   const isTrainingStage =
-    String(interview?.stage || '').toLowerCase().includes('training') ||
-    String(interview?.status || '').toLowerCase().includes('training') ||
-    String(interview?.status || '').toLowerCase().includes('ongoing');
+    !isDroppedOrRejected &&
+    (String(interview?.stage || '').toLowerCase().includes('training') ||
+      String(interview?.status || '').toLowerCase().includes('training') ||
+      String(interview?.status || '').toLowerCase().includes('ongoing'));
   const isProbationStatus = String(interview?.status || '').toLowerCase().includes('probation');
   const daysInTraining = trainingStart
     ? Math.max(0, Math.floor((now - new Date(trainingStart).getTime()) / (24 * 60 * 60 * 1000)))
     : 0;
+
+  const isJoinedOrCompleted = ['joined', 'completed'].includes(
+    String(interview?.status || '').toLowerCase().trim()
+  );
 
   return (
     <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-4.5 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-16">
@@ -341,67 +393,81 @@ const InterviewDetails = () => {
       {/* 1. RECRUITMENT CANDIDATE DOSSIER HERO BANNER                              */}
       {/* Purpose-built for Recruitment & Talent Acquisition, distinct from Employee */}
       {/* ========================================================================= */}
-      <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 sm:p-6 space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          {/* Candidate Dossier Identity Badge */}
-          <div className="flex items-start sm:items-center gap-4">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-700 text-white font-extrabold text-2xl flex items-center justify-center shadow-lg ring-4 ring-blue-50 dark:ring-blue-950/50 shrink-0">
-              {getInitials(interview.candidateName)}
-            </div>
-
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <span className="text-[10px] uppercase font-black tracking-widest px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                  Talent Dossier
-                </span>
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                  {interview.candidateName}
-                </h1>
+      <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
+        <div
+          className="h-1.5 w-full"
+          style={{
+            background:
+              'linear-gradient(90deg, var(--erp-primary, #2563eb) 0%, #6366f1 55%, #10b981 100%)',
+          }}
+        />
+        <div className="p-4 sm:p-6 space-y-5 bg-gradient-to-br from-slate-50/60 via-white to-white dark:from-slate-900/40 dark:via-[#111827] dark:to-[#111827]">
+        {/* Hero Header: Identity + Metadata on Left, Action Toolbar Centered on Right */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-2.5 min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 text-[11px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-full leading-none bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--erp-primary,#2563eb)]" />
+                Talent Dossier
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const cCode = interview.candidateCode || interview.candidateReference;
+                  if (cCode) {
+                    navigator.clipboard.writeText(cCode);
+                    feedback.success(`Candidate ID copied: ${cCode}`);
+                  }
+                }}
+                title="Copy Candidate ID"
+                className="font-mono text-[11px] font-bold px-2.5 py-1 rounded-full leading-none bg-blue-50/90 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 inline-flex items-center gap-1.5 hover:bg-blue-100 transition cursor-pointer shrink-0"
+              >
+                <span>{interview.candidateCode || interview.candidateReference || 'WK-CANDIDATE'}</span>
+                <Copy size={11} className="text-blue-500" />
+              </button>
+              {interview.convertedUserId && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const cCode = interview.candidateCode || interview.candidateReference;
-                    if (cCode) {
-                      navigator.clipboard.writeText(cCode);
-                      feedback.success(`Candidate ID copied: ${cCode}`);
-                    }
-                  }}
-                  title="Copy Candidate ID"
-                  className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center gap-1.5 hover:bg-blue-100 transition cursor-pointer"
+                  onClick={() => navigate(`/employee/${interview.convertedUserId}`)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full leading-none bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition cursor-pointer shrink-0"
                 >
-                  <span>{interview.candidateCode || interview.candidateReference || 'WK-CANDIDATE'}</span>
-                  <Copy size={11} className="text-blue-500" />
+                  <span>Employee Profile</span>
+                  <ChevronRight size={12} />
                 </button>
-                <StatusBadge tone={getStatusTone(interview.status)}>
-                  {interview.status}
-                </StatusBadge>
-              </div>
+              )}
+            </div>
 
-              <div className="flex items-center gap-3.5 flex-wrap text-xs text-slate-500 dark:text-slate-400">
-                <span className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
-                  <Briefcase size={14} className="text-blue-500" />
-                  {interview.candidatePost || 'Applied Position'}
-                </span>
-                <span>•</span>
-                <span className="flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
-                  <Building size={14} className="text-slate-400" />
-                  {interview.department || 'Technology'} ({interview.branch || 'Ahmedabad Drive'})
-                </span>
-                <span>•</span>
-                <span className="flex items-center gap-1.5">
-                  <Calendar size={14} className="text-slate-400" />
-                  Registered {formatDate(interview.entryDate || interview.createdAt)}
-                </span>
-              </div>
+            <div className="flex items-center gap-3 flex-wrap">
+              <h1 className="text-2xl sm:text-[26px] font-extrabold text-slate-900 dark:text-white tracking-tight leading-tight">
+                {interview.candidateName}
+              </h1>
+              <StatusBadge tone={getStatusTone(interview.status)}>
+                {interview.status}
+              </StatusBadge>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap text-xs text-slate-600 dark:text-slate-300">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800/70 font-semibold text-slate-800 dark:text-slate-100 border border-slate-200/60 dark:border-slate-700/70">
+                <Briefcase size={13} className="text-blue-500 shrink-0" />
+                {interview.candidatePost || 'Applied Position'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800/70 font-medium border border-slate-200/60 dark:border-slate-700/70">
+                <Building size={13} className="text-slate-400 shrink-0" />
+                {interview.department || 'Technology'} · {interview.branch || 'Ahmedabad Drive'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800/70 font-medium border border-slate-200/60 dark:border-slate-700/70">
+                <Calendar size={13} className="text-slate-400 shrink-0" />
+                Registered {formatDate(interview.entryDate || interview.createdAt)}
+              </span>
             </div>
           </div>
 
           {/* Recruiter Command Action Toolbar */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+          <div className="flex items-center lg:justify-end gap-2 flex-wrap shrink-0">
             <button
               type="button"
               onClick={() => navigate('/manage-interviews')}
-              className="border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold shadow-2xs flex items-center gap-1.5 cursor-pointer transition"
+              className="h-9 border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 rounded-xl px-3.5 text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
             >
               <ArrowLeft size={14} className="text-slate-500" />
               <span>Back</span>
@@ -410,30 +476,30 @@ const InterviewDetails = () => {
             <button
               type="button"
               onClick={() => navigate(`/edit-candidate/${interview._id}`)}
-              className="border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold shadow-2xs flex items-center gap-1.5 cursor-pointer transition"
+              className="h-9 border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 rounded-xl px-3.5 text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
             >
               <Edit3 size={14} />
               <span>Edit Candidate</span>
             </button>
 
-            {interview.status !== 'Rejected' && (
+            {!isDroppedOrRejected && !isJoinedOrCompleted && (
               <button
                 type="button"
                 onClick={handleOpenRejectModal}
-                className="border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-xl px-3.5 py-2.5 text-xs font-semibold shadow-2xs flex items-center gap-1.5 cursor-pointer transition"
+                className="h-9 border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-xl px-3.5 text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
               >
                 <XCircle size={14} />
                 <span>Reject</span>
               </button>
             )}
 
-            {interview.status !== 'Rejected' && interview.status !== 'Completed' && interview.status !== 'Joined' && (
+            {!isDroppedOrRejected && !isJoinedOrCompleted && (
               <button
                 type="button"
                 disabled={advancingStage}
                 onClick={handleAdvanceStage}
                 style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl px-4 py-2.5 text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer transition"
+                className="h-9 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl px-4 text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
               >
                 <CheckCircle2 size={14} />
                 <span>{advancingStage ? 'Advancing…' : `${nextStage.label} →`}</span>
@@ -443,7 +509,7 @@ const InterviewDetails = () => {
             <button
               type="button"
               onClick={handleDelete}
-              className="border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 p-2.5 rounded-xl transition cursor-pointer"
+              className="h-9 w-9 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl inline-flex items-center justify-center transition cursor-pointer shrink-0"
               title="Delete candidate"
             >
               <Trash2 size={15} />
@@ -451,23 +517,28 @@ const InterviewDetails = () => {
           </div>
         </div>
 
-        {/* 8-Day Training Milestone Decision Banner */}
-        {isTrainingStage && daysInTraining >= 8 && !isProbationStatus && (
+        {/* Training Milestone Decision Banner (Default 8 Days or Extended Target) */}
+        {isTrainingStage && daysInTraining >= trainingTargetDays && !isProbationStatus && (
           <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border-2 border-amber-400 dark:border-amber-600 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white uppercase tracking-wider">
-                  Training Milestone: 8 Days Completed
+                  Training Milestone: {trainingTargetDays} Days Completed
                 </span>
+                {trainingTargetDays > 8 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white uppercase tracking-wider">
+                    2nd Chance (+{trainingTargetDays - 8}d Extended)
+                  </span>
+                )}
                 <span className="text-xs text-amber-700 dark:text-amber-300 font-semibold">
-                  {daysInTraining} Days in Training
+                  {daysInTraining} / {trainingTargetDays} Days in Training
                 </span>
               </div>
               <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1">
-                <span className="text-amber-600 dark:text-amber-400 font-bold">{interview.candidateName}</span>: The trainee has successfully completed 8 days of training. Would you like to start their probation period?
+                <span className="text-amber-600 dark:text-amber-400 font-bold">{interview.candidateName}</span>: The trainee has completed {trainingTargetDays} days of training. Move them to Probation, grant a 2nd chance extension, or reject.
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={probationDeciding}
@@ -480,10 +551,10 @@ const InterviewDetails = () => {
               <button
                 type="button"
                 disabled={probationDeciding}
-                onClick={() => handleProbationDecision('extend')}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition cursor-pointer"
+                onClick={handleOpenRejectModal}
+                className="px-3.5 py-2.5 rounded-xl border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-300 text-xs font-semibold transition cursor-pointer"
               >
-                Keep in Training
+                Reject
               </button>
             </div>
           </div>
@@ -521,7 +592,7 @@ const InterviewDetails = () => {
         {/* Shows candidate's journey from Registration to Onboarding                  */}
         {/* ========================================================================= */}
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
             <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
               <Sparkles size={13} className="text-amber-500" />
               Recruitment Pipeline Journey
@@ -531,7 +602,7 @@ const InterviewDetails = () => {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
             {[
               { key: 'daily', label: '1. Registration', level: 0 },
               { key: 'assessment', label: '2. Assessment', level: 1 },
@@ -542,8 +613,8 @@ const InterviewDetails = () => {
             ].map((step) => {
               const currentLevel = getCandidateStageLevel(interview);
               const isRejected = String(interview.status || '').toLowerCase().includes('rejected');
-              const isPast = step.level < currentLevel;
-              const isCurrent = step.level === currentLevel;
+              const isPast = step.level < currentLevel || (isJoinedOrCompleted && step.level <= currentLevel);
+              const isCurrent = !isJoinedOrCompleted && step.level === currentLevel;
               const isLocked = step.level > currentLevel && !stageNotes[step.key]?.trim();
               const isRejectedHere = isRejected && step.level === currentLevel;
 
@@ -589,6 +660,7 @@ const InterviewDetails = () => {
             })}
           </div>
         </div>
+        </div>
       </div>
 
       {/* ========================================================================= */}
@@ -597,7 +669,7 @@ const InterviewDetails = () => {
       {/* ========================================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* ================= LEFT COLUMN: Assessment & Dossier ================= */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-5 space-y-4 min-w-0">
           {/* Card 1: Online Assessment & Proctoring Evaluation */}
           <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -626,7 +698,7 @@ const InterviewDetails = () => {
 
             {/* Scorecard Hero Display */}
             <div className="p-4 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-end justify-between gap-3">
                 <div>
                   <span className="text-[11px] text-slate-500 font-medium">Evaluation Score</span>
                   <div className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">
@@ -649,7 +721,7 @@ const InterviewDetails = () => {
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
                   Update Assessment Rating:
                 </span>
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
                   {['Pending', 'Running', 'Red', 'Yellow', 'Green'].map((st) => {
                     const isCurrent = interview.status?.toLowerCase() === st.toLowerCase();
                     const toneClasses = {
@@ -751,9 +823,9 @@ const InterviewDetails = () => {
               </h3>
             </div>
 
-            <div className="space-y-3 text-xs divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="text-xs divide-y divide-slate-100 dark:divide-slate-800">
               {/* Quick Contact Actions: Call, WhatsApp, Email */}
-              <div className="grid grid-cols-3 gap-2 pb-1">
+              <div className="grid grid-cols-3 gap-2 pb-3">
                 {cleanPhone ? (
                   <a
                     href={`tel:${cleanPhone}`}
@@ -764,7 +836,7 @@ const InterviewDetails = () => {
                     <span>Call</span>
                   </a>
                 ) : (
-                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 text-slate-400 opacity-50">
+                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800 text-slate-400 opacity-60">
                     <Phone size={16} className="mb-1" />
                     <span>Call</span>
                   </div>
@@ -784,7 +856,7 @@ const InterviewDetails = () => {
                     <span>WhatsApp</span>
                   </a>
                 ) : (
-                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 text-slate-400 opacity-50">
+                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800 text-slate-400 opacity-60">
                     <MessageCircle size={16} className="mb-1" />
                     <span>WhatsApp</span>
                   </div>
@@ -802,7 +874,7 @@ const InterviewDetails = () => {
                     <span>Email</span>
                   </a>
                 ) : (
-                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 text-slate-400 opacity-50">
+                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800 text-slate-400 opacity-60">
                     <Mail size={16} className="mb-1" />
                     <span>Email</span>
                   </div>
@@ -810,16 +882,16 @@ const InterviewDetails = () => {
               </div>
 
               {/* Email Address */}
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Email</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[190px]">{interview.email || '—'}</span>
+              <div className="flex items-center justify-between gap-4 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Email</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-semibold text-slate-900 dark:text-white truncate">{interview.email || '—'}</span>
                   {interview.email && (
                     <button
                       type="button"
                       onClick={copyEmail}
                       title="Copy email"
-                      className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer"
+                      className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer shrink-0"
                     >
                       {copiedEmail ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
                     </button>
@@ -828,16 +900,16 @@ const InterviewDetails = () => {
               </div>
 
               {/* Phone Number */}
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Phone Number</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-slate-900 dark:text-white">{interview.phoneNumber || '—'}</span>
+              <div className="flex items-center justify-between gap-4 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Phone Number</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-bold text-slate-900 dark:text-white truncate">{interview.phoneNumber || '—'}</span>
                   {interview.phoneNumber && (
                     <button
                       type="button"
                       onClick={copyPhone}
                       title="Copy phone"
-                      className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer"
+                      className="text-slate-400 hover:text-blue-600 p-0.5 cursor-pointer shrink-0"
                     >
                       {copiedPhone ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
                     </button>
@@ -846,113 +918,55 @@ const InterviewDetails = () => {
               </div>
 
               {/* Gender & Marital Status */}
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Gender & Status</span>
-                <span className="font-semibold text-slate-900 dark:text-white">
+              <div className="flex items-center justify-between gap-4 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Gender & Status</span>
+                <span className="font-semibold text-slate-900 dark:text-white text-right">
                   {[interview.gender, interview.maritalStatus].filter(Boolean).join(' • ') || '—'}
                 </span>
               </div>
 
               {/* Current Location */}
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Location</span>
-                <span className="font-bold text-slate-900 dark:text-white">{interview.currentLocation || interview.branch || '—'}</span>
+              <div className="flex items-center justify-between gap-4 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Location</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">{interview.currentLocation || interview.branch || '—'}</span>
               </div>
 
               {/* Full Address */}
-              <div className="flex items-start justify-between pt-2.5">
+              <div className="flex items-start justify-between gap-4 py-2.5">
                 <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Address</span>
-                <span className="font-semibold text-slate-900 dark:text-white text-right max-w-[200px]">
+                <span className="font-semibold text-slate-900 dark:text-white text-right break-words min-w-0">
                   {interview.address || '—'}
                 </span>
               </div>
 
               {/* Branch */}
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Branch</span>
-                <span className="font-bold text-slate-900 dark:text-white">{interview.branch || 'Ahmedabad Drive'}</span>
+              <div className="flex items-center justify-between gap-4 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Branch</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">{interview.branch || 'Ahmedabad Drive'}</span>
               </div>
 
               {/* Registered On */}
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Registered Date</span>
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
+              <div className="flex items-center justify-between gap-4 py-2.5 last:pb-0">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Registered Date</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-300 text-right">
                   {formatDate(interview.entryDate || interview.createdAt)}
                 </span>
               </div>
             </div>
           </div>
-
-          {/* Card 4: Professional Details */}
-          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-3.5">
-            <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <span className="grid size-7 place-items-center rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400">
-                <Briefcase size={16} />
-              </span>
-              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                Professional Details
-              </h3>
-            </div>
-
-            <div className="space-y-3 text-xs divide-y divide-slate-100 dark:divide-slate-800">
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Applied Position</span>
-                <span className="font-bold text-blue-600 dark:text-blue-400">{interview.candidatePost || 'Fullstack Developer'}</span>
-              </div>
-
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Department</span>
-                <span className="font-bold text-slate-900 dark:text-white">{interview.department || 'Technology'}</span>
-              </div>
-
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Experience Level</span>
-                <span className="font-bold text-slate-900 dark:text-white">
-                  {interview.experience || 'Fresher'} {interview.experienceType ? `(${interview.experienceType})` : ''}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Degree / Course</span>
-                <span className="font-bold text-slate-900 dark:text-white">{interview.course || '—'}</span>
-              </div>
-
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">College / University</span>
-                <span className="font-bold text-slate-900 dark:text-white text-right max-w-[220px] truncate">
-                  {interview.college || '—'}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Reference</span>
-                <span className="font-semibold text-slate-900 dark:text-white">{interview.candidateReference || interview.reference || 'Direct'}</span>
-              </div>
-
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Pipeline Stage</span>
-                <span className="font-bold text-slate-900 dark:text-white">{interview.stage || 'Daily Candidates'}</span>
-              </div>
-
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Current Status</span>
-                <StatusBadge tone={getStatusTone(interview.status)}>
-                  {interview.status}
-                </StatusBadge>
-              </div>
-            </div>
-          </div>
         </div>
 
-        {/* ================= RIGHT COLUMN: Stage Notes & Evaluation ================= */}
-        <div className="lg:col-span-7 space-y-4">
+        {/* ================= RIGHT COLUMN: Stage Notes, Schedule & Role Details ================= */}
+        <div className="lg:col-span-7 space-y-4 min-w-0">
           {/* Stage-Wise Notes & Historical Notes Panel */}
           <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <FileText size={16} className="text-blue-600" />
-                  <span>Interviewer Evaluation & Stage Notes</span>
+              <div className="flex items-center gap-2">
+                <span className="grid size-7 place-items-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+                  <FileText size={16} />
+                </span>
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                  Interviewer Evaluation &amp; Stage Notes
                 </h3>
               </div>
 
@@ -969,7 +983,7 @@ const InterviewDetails = () => {
             </div>
 
             {/* Segmented Stage Note Tabs with Level-Wise Unlocking */}
-            <div className="px-4 sm:px-5 pt-3 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center flex-wrap gap-1.5 bg-slate-50/50 dark:bg-slate-900/30">
               {(() => {
                 const isCandidateRejected =
                   String(interview.status || '').toLowerCase().includes('rejected') ||
@@ -994,9 +1008,9 @@ const InterviewDetails = () => {
                         type="button"
                         disabled
                         title={`Locked: Candidate has not reached ${stage.shortLabel} yet`}
-                        className="px-3.5 py-2 text-xs font-semibold rounded-t-xl transition shrink-0 border-b-2 border-transparent text-slate-400 dark:text-slate-600 opacity-40 cursor-not-allowed flex items-center gap-1.5"
+                        className="px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition shrink-0 text-slate-400 dark:text-slate-600 opacity-45 cursor-not-allowed flex items-center gap-1"
                       >
-                        <Lock size={12} className="text-slate-400 dark:text-slate-500" />
+                        <Lock size={11} className="text-slate-400 dark:text-slate-500" />
                         <span>{stage.shortLabel}</span>
                       </button>
                     );
@@ -1017,18 +1031,18 @@ const InterviewDetails = () => {
                                 borderColor: 'var(--erp-primary, #2563eb)',
                                 color: 'var(--erp-primary, #2563eb)',
                                 backgroundColor:
-                                  'color-mix(in srgb, var(--erp-primary, #2563eb) 8%, transparent)',
+                                  'color-mix(in srgb, var(--erp-primary, #2563eb) 10%, transparent)',
                               }
                           : undefined
                       }
-                      className={`px-3.5 py-2 text-xs font-bold rounded-t-xl transition cursor-pointer flex items-center gap-1.5 shrink-0 border-b-2 ${
+                      className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg transition cursor-pointer flex items-center gap-1.5 shrink-0 border ${
                         isActive
                           ? isDangerTab
-                            ? 'border-rose-600 text-rose-600 bg-rose-50/50 dark:bg-rose-950/30'
-                            : 'border-blue-600 text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/30'
+                            ? 'border-rose-300 text-rose-600 bg-rose-50/70 dark:bg-rose-950/30'
+                            : 'border-blue-300 text-blue-600 dark:text-blue-400 bg-blue-50/70 dark:bg-blue-950/30 shadow-2xs'
                           : isDangerTab
-                          ? 'border-transparent text-rose-500 hover:text-rose-700'
-                          : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                          ? 'border-transparent text-rose-500 hover:bg-rose-50/50'
+                          : 'border-transparent text-slate-500 hover:text-slate-900 hover:bg-white dark:hover:bg-slate-800 dark:hover:text-white'
                       }`}
                     >
                       <span>{stage.shortLabel}</span>
@@ -1048,6 +1062,31 @@ const InterviewDetails = () => {
 
             {/* Active Stage Textarea */}
             <div className="p-4 sm:p-5 space-y-3.5">
+              {/* Training Extension History Banner */}
+              {Array.isArray(interview.trainingExtensions) && interview.trainingExtensions.length > 0 && (
+                <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-bold text-xs uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                      <Clock size={14} />
+                      <span>Training Extensions · 2nd Chance Log ({trainingTargetDays}d total target)</span>
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {interview.trainingExtensions.map((ext, idx) => (
+                      <div key={idx} className="text-xs text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-900/60 rounded-xl px-3 py-2 border border-amber-100 dark:border-amber-900/40">
+                        <div className="flex items-center justify-between gap-2 flex-wrap font-semibold text-amber-900 dark:text-amber-200">
+                          <span>+{ext.extraDays} days ({ext.previousDurationDays || 8}d → {ext.newDurationDays}d)</span>
+                          <span className="text-[11px] font-normal text-slate-500">
+                            {ext.extendedByName || 'HR/Admin'} • {ext.extendedAt ? formatDate(ext.extendedAt) : ''}
+                          </span>
+                        </div>
+                        {ext.reason && <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">{ext.reason}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Rejection Alert Banner if candidate is rejected */}
               {(String(interview.status || '').toLowerCase().includes('rejected') || Boolean(stageNotes.rejected)) && (
                 <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 text-rose-900 dark:text-rose-200 flex items-start gap-3">
@@ -1179,38 +1218,38 @@ const InterviewDetails = () => {
 
           {/* Interview Scheduling & Recruiter Remarks Card */}
           <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-2xs space-y-4">
-            <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
-              <Calendar size={15} className="text-blue-500" />
-              <span>Interview Schedule & Logistics</span>
-            </h3>
+            <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <span className="grid size-7 place-items-center rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+                <Calendar size={16} />
+              </span>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                Interview Schedule &amp; Logistics
+              </h3>
+            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Scheduled Date</span>
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    {interview.interviewDate ? formatDate(interview.interviewDate) : 'Not scheduled'}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Scheduled Time</span>
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    {interview.interviewTime || 'Pending'}
-                  </span>
-                </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-xs">
+              <div className="flex items-center justify-between gap-3 py-1 border-b border-slate-100 dark:border-slate-800/80">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Scheduled Date</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">
+                  {interview.interviewDate ? formatDate(interview.interviewDate) : 'Not scheduled'}
+                </span>
               </div>
 
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">1st Round Interviewer</span>
-                  <span className="font-bold text-slate-900 dark:text-white">{interview.firstRoundBy || 'Pending'}</span>
-                </div>
+              <div className="flex items-center justify-between gap-3 py-1 border-b border-slate-100 dark:border-slate-800/80">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">1st Round Interviewer</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">{interview.firstRoundBy || 'Pending'}</span>
+              </div>
 
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">2nd Round Interviewer</span>
-                  <span className="font-bold text-slate-900 dark:text-white">{interview.secondRoundBy || 'Pending'}</span>
-                </div>
+              <div className="flex items-center justify-between gap-3 py-1">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Scheduled Time</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">
+                  {interview.interviewTime || 'Pending'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 py-1">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">2nd Round Interviewer</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">{interview.secondRoundBy || 'Pending'}</span>
               </div>
             </div>
 
@@ -1227,107 +1266,349 @@ const InterviewDetails = () => {
             )}
           </div>
 
-          {/* Workflow Stage Progression Action Bar */}
-          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 flex items-center justify-between flex-wrap gap-4 shadow-2xs">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Current Status:</span>
-              <StatusBadge status={interview.status} />
+          {/* Card 4: Professional Details */}
+          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-3.5">
+            <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <span className="grid size-7 place-items-center rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400">
+                <Briefcase size={16} />
+              </span>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                Professional Details
+              </h3>
             </div>
 
-            <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
-              {interview.status !== 'Rejected' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Applied Position</span>
+                <span className="font-bold text-blue-600 dark:text-blue-400 text-right">{interview.candidatePost || 'Fullstack Developer'}</span>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Department</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">{interview.department || 'Technology'}</span>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Experience Level</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">
+                  {interview.experience || 'Fresher'} {interview.experienceType ? `(${interview.experienceType})` : ''}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Degree / Course</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">{interview.course || '—'}</span>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">College / University</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right break-words min-w-0">
+                  {interview.college || '—'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Reference</span>
+                <span className="font-semibold text-slate-900 dark:text-white text-right">{interview.candidateReference || interview.reference || 'Direct'}</span>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-1.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Pipeline Stage</span>
+                <span className="font-bold text-slate-900 dark:text-white text-right">{interview.stage || 'Daily Candidates'}</span>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 py-1.5">
+                <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Current Status</span>
+                <StatusBadge tone={getStatusTone(interview.status)}>
+                  {interview.status}
+                </StatusBadge>
+              </div>
+            </div>
+          </div>
+
+          {/* Workflow Stage Progression Action Bar */}
+          {!isDroppedOrRejected && !isJoinedOrCompleted && (
+            <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 flex items-center justify-between flex-wrap gap-4 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Current Status:</span>
+                <StatusBadge tone={getStatusTone(interview.status)}>
+                  {interview.status}
+                </StatusBadge>
+              </div>
+
+              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end flex-wrap">
                 <button
                   type="button"
                   onClick={handleOpenRejectModal}
-                  className="border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 hover:bg-rose-50 text-rose-600 rounded-xl px-4 py-2.5 text-xs font-bold shadow-2xs transition cursor-pointer"
+                  className="border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 hover:bg-rose-50 text-rose-600 rounded-xl px-4 py-2 text-xs font-bold shadow-2xs transition cursor-pointer"
                 >
                   Reject Candidate
                 </button>
-              )}
 
-              {interview.status !== 'Rejected' && interview.status !== 'Completed' && interview.status !== 'Joined' && (
                 <button
                   type="button"
                   disabled={advancingStage}
                   onClick={handleAdvanceStage}
                   style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl px-5 py-2.5 text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer transition"
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl px-5 py-2 text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer transition"
                 >
                   <CheckCircle2 size={15} />
                   <span>{advancingStage ? 'Advancing…' : `${nextStage.label} →`}</span>
                 </button>
-              )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
 
-      {/* Reject Candidate Reason & Notes Modal */}
+      {/* Reject Candidate or Extend Training (2nd Chance) Modal */}
       <Modal
         open={rejectModalOpen}
         onClose={() => setRejectModalOpen(false)}
-        title={`Reject Candidate: ${interview?.candidateName}`}
+        title={
+          decisionModalMode === 'choose'
+            ? `Reject or Give 2nd Chance: ${interview?.candidateName}`
+            : decisionModalMode === 'extend'
+            ? `Give 2nd Chance & Extend Training: ${interview?.candidateName}`
+            : `Reject Candidate: ${interview?.candidateName}`
+        }
         size="md"
       >
         <div className="space-y-4">
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Please specify why this candidate is being marked as Rejected. This will be preserved in their stage notes and recruitment record.
-          </p>
+          {decisionModalMode === 'choose' ? (
+            <>
+              <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                <strong className="text-slate-900 dark:text-white">{interview?.candidateName}</strong> is in the training stage ({daysInTraining} / {trainingTargetDays} days). Before rejecting, would you like to grant a <strong>2nd chance by extending their training period</strong> with extra days and a reason?
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Select Primary Reason
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {COMMON_REJECTION_REASONS.map((reason) => (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
-                  key={reason}
                   type="button"
-                  onClick={() => setRejectionReason(reason)}
-                  className={`text-[11px] px-2.5 py-1 rounded-lg border font-medium transition cursor-pointer ${
-                    rejectionReason === reason
-                      ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold'
-                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
-                  }`}
+                  onClick={() => setDecisionModalMode('extend')}
+                  className="p-4 rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50/60 hover:bg-amber-100/70 dark:bg-amber-950/40 text-left space-y-1 transition cursor-pointer"
                 >
-                  {reason}
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-200">
+                    <RotateCcw size={15} />
+                    <span>Give 2nd Chance</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    Extend training by custom days and record the reason.
+                  </p>
                 </button>
-              ))}
-            </div>
-          </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Detailed Rejection Reason &amp; Notes
-            </label>
-            <textarea
-              rows={3}
-              value={customRejectionNote}
-              onChange={(e) => setCustomRejectionNote(e.target.value)}
-              placeholder="Enter rejection reason and evaluation notes..."
-              className="w-full bg-slate-50/50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition resize-y font-normal"
-            />
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setDecisionModalMode('reject')}
+                  className="p-4 rounded-2xl border-2 border-rose-200 dark:border-rose-900/60 bg-rose-50/50 hover:bg-rose-100/60 dark:bg-rose-950/30 text-left space-y-1 transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+                    <XCircle size={15} />
+                    <span>Reject Candidate</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    Proceed with permanent rejection and record reason.
+                  </p>
+                </button>
+              </div>
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-            <ToolbarButton
-              variant="outline"
-              size="sm"
-              onClick={() => setRejectModalOpen(false)}
-            >
-              Cancel
-            </ToolbarButton>
-            <button
-              type="button"
-              disabled={savingReject}
-              onClick={handleConfirmReject}
-              className="bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl px-4 py-2 text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer transition"
-            >
-              <XCircle size={14} />
-              <span>{savingReject ? 'Rejecting…' : 'Confirm Rejection'}</span>
-            </button>
-          </div>
+              <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+                <ToolbarButton
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRejectModalOpen(false)}
+                >
+                  Cancel
+                </ToolbarButton>
+              </div>
+            </>
+          ) : (
+            <>
+              {canExtendTraining && !isDroppedOrRejected && (
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setDecisionModalMode('extend')}
+                    className={`py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      decisionModalMode === 'extend'
+                        ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    2nd Chance (Extend Training)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDecisionModalMode('reject')}
+                    className={`py-2 px-3 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      decisionModalMode === 'reject'
+                        ? 'bg-white dark:bg-slate-900 text-rose-600 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    Reject Candidate
+                  </button>
+                </div>
+              )}
+
+              {decisionModalMode === 'extend' ? (
+            <>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Extend {interview?.candidateName}&apos;s {trainingTargetDays}-day training target as a 2nd chance and record the reason. HR will be notified again when the extended training days finish.
+              </p>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Extend Training By (Days)
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {TRAINING_EXTENSION_DAY_OPTIONS.map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setExtendDays(d)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                        Number(extendDays) === d
+                          ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-400 text-amber-800 dark:text-amber-200'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
+                      }`}
+                    >
+                      +{d} Days
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={extendDays}
+                    onChange={(e) => setExtendDays(e.target.value)}
+                    className="w-20 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white"
+                    aria-label="Custom training extension days"
+                  />
+                </div>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium mt-1.5">
+                  Current target: {trainingTargetDays} days → New target:{' '}
+                  <strong>{trainingTargetDays + Math.min(Math.max(Number(extendDays) || 0, 1), 30)} days</strong>
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Select Quick Reason
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {TRAINING_EXTENSION_REASONS.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setExtendReason(r)}
+                      className={`text-[11px] px-2.5 py-1 rounded-lg border font-medium transition cursor-pointer ${
+                        extendReason === r
+                          ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 font-semibold'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Reason for 2nd Chance &amp; Extension Notes <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={extendReason}
+                  onChange={(e) => setExtendReason(e.target.value)}
+                  placeholder="Specify why the trainee is getting a 2nd chance and expectations during the extension..."
+                  className="w-full bg-slate-50/50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition resize-y font-normal"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <ToolbarButton
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRejectModalOpen(false)}
+                >
+                  Cancel
+                </ToolbarButton>
+                <button
+                  type="button"
+                  disabled={probationDeciding}
+                  onClick={handleConfirmExtendTraining}
+                  className="bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl px-4 py-2 text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <RotateCcw size={14} />
+                  <span>{probationDeciding ? 'Saving…' : 'Grant 2nd Chance & Extend'}</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Please specify why this candidate is being marked as Rejected. This will be preserved in their stage notes and recruitment record.
+              </p>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Select Primary Reason
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {COMMON_REJECTION_REASONS.map((reason) => (
+                    <button
+                      key={reason}
+                      type="button"
+                      onClick={() => setRejectionReason(reason)}
+                      className={`text-[11px] px-2.5 py-1 rounded-lg border font-medium transition cursor-pointer ${
+                        rejectionReason === reason
+                          ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-300'
+                      }`}
+                    >
+                      {reason}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Detailed Rejection Reason &amp; Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={customRejectionNote}
+                  onChange={(e) => setCustomRejectionNote(e.target.value)}
+                  placeholder="Enter rejection reason and evaluation notes..."
+                  className="w-full bg-slate-50/50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 transition resize-y font-normal"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <ToolbarButton
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRejectModalOpen(false)}
+                >
+                  Cancel
+                </ToolbarButton>
+                <button
+                  type="button"
+                  disabled={savingReject}
+                  onClick={handleConfirmReject}
+                  className="bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-xl px-4 py-2 text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <XCircle size={14} />
+                  <span>{savingReject ? 'Rejecting…' : 'Confirm Rejection'}</span>
+                </button>
+              </div>
+            </>
+          )}
+            </>
+          )}
         </div>
       </Modal>
     </div>

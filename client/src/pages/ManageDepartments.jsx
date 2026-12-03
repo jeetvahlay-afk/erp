@@ -87,6 +87,14 @@ const ManageDepartments = () => {
       feedback.error('Department name is required.');
       return;
     }
+    const isNew = selected === 'new';
+    const confirmed = await feedback.confirm(
+      isNew
+        ? `Create department "${form.name.trim()}"?`
+        : `Save changes to department "${form.name.trim()}"?`,
+      { title: isNew ? 'Create Department' : 'Update Department', confirmLabel: isNew ? 'Create' : 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       if (selected === 'new') await api.post('/api/departments', form);
@@ -102,6 +110,11 @@ const ManageDepartments = () => {
   };
 
   const toggle = async (dept) => {
+    const confirmed = await feedback.confirm(
+      `${dept.isActive === false ? 'Activate' : 'Deactivate'} department "${dept.name}"?`,
+      { title: 'Update Department Status', confirmLabel: 'Confirm', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     try {
       await api.patch(`/api/departments/${dept._id}/toggle`);
       feedback.success('Department status updated');

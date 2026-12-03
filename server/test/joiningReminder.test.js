@@ -66,10 +66,14 @@ test('getTomorrowJoiningReminder returns formatted times for both today and tomo
 test('getHrPendingMilestones returns open 8-day/90-day tasks and skips completed ones', async (t) => {
   const hrUserId = new mongoose.Types.ObjectId();
 
+  const candId = new mongoose.Types.ObjectId();
+  const empId = new mongoose.Types.ObjectId();
+
   t.mock.method(Task, 'find', () => mockChain([
     {
       _id: new mongoose.Types.ObjectId(),
       title: 'Review 8-Day Training: Aarav Patel (8-Day Test)',
+      description: `Review at: /interview/${candId}?action=probation-decision`,
       status: 'in progress',
     },
     {
@@ -86,14 +90,17 @@ test('getHrPendingMilestones returns open 8-day/90-day tasks and skips completed
     },
     {
       _id: new mongoose.Types.ObjectId(),
-      metadata: { category: 'probation_official_check', employeeName: 'Sisodiya Jeet' },
+      link: `/employee/${empId}?action=official-conversion`,
+      metadata: { category: 'probation_official_check', employeeName: 'Sisodiya Jeet', userId: empId },
     },
   ]));
 
   const items = await getHrPendingMilestones(hrUserId);
   assert.equal(items.length, 2);
   assert.equal(items[0].text, "Aarav Patel (8-Day Test)'s 8 days training is completed.");
+  assert.equal(items[0].link, `/interview/${candId}?action=probation-decision`);
   assert.equal(items[1].text, "Sisodiya Jeet's 90 days probation cycle is over.");
+  assert.equal(items[1].link, `/employee/${empId}?action=official-conversion`);
 });
 
 test('getTomorrowJoiningReminders endpoint returns joining slots and milestones only to HR members', async (t) => {

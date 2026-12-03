@@ -456,6 +456,11 @@ const SalaryConfiguration = () => {
 
   const save = async () => {
     if (!selected) return;
+    const confirmed = await feedback.confirm(
+      `Save salary structure changes for "${selected.name}"?`,
+      { title: 'Save Salary Structure', confirmLabel: 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setState((current) => ({ ...current, saving: true }));
     const cleanDesignation = (structure.designation || '').trim() || selected.designation || 'Executive';
     const cleanOfficeLocation = (structure.officeLocation || '').trim() || 'Ahmedabad';
@@ -575,6 +580,12 @@ const SalaryConfiguration = () => {
         { title: 'Confirm Batch Email', confirmLabel: 'Generate & Email', tone: 'warning' }
       );
       if (!confirmed) return;
+    } else {
+      const confirmed = await feedback.confirm(
+        `Generate payroll statements for ${selectedIds.length} employee(s) for ${batchMonth}?`,
+        { title: 'Generate Payroll Batch', confirmLabel: 'Generate', cancelLabel: 'Cancel', tone: 'warning' }
+      );
+      if (!confirmed) return;
     }
 
     setBatchProgress({ current: 0, total: selectedIds.length, status: 'Processing payroll batch…' });
@@ -681,6 +692,11 @@ const SalaryConfiguration = () => {
 
   const handleSaveLetterhead = async (e) => {
     e.preventDefault();
+    const confirmed = await feedback.confirm(
+      'Save updates to the payroll letterhead settings?',
+      { title: 'Save Letterhead Settings', confirmLabel: 'Save', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSavingLetterhead(true);
     try {
       const { data } = await api.put('/api/payroll/letterhead', letterhead);

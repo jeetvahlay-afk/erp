@@ -269,6 +269,7 @@ const ManageAttendance = () => {
               !r.isManualOverride &&
               (r.isEarlyCheckout || Number(r.grossHours ?? r.totalHours ?? 0) < 7.5)
           ),
+          earlyCheckoutReason: r.earlyCheckoutReason || '',
           status: r.status || 'Present',
           isTrainee: isRecordTrainee,
           rawRecord: r,
@@ -869,6 +870,7 @@ const ManageAttendance = () => {
       'Work Hours': rec.workHours,
       Status: rec.status,
       'Late Reason': rec.lateReason || rec.rawRecord?.lateReason || '',
+      'Early Checkout Reason': rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason || '',
     }));
     downloadCsv('attendance_records.csv', exportData);
     feedback.success('Attendance records exported');
@@ -1409,7 +1411,7 @@ const ManageAttendance = () => {
                   <th className="py-2.5 px-2.5">CHECK OUT</th>
                   <th className="py-2.5 px-2.5">WORK HOURS</th>
                   <th className="py-2.5 px-2.5">STATUS</th>
-                  <th className="py-2.5 px-2.5">LATE REASON</th>
+                  <th className="py-2.5 px-2.5">CHECK-IN / OUT REASON</th>
                   <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">ACTIONS</th>
                 </tr>
               </thead>
@@ -1565,15 +1567,28 @@ const ManageAttendance = () => {
                           )}
                         </td>
 
-                        {/* Late Reason */}
+                        {/* Late / Early Checkout Reason */}
                         <td className="py-2.5 px-2.5 max-w-[220px]">
-                          {(rec.lateReason || rec.rawRecord?.lateReason) ? (
-                            <span
-                              className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug cursor-help"
-                              title={rec.lateReason || rec.rawRecord?.lateReason}
-                            >
-                              {rec.lateReason || rec.rawRecord?.lateReason}
-                            </span>
+                          {(rec.lateReason || rec.rawRecord?.lateReason || rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason) ? (
+                            <div className="space-y-1">
+                              {(rec.lateReason || rec.rawRecord?.lateReason) && (
+                                <span
+                                  className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug cursor-help block"
+                                  title={`Late Reason: ${rec.lateReason || rec.rawRecord?.lateReason}`}
+                                >
+                                  {(rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason) ? 'Late: ' : ''}
+                                  {rec.lateReason || rec.rawRecord?.lateReason}
+                                </span>
+                              )}
+                              {(rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason) && (
+                                <span
+                                  className="text-[11px] text-amber-700 dark:text-amber-300 line-clamp-2 leading-snug cursor-help block"
+                                  title={`Early Check-Out Reason: ${rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason}`}
+                                >
+                                  Early Out: {rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason}
+                                </span>
+                              )}
+                            </div>
                           ) : (
                             <span className="text-slate-300 dark:text-slate-600">—</span>
                           )}
@@ -2058,7 +2073,7 @@ const ManageAttendance = () => {
                     <th className="py-2.5 px-2.5">CHECK OUT</th>
                     <th className="py-2.5 px-2.5">WORK HOURS</th>
                     <th className="py-2.5 px-2.5">STATUS</th>
-                    <th className="py-2.5 px-2.5">LATE REASON</th>
+                    <th className="py-2.5 px-2.5">CHECK-IN / OUT REASON</th>
                     <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">ACTIONS</th>
                   </tr>
                 </thead>
@@ -2197,13 +2212,26 @@ const ManageAttendance = () => {
                           )}
                         </td>
                         <td className="py-2.5 px-2.5 max-w-[200px]">
-                          {(rec.lateReason || rec.rawRecord?.lateReason) ? (
-                            <span
-                              className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug cursor-help"
-                              title={rec.lateReason || rec.rawRecord?.lateReason}
-                            >
-                              {rec.lateReason || rec.rawRecord?.lateReason}
-                            </span>
+                          {(rec.lateReason || rec.rawRecord?.lateReason || rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason) ? (
+                            <div className="space-y-1">
+                              {(rec.lateReason || rec.rawRecord?.lateReason) && (
+                                <span
+                                  className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug cursor-help block"
+                                  title={`Late Reason: ${rec.lateReason || rec.rawRecord?.lateReason}`}
+                                >
+                                  {(rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason) ? 'Late: ' : ''}
+                                  {rec.lateReason || rec.rawRecord?.lateReason}
+                                </span>
+                              )}
+                              {(rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason) && (
+                                <span
+                                  className="text-[11px] text-amber-700 dark:text-amber-300 line-clamp-2 leading-snug cursor-help block"
+                                  title={`Early Check-Out Reason: ${rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason}`}
+                                >
+                                  Early Out: {rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason}
+                                </span>
+                              )}
+                            </div>
                           ) : (
                             <span className="text-slate-300 dark:text-slate-600">—</span>
                           )}
@@ -2270,6 +2298,19 @@ const ManageAttendance = () => {
               </div>
               <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
                 {selectedRecord.lateReason || selectedRecord.rawRecord?.lateReason}
+              </p>
+            </div>
+          )}
+
+          {(selectedRecord?.earlyCheckoutReason || selectedRecord?.rawRecord?.earlyCheckoutReason) && (
+            <div className="p-3 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800/70">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-orange-700 dark:text-orange-400">
+                  Early Check-Out Reason
+                </span>
+              </div>
+              <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+                {selectedRecord.earlyCheckoutReason || selectedRecord.rawRecord?.earlyCheckoutReason}
               </p>
             </div>
           )}

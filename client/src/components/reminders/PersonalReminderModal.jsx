@@ -32,6 +32,7 @@ const PersonalReminderModal = ({
 }) => {
   const [date, setDate] = useState(getDefaultDate);
   const [time, setTime] = useState(getDefaultTime);
+  const [reason, setReason] = useState('');
   const [description, setDescription] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -39,12 +40,18 @@ const PersonalReminderModal = ({
     if (!isOpen) return;
     setDate(getDefaultDate());
     setTime(getDefaultTime());
+    setReason('');
     setNowMs(Date.now());
     onRefresh?.();
   }, [isOpen, onRefresh]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 2) {
+      feedback.warning('Please enter a reason (reminder for what) of at least 2 characters');
+      return;
+    }
     if (!date || !time) {
       feedback.warning('Please select both date and time');
       return;
@@ -56,14 +63,32 @@ const PersonalReminderModal = ({
       return;
     }
 
+    const confirmed = await feedback.confirm(
+      `Create reminder "${cleanReason}" for ${formatReminderDateTime(combined)}?`,
+      { title: 'Add Personal Reminder', confirmLabel: 'Add Reminder', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
+
     const created = await onCreate?.({
       remindAt: combined.toISOString(),
+      reason: cleanReason,
       description: description.trim(),
     });
     if (created) {
+      setReason('');
       setDescription('');
       setNowMs(Date.now());
     }
+  };
+
+  const handleDeleteClick = async (item) => {
+    const label = item.reason || item.description || formatReminderDateTime(item.remindAt);
+    const confirmed = await feedback.confirm(
+      `Delete reminder "${label}"?`,
+      { title: 'Delete Reminder', confirmLabel: 'Delete', cancelLabel: 'Cancel', tone: 'danger' }
+    );
+    if (!confirmed) return;
+    onDelete?.(item._id);
   };
 
   return (
@@ -71,7 +96,6 @@ const PersonalReminderModal = ({
       isOpen={isOpen}
       onClose={onClose}
       title="Personal Reminders"
-      subtitle="Set personal reminders with date, time, and an optional note"
       icon={<AlarmClock size={18} />}
       size="md"
       zIndexClass="z-50"
@@ -81,6 +105,21 @@ const PersonalReminderModal = ({
           onSubmit={handleSubmit}
           className="space-y-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3.5"
         >
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Reminder Reason <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={200}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Reminder for what? (e.g., Call candidate, Follow up payroll, Interview review)"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[var(--erp-primary,#2563eb)]"
+            />
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -174,6 +213,11 @@ const PersonalReminderModal = ({
                         {isDismissed ? 'Dismissed' : isDue ? 'Due' : 'Scheduled'}
                       </span>
                     </div>
+                    {item.reason && (
+                      <p className="font-semibold text-slate-900 dark:text-white break-words">
+                        {item.reason}
+                      </p>
+                    )}
                     {item.description && (
                       <p className="text-slate-600 dark:text-slate-300 break-words">
                         {item.description}
@@ -194,7 +238,7 @@ const PersonalReminderModal = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => onDelete?.(item._id)}
+                      onClick={() => handleDeleteClick(item)}
                       title="Delete reminder"
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
                     >

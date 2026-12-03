@@ -100,7 +100,7 @@ const BreakConfig = () => {
     }
   };
 
-  const save = () => {
+  const save = async () => {
     const breakType = String(editing?.breakType || '').trim();
     const duration = Number(editing?.duration);
     if (!breakType) {
@@ -122,7 +122,14 @@ const BreakConfig = () => {
       duration: Math.round(duration),
     };
 
-    const next = breaks.some((item) => item.id === normalized.id)
+    const isUpdate = breaks.some((item) => item.id === normalized.id);
+    const confirmed = await feedback.confirm(
+      isUpdate ? `Save updates to break template "${breakType}"?` : `Create break template "${breakType}"?`,
+      { title: isUpdate ? 'Update Break Template' : 'Create Break Template', confirmLabel: isUpdate ? 'Save' : 'Create', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
+
+    const next = isUpdate
       ? breaks.map((item) => (item.id === normalized.id ? normalized : item))
       : [...breaks, normalized];
 

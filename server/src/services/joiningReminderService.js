@@ -5,7 +5,7 @@ const { getISTComponents, createFromIST } = require('../utils/date');
 
 const HR_MEMBER_REGEX = /\b(hr|human\s*resources?|recruit(?:ment|er|ing|s)?)\b/i;
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MILESTONE_TASK_REGEX = /^Review\s+(8-Day Training|90-Day Probation):\s*(.+)$/i;
+const MILESTONE_TASK_REGEX = /^Review\s+(\d+-Day Training|90-Day Probation):\s*(.+)$/i;
 
 const pad2 = (value) => String(value).padStart(2, '0');
 
@@ -79,6 +79,24 @@ const getTomorrowJoiningReminder = async (now = new Date()) => {
   };
 };
 
+const extractMilestoneLink = (text, kind) => {
+  const match = String(text || '').match(/\/(?:interview|employee)\/[a-f0-9]{24}(?:\?[^\s]+)?/i);
+  if (match) return match[0];
+  return kind === 'training_8' ? '/manage-interviews' : '/manage-employee';
+};
+
+const resolveNotificationLink = (notif, kind) => {
+  const rawLink = String(notif?.link || '').trim();
+  if (rawLink.startsWith('/')) return rawLink;
+  if (kind === 'training_8' && notif?.metadata?.candidateId) {
+    return `/interview/${notif.metadata.candidateId}?action=probation-decision`;
+  }
+  if (kind === 'probation_90' && notif?.metadata?.userId) {
+    return `/employee/${notif.metadata.userId}?action=official-conversion`;
+  }
+  return kind === 'training_8' ? '/manage-interviews' : '/manage-employee';
+};
+
 const getHrPendingMilestones = async (userId) => {
   if (!userId) return [];
 
@@ -88,7 +106,7 @@ const getHrPendingMilestones = async (userId) => {
       isManagementTask: true,
       title: MILESTONE_TASK_REGEX,
     })
-      .select('title status createdAt')
+      .select('title description status createdAt')
       .sort({ createdAt: -1 })
       .lean(),
     Notification.find({
@@ -96,7 +114,7 @@ const getHrPendingMilestones = async (userId) => {
       readAt: null,
       'metadata.category': { $in: ['training_probation_check', 'probation_official_check'] },
     })
-      .select('title metadata createdAt')
+      .select('title link metadata createdAt')
       .sort({ createdAt: -1 })
       .lean(),
   ]);
@@ -110,6 +128,21 @@ const getHrPendingMilestones = async (userId) => {
     completedKeys.add(`${kind}:${match[2].trim().toLowerCase()}`);
   }
 
+  const notifLinkByKey = new Map();
+  for (const notif of unreadNotifs) {
+    const category = notif?.metadata?.category;
+    const isTraining = category === 'training_probation_check';
+    const name = String(
+      notif?.metadata?.candidateName || notif?.metadata?.employeeName || '',
+    ).trim();
+    if (!name) continue;
+    const kind = isTraining ? 'training_8' : 'probation_90';
+    const key = `${kind}:${name.toLowerCase()}`;
+    if (!notifLinkByKey.has(key)) {
+      notifLinkByKey.set(key, resolveNotificationLink(notif, kind));
+    }
+  }
+
   const seenKeys = new Set();
   const milestones = [];
 
@@ -117,18 +150,26 @@ const getHrPendingMilestones = async (userId) => {
     if (task.status === 'completed') continue;
     const match = String(task.title || '').match(MILESTONE_TASK_REGEX);
     if (!match) continue;
-    const isTraining = match[1].toLowerCase().includes('8-day');
+    const isTraining = match[1].toLowerCase().includes('-day training');
+    const trainingDaysMatch = match[1].match(/^(\d+)-day/i);
+    const trainingDaysLabel = trainingDaysMatch ? Number(trainingDaysMatch[1]) : 8;
     const name = match[2].trim();
     const kind = isTraining ? 'training_8' : 'probation_90';
     const key = `${kind}:${name.toLowerCase()}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
+    const descLink = extractMilestoneLink(task.description, kind);
+    const fallbackNotifLink = notifLinkByKey.get(key);
+    const link = /\/[a-f0-9]{24}/i.test(descLink)
+      ? descLink
+      : (fallbackNotifLink || descLink);
     milestones.push({
       id: String(task._id),
       kind,
       name,
+      link,
       text: isTraining
-        ? `${name}'s 8 days training is completed.`
+        ? `${name}'s ${trainingDaysLabel} days training is completed.`
         : `${name}'s 90 days probation cycle is over.`,
     });
   }
@@ -136,6 +177,7 @@ const getHrPendingMilestones = async (userId) => {
   for (const notif of unreadNotifs) {
     const category = notif?.metadata?.category;
     const isTraining = category === 'training_probation_check';
+    const trainingDaysLabel = Number(notif?.metadata?.trainingDurationDays) || 8;
     const name = String(
       notif?.metadata?.candidateName || notif?.metadata?.employeeName || '',
     ).trim();
@@ -148,8 +190,9 @@ const getHrPendingMilestones = async (userId) => {
       id: String(notif._id),
       kind,
       name,
+      link: resolveNotificationLink(notif, kind),
       text: isTraining
-        ? `${name}'s 8 days training is completed.`
+        ? `${name}'s ${trainingDaysLabel} days training is completed.`
         : `${name}'s 90 days probation cycle is over.`,
     });
   }

@@ -381,6 +381,10 @@ test('dashboardController.getDashboardView executes admin, hr, payroll, recruitm
   const AssessmentCandidate = require('../src/models/AssessmentCandidate');
   const Payroll = require('../src/models/Payroll');
   const BreakLog = require('../src/models/BreakLog');
+  const Notification = require('../src/models/Notification');
+  const Task = require('../src/models/Task');
+  const WorkReport = require('../src/models/WorkReport');
+  const Settings = require('../src/models/Settings');
 
   const chain = (val = []) => {
     const obj = {
@@ -395,21 +399,36 @@ test('dashboardController.getDashboardView executes admin, hr, payroll, recruitm
   };
 
   t.mock.method(User, 'find', () => chain([]));
+  t.mock.method(User, 'findById', () => chain({ _id: new mongoose.Types.ObjectId(), name: 'Test User' }));
   t.mock.method(User, 'countDocuments', async () => 0);
   t.mock.method(User, 'aggregate', async () => []);
   t.mock.method(Department, 'countDocuments', async () => 0);
   t.mock.method(Attendance, 'countDocuments', async () => 0);
   t.mock.method(Attendance, 'find', () => chain([]));
+  t.mock.method(Attendance, 'findOne', () => chain(null));
   t.mock.method(Attendance, 'aggregate', async () => []);
   t.mock.method(Leave, 'countDocuments', async () => 0);
   t.mock.method(Leave, 'find', () => chain([]));
   t.mock.method(Payroll, 'find', () => chain([]));
+  t.mock.method(Payroll, 'findOne', () => chain(null));
   t.mock.method(Payroll, 'aggregate', async () => []);
   t.mock.method(Interview, 'countDocuments', async () => 0);
   t.mock.method(Interview, 'find', () => chain([]));
   t.mock.method(Interview, 'aggregate', async () => []);
   t.mock.method(AssessmentCandidate, 'find', () => chain([]));
   t.mock.method(BreakLog, 'find', () => chain([]));
+  t.mock.method(Notification, 'find', () => chain([]));
+  t.mock.method(Task, 'find', () => chain([
+    { _id: new mongoose.Types.ObjectId(), title: 'Daily Review', status: 'pending', priority: 'high' },
+  ]));
+  t.mock.method(WorkReport, 'findOne', () => chain({
+    date: new Date('2026-12-04T00:00:00.000Z'),
+    hoursWorked: 8,
+    completion: 100,
+    accomplishments: 'Completed daily tasks',
+  }));
+  t.mock.method(WorkReport, 'find', () => chain([]));
+  t.mock.method(Settings, 'findOne', () => chain(null));
 
   const superAdmin = { _id: new mongoose.Types.ObjectId(), role: 'super admin', dataScope: 'all', permissions: ['*'] };
   const selfEmp = { _id: new mongoose.Types.ObjectId(), role: 'test emp', dataScope: 'self', permissions: ['employees.read', 'attendance.read', 'leaves.read', 'payroll.read', 'recruitment.read'] };
@@ -425,5 +444,10 @@ test('dashboardController.getDashboardView executes admin, hr, payroll, recruitm
       const res = await invoke({ user: actor, params: { view }, query: {} });
       assert.equal(res.body.view, view);
     }
+    const empRes = await invoke({ user: actor, params: { view: 'employee' }, query: { date: '2026-12-04' } });
+    assert.equal(empRes.body.view, 'employee');
+    assert.equal(empRes.body.tasksSummary.pending, 1);
+    assert.equal(empRes.body.tasks[0].title, 'Daily Review');
+    assert.equal(empRes.body.workReport.today.hoursWorked, 8);
   }
 });

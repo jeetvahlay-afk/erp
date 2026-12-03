@@ -132,6 +132,17 @@ const AdminDashboard = () => {
   }, [data?.pendingApprovals]);
 
   const handleLeaveDecision = async (leaveId, status) => {
+    const isRejected = String(status).toLowerCase().includes('reject');
+    const confirmed = await feedback.confirm(
+      `${isRejected ? 'Reject' : 'Approve'} this leave request?`,
+      {
+        title: isRejected ? 'Reject Leave Request' : 'Approve Leave Request',
+        confirmLabel: isRejected ? 'Reject' : 'Approve',
+        cancelLabel: 'Cancel',
+        tone: isRejected ? 'danger' : 'warning',
+      }
+    );
+    if (!confirmed) return;
     try {
       await api.put(`/api/leaves/${leaveId}/status`, { status });
       feedback.success(`Leave request ${status.toLowerCase()}`);

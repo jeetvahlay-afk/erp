@@ -118,6 +118,11 @@ const Leaves = () => {
     payload.append('endDate', form.endDate);
     payload.append('reason', form.reason);
     if (form.attachment) payload.append('attachment', form.attachment);
+    const confirmed = await feedback.confirm(
+      'Submit this leave request?',
+      { title: 'Submit Leave Request', confirmLabel: 'Submit', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       await api.post('/api/leaves', payload);

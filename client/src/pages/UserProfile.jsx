@@ -112,6 +112,11 @@ const UserProfile = () => {
       feedback.error('Please enter the requested value.');
       return;
     }
+    const confirmed = await feedback.confirm(
+      `Submit change request for ${changeField?.label || changeField?.name || 'this field'}?`,
+      { title: 'Submit Profile Request', confirmLabel: 'Submit', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       await api.post('/api/profile-requests', {
@@ -142,6 +147,11 @@ const UserProfile = () => {
       feedback.error('Use at least 8 characters with a letter and a number.');
       return;
     }
+    const confirmed = await feedback.confirm(
+      'Update your password? You will need to sign in again afterward.',
+      { title: 'Update Password', confirmLabel: 'Update Password', cancelLabel: 'Cancel', tone: 'warning' }
+    );
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       await api.put('/api/users/profile', {

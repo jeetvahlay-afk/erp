@@ -32,7 +32,7 @@ const invokeController = (handler, req) =>
     });
   });
 
-test('createReminder saves reminder with date/time and optional blank description', async (t) => {
+test('createReminder saves reminder with required reason, date/time, and optional blank description', async (t) => {
   const userId = new mongoose.Types.ObjectId();
   let createdPayload = null;
   t.mock.method(PersonalReminder, 'create', async (doc) => {
@@ -46,22 +46,34 @@ test('createReminder saves reminder with date/time and optional blank descriptio
       date: '2026-12-04',
       time: '14:30',
       tzOffsetMinutes: -330,
+      reason: 'Call shortlisted candidate',
       description: '',
     },
   });
 
   assert.equal(res.statusCode, 201);
   assert.equal(String(createdPayload.user), String(userId));
+  assert.equal(createdPayload.reason, 'Call shortlisted candidate');
   assert.equal(createdPayload.description, '');
   assert.equal(createdPayload.status, 'pending');
   assert.equal(createdPayload.remindAt.toISOString(), '2026-12-04T09:00:00.000Z');
+});
+
+test('createReminder rejects missing or blank reason', async () => {
+  await assert.rejects(
+    invokeController(reminderController.createReminder, {
+      user: { _id: new mongoose.Types.ObjectId() },
+      body: { remindAt: '2026-12-04T09:00:00.000Z', reason: '   ' },
+    }),
+    { statusCode: 400 }
+  );
 });
 
 test('createReminder rejects invalid remindAt values', async () => {
   await assert.rejects(
     invokeController(reminderController.createReminder, {
       user: { _id: new mongoose.Types.ObjectId() },
-      body: { remindAt: 'not-a-real-date' },
+      body: { remindAt: 'not-a-real-date', reason: 'Follow up' },
     }),
     { statusCode: 400 }
   );

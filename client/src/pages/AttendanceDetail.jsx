@@ -181,6 +181,18 @@ const AttendanceDetail = () => {
   };
 
   const saveAttendance = async () => {
+    const confirmed = await feedback.confirm(
+      selectedAttendance?._id
+        ? 'Save updates to this attendance record?'
+        : 'Create this manual attendance record?',
+      {
+        title: selectedAttendance?._id ? 'Update Attendance' : 'Create Attendance Record',
+        confirmLabel: 'Save',
+        cancelLabel: 'Cancel',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       if (selectedAttendance?._id) {
@@ -544,6 +556,17 @@ const AttendanceDetail = () => {
                 )}
               </div>
               <p className="text-xs text-slate-800 leading-relaxed">{selectedAttendance.lateReason}</p>
+            </div>
+          )}
+
+          {selectedAttendance?.earlyCheckoutReason && (
+            <div className="p-3.5 rounded-xl bg-orange-50 border border-orange-200/90">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-orange-700">
+                  Early Check-Out Reason
+                </span>
+              </div>
+              <p className="text-xs text-slate-800 leading-relaxed">{selectedAttendance.earlyCheckoutReason}</p>
             </div>
           )}
 
