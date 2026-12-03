@@ -28,6 +28,7 @@ pnpm-debug.log*o
 docker-compose.yml
 docker-compose.*.yml
 Dockerfile
+!/Dockerfile
 *.dockerfile
 .dockerignore
 .docker/
