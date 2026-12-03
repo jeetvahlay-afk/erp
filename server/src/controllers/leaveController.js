@@ -209,6 +209,7 @@ const downloadAttachment = asyncHandler(async (req, res) => {
   const filePath = path.resolve(__dirname, '../../uploads/leaves', path.basename(leave.attachment));
   if (!fs.existsSync(filePath)) throw new AppError('Attachment file is unavailable', 404, 'ATTACHMENT_NOT_FOUND');
   res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
 
   const ext = path.extname(filePath).toLowerCase();
   const mimeTypes = {

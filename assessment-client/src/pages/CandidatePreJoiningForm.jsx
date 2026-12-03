@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import {
   AlertCircle,
   AlertTriangle,
@@ -595,7 +596,7 @@ export default function CandidatePreJoiningForm() {
           fileUrl: uploadData.fileUrl || uploadData.url,
           fileName: uploadData.fileName || file.name,
           size: uploadData.size,
-          mimeType: file.type || '',
+          mimeType: uploadData.mimeType || file.type || 'application/pdf',
           fileSize: uploadData.bytes || file.size,
         },
       }));
@@ -1836,7 +1837,7 @@ export default function CandidatePreJoiningForm() {
                         <div className="border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-[var(--erp-radius,10px)] p-6 text-center cursor-pointer transition relative">
                           <input
                             type="file"
-                            accept=".pdf,image/*"
+                            accept={DOCUMENT_FILE_ACCEPT}
                             onChange={(e) => handleFileUpload('previousCompanyDoc', e.target.files?.[0])}
                             className="absolute inset-0 opacity-0 cursor-pointer"
                           />
@@ -1936,7 +1937,7 @@ export default function CandidatePreJoiningForm() {
                       <div className="border border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-lg p-4 text-center cursor-pointer transition relative">
                         <input
                           type="file"
-                          accept=".pdf,image/*"
+                          accept={DOCUMENT_FILE_ACCEPT}
                           onChange={(e) => handleFileUpload('aadhaarFrontDoc', e.target.files?.[0])}
                           className="absolute inset-0 opacity-0 cursor-pointer"
                         />
@@ -1965,7 +1966,7 @@ export default function CandidatePreJoiningForm() {
                       <div className="border border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-lg p-4 text-center cursor-pointer transition relative">
                         <input
                           type="file"
-                          accept=".pdf,image/*"
+                          accept={DOCUMENT_FILE_ACCEPT}
                           onChange={(e) => handleFileUpload('aadhaarBackDoc', e.target.files?.[0])}
                           className="absolute inset-0 opacity-0 cursor-pointer"
                         />
@@ -1994,7 +1995,7 @@ export default function CandidatePreJoiningForm() {
                       <div className="border border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-lg p-4 text-center cursor-pointer transition relative">
                         <input
                           type="file"
-                          accept=".pdf,image/*"
+                          accept={DOCUMENT_FILE_ACCEPT}
                           onChange={(e) => handleFileUpload('panDoc', e.target.files?.[0])}
                           className="absolute inset-0 opacity-0 cursor-pointer"
                         />

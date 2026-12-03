@@ -25,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import api, { asArray, getApiError } from '../lib/api';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
@@ -2246,11 +2247,11 @@ const ManageInterviews = () => {
                     <Upload size={14} className="text-purple-600 dark:text-purple-400" />
                   )}
                   <span className="font-medium">
-                    {uploadingCv ? 'Uploading CV...' : 'Upload CV / Resume (PDF, DOC)'}
+                    {uploadingCv ? 'Uploading CV...' : 'Upload CV / Resume (PDF, DOC, Images)'}
                   </span>
                   <input
                     type="file"
-                    accept=".pdf,.doc,.docx,.rtf,.txt"
+                    accept={DOCUMENT_FILE_ACCEPT}
                     onChange={handleUploadCvFile}
                     disabled={uploadingCv}
                     className="hidden"

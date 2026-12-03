@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api, { asArray, getApiError } from '../lib/api';
+import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import { feedback } from '../lib/feedback';
 import {
   ErrorState,
@@ -807,7 +808,7 @@ const EditCandidate = () => {
                         <span>{uploadingCv ? 'Uploading...' : 'Replace'}</span>
                         <input
                           type="file"
-                          accept=".pdf,.doc,.docx,.rtf,.txt"
+                          accept={DOCUMENT_FILE_ACCEPT}
                           onChange={handleUploadCvFile}
                           disabled={uploadingCv}
                           className="hidden"
@@ -837,7 +838,7 @@ const EditCandidate = () => {
                       {uploadingCv ? 'Uploading CV document...' : 'Upload Candidate CV / Resume'}
                     </h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mb-4">
-                      Supports PDF, DOC, DOCX up to 25MB. Click below to browse from your device.
+                      Supports PDF, DOC, DOCX, TXT, RTF, and images up to 25MB (automatically converted to PDF).
                     </p>
 
                     <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md transition cursor-pointer">
@@ -845,7 +846,7 @@ const EditCandidate = () => {
                       <span>{uploadingCv ? 'Uploading...' : 'Choose CV Document File'}</span>
                       <input
                         type="file"
-                        accept=".pdf,.doc,.docx,.rtf,.txt"
+                        accept={DOCUMENT_FILE_ACCEPT}
                         onChange={handleUploadCvFile}
                         disabled={uploadingCv}
                         className="hidden"

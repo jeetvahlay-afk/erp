@@ -556,10 +556,10 @@ const registerCandidate = async (req, res, next) => {
     }
 
     if (req.file) {
-      const allowedExts = ['.pdf', '.doc', '.docx', '.png', '.jpg', '.jpeg'];
+      const allowedExts = ['.pdf', '.doc', '.docx', '.txt', '.rtf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.tif', '.tiff', '.avif', '.heic'];
       const fileExt = path.extname(req.file.originalname || '').toLowerCase();
       if (!allowedExts.includes(fileExt)) {
-        return next(new AppError('Invalid file format for CV. Allowed: PDF, DOC, DOCX, PNG, JPG.', 400));
+        return next(new AppError('Invalid file format for CV. Allowed: PDF, DOC, DOCX, TXT, RTF, and standard images.', 400));
       }
       if (req.file.size > 30 * 1024 * 1024) {
         return next(new AppError('CV file size exceeds the 30 MB limit.', 400));

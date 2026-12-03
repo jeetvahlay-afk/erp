@@ -10,6 +10,7 @@ import {
   Umbrella,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
+import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
 import { useAuth } from '../context/AuthContext';
@@ -364,7 +365,7 @@ const Leaves = () => {
               <input
                 type="file"
                 hidden
-                accept="image/jpeg,image/png,application/pdf"
+                accept={DOCUMENT_FILE_ACCEPT}
                 onChange={(e) => setForm({ ...form, attachment: e.target.files?.[0] || null })}
               />
             </label>

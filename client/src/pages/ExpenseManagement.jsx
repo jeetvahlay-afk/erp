@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import {
   Building2,
   CheckCircle2,
@@ -1101,10 +1102,10 @@ const ExpenseManagement = () => {
             </div>
 
             <div className="space-y-1">
-              <label className="font-semibold">Aadhaar Card (PNG, JPG, PDF)</label>
+              <label className="font-semibold">Aadhaar Card (PDF, Docs, Images → PDF)</label>
               <input
                 type="file"
-                accept=".png,.jpg,.jpeg,.pdf"
+                accept={DOCUMENT_FILE_ACCEPT}
                 onChange={(e) => setResidentForm({ ...residentForm, aadhaar: e.target.files?.[0] || null })}
                 className={inputCls}
               />
@@ -1213,7 +1214,7 @@ const ExpenseManagement = () => {
               <label className="font-semibold">Receipt Attachment (Optional)</label>
               <input
                 type="file"
-                accept=".png,.jpg,.jpeg,.pdf"
+                accept={DOCUMENT_FILE_ACCEPT}
                 onChange={(e) => setPaymentForm({ ...paymentForm, receipt: e.target.files?.[0] || null })}
                 className={inputCls}
               />
@@ -1595,7 +1596,7 @@ const ExpenseManagement = () => {
                   <span className="truncate">{expenseForm.receipt ? expenseForm.receipt.name : 'Attach file'}</span>
                   <input
                     type="file"
-                    accept=".png,.jpg,.jpeg,.webp,.pdf"
+                    accept={DOCUMENT_FILE_ACCEPT}
                     className="hidden"
                     onChange={(e) => setExpenseForm({ ...expenseForm, receipt: e.target.files?.[0] || null })}
                   />

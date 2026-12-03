@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import {
   ArrowLeft,
   Banknote,
@@ -1328,7 +1329,7 @@ const EmployeeDetails = () => {
                       type="file"
                       ref={docInputRef}
                       hidden
-                      accept=".pdf,.png,.jpg,.jpeg,.txt"
+                      accept={DOCUMENT_FILE_ACCEPT}
                       onChange={(event) => uploadDoc(event.target.files?.[0])}
                     />
                     <button

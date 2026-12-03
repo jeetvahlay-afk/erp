@@ -4,6 +4,7 @@ import {
   MessageCircle, MessagesSquare, Paperclip, Plus, Reply, Send, ShieldCheck, SmilePlus, Trash2, Upload, X,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
+import { CHAT_FILE_ACCEPT, DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import { useAuth } from '../context/AuthContext';
 import { feedback } from '../lib/feedback';
 import {
@@ -649,7 +650,7 @@ const EmployeeWorkspacePage = ({ type }) => {
 
   if (isChat) return (
     <div>
-      <input ref={fileInputRef} type="file" hidden accept="image/*,.pdf,.txt,.doc,.docx,.xls,.xlsx" onChange={handleFileSelect} />
+      <input ref={fileInputRef} type="file" hidden accept={CHAT_FILE_ACCEPT} onChange={handleFileSelect} />
       <div className="erp-chat-shell">
         {/* ── Sidebar ── */}
         <aside className="erp-chat-conversations">
@@ -812,7 +813,7 @@ const EmployeeWorkspacePage = ({ type }) => {
         actions={
           type === 'documents' ? (
             <>
-              <input ref={documentInput} hidden type="file" accept=".pdf,.png,.jpg,.jpeg,.txt" onChange={(e) => uploadDocument(e.target.files?.[0])} />
+              <input ref={documentInput} hidden type="file" accept={DOCUMENT_FILE_ACCEPT} onChange={(e) => uploadDocument(e.target.files?.[0])} />
               <ToolbarButton primary icon={Upload} disabled={uploadingDocument} onClick={() => documentInput.current?.click()}>{uploadingDocument ? 'Uploading…' : 'Upload Document'}</ToolbarButton>
             </>
           ) : (type === 'announcements' || type === 'events') && isPrivileged ? (
@@ -833,8 +834,8 @@ const EmployeeWorkspacePage = ({ type }) => {
           />
           <MetricCard
             label="Supported Formats"
-            value="PDF, JPG, PNG, TXT"
-            helper="Up to 10MB per document"
+            value="PDF, Docs, Images"
+            helper="Converted to PDF (up to 10MB)"
             icon={FileCheck2}
             tone="green"
           />

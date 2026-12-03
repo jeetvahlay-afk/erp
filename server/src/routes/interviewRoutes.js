@@ -1,7 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const path = require('path');
-const multer = require('multer');
 const {
   getInterviews,
   getInterviewById,
@@ -15,33 +13,9 @@ const {
   saveJoiningSchedules,
 } = require('../controllers/interviewController');
 const { protect, authorizeAccess } = require('../middleware/authMiddleware');
+const { createDocumentUpload } = require('../middleware/documentUploadMiddleware');
 
-const storage = multer.memoryStorage();
-
-const ALLOWED_CV_EXTENSIONS = new Set(['.pdf', '.doc', '.docx', '.rtf', '.txt', '.png', '.jpg', '.jpeg']);
-const ALLOWED_CV_MIME_TYPES = new Set([
-  'application/pdf',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/rtf',
-  'text/rtf',
-  'text/plain',
-  'image/png',
-  'image/jpeg',
-]);
-
-const upload = multer({
-  storage,
-  limits: { fileSize: 25 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (ALLOWED_CV_EXTENSIONS.has(ext) && (ALLOWED_CV_MIME_TYPES.has(file.mimetype) || file.mimetype === 'application/octet-stream')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only document files (.pdf, .doc, .docx, .rtf, .txt, .png, .jpg) are allowed for CV upload'));
-    }
-  },
-});
+const upload = createDocumentUpload({ maxBytes: 25 * 1024 * 1024 });
 
 const roles = ['admin', 'super admin', 'recruiter', 'hr'];
 router.use(protect);

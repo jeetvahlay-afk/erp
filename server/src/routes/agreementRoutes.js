@@ -1,6 +1,4 @@
 const express = require('express');
-const path = require('path');
-const multer = require('multer');
 const {
   getAllAgreements,
   getAgreementById,
@@ -21,26 +19,11 @@ const {
   sendPreJoiningEmailHandler,
 } = require('../controllers/agreementController');
 const { protect, authorizeAccess } = require('../middleware/authMiddleware');
-const AppError = require('../utils/AppError');
+const { createDocumentUpload } = require('../middleware/documentUploadMiddleware');
 
 const router = express.Router();
 
-const ALLOWED_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
-const ALLOWED_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp']);
-
-const storage = multer.memoryStorage();
-const upload = multer({
-  storage,
-  limits: { fileSize: 25 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (ALLOWED_MIME_TYPES.has(file.mimetype) && ALLOWED_EXTENSIONS.has(ext)) {
-      cb(null, true);
-    } else {
-      cb(new AppError('Only PDF, JPG, PNG, and WebP files are allowed for agreements', 400, 'INVALID_FILE_TYPE'));
-    }
-  },
-});
+const upload = createDocumentUpload({ maxBytes: 25 * 1024 * 1024 });
 
 // Public routes for candidate online viewing and signing & pre-joining dossier
 router.get('/public/:id/documents/:docId', downloadPublicAgreementDoc);

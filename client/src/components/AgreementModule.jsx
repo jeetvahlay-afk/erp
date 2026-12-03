@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useDebounce from '../hooks/useDebounce';
+import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import ResetCandidatePasswordModal from './ResetCandidatePasswordModal';
 import {
   Archive,
@@ -4203,7 +4204,7 @@ export default function AgreementModule({
                       <span>{uploadingDoc ? 'Uploading...' : 'Attach PDF File'}</span>
                       <input
                         type="file"
-                        accept=".pdf,.png,.jpg,.jpeg"
+                        accept={DOCUMENT_FILE_ACCEPT}
                         multiple
                         disabled={uploadingDoc}
                         onChange={handleUploadDossierDoc}

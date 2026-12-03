@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axios from '../api/client';
+import { DOCUMENT_ALLOWED_EXTENSIONS, DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import { Eye, EyeOff, AlertCircle, CheckCircle2, Sparkles, FileText, X } from 'lucide-react';
 import { AssessmentPortalHeader, AssessmentWatermark } from './AssessmentPortalHeader';
 
@@ -137,9 +138,10 @@ const AssessmentRegister = () => {
       }
       case 'cv': {
         if (file) {
-          const allowedExts = ['.pdf', '.doc', '.docx', '.png', '.jpg', '.jpeg'];
           const ext = '.' + (file.name.split('.').pop() || '').toLowerCase();
-          if (!allowedExts.includes(ext)) return 'Invalid file format. Allowed: PDF, DOC, DOCX, PNG, JPG.';
+          if (!DOCUMENT_ALLOWED_EXTENSIONS.includes(ext)) {
+            return 'Invalid file format. Allowed: PDF, DOC, DOCX, TXT, RTF, and standard images.';
+          }
           if (file.size > 30 * 1024 * 1024) return 'File size exceeds 30 MB limit.';
         }
         return '';
@@ -902,7 +904,7 @@ const AssessmentRegister = () => {
                   }`}>
                     <input
                       type="file"
-                      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,image/*"
+                      accept={DOCUMENT_FILE_ACCEPT}
                       onChange={handleFileChange}
                       className="w-full text-xs text-slate-600 file:mr-3 file:py-1 file:px-2.5 file:rounded file:border file:border-slate-200 file:text-xs file:font-medium file:bg-slate-100 hover:file:bg-slate-200 file:cursor-pointer cursor-pointer"
                     />

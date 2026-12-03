@@ -1,11 +1,13 @@
 const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
-const upload = require('../middleware/documentUploadMiddleware');
+const { createDocumentUpload } = require('../middleware/documentUploadMiddleware');
 const assessmentController = require('../controllers/assessmentController');
 const { protect, authorizeAccess } = require('../middleware/authMiddleware');
 const env = require('../config/env');
 const AppError = require('../utils/AppError');
+
+const upload = createDocumentUpload({ maxBytes: 30 * 1024 * 1024 });
 
 const safeApiKeyEqual = (provided, expected) => {
   if (typeof provided !== 'string' || typeof expected !== 'string') return false;
