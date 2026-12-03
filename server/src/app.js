@@ -41,6 +41,7 @@ const workReportRoutes = require('./routes/workReportRoutes');
 const assessmentRoutes = require('./routes/assessmentRoutes');
 const agreementRoutes = require('./routes/agreementRoutes');
 const expenseRoutes = require('./routes/expenseRoutes');
+const reminderRoutes = require('./routes/reminderRoutes');
 
 const app = express();
 if (env.trustProxy) app.set('trust proxy', 1);
@@ -206,6 +207,7 @@ app.use('/api/work-reports', workReportRoutes);
 app.use('/api/assessment', assessmentRoutes);
 app.use('/api/agreements', agreementRoutes);
 app.use('/api/expenses', expenseRoutes);
+app.use('/api/reminders', reminderRoutes);
 
 if (serveBuiltSpa) {
   if (hasBuiltAssessment) {

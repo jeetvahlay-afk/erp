@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlarmClock,
   Bell,
   Briefcase,
   Cake,
@@ -61,6 +62,11 @@ import BreakOverlay from './BreakOverlay';
 import ShiftOvertimeModal from './ShiftOvertimeModal';
 import BirthdayCelebrationOverlay from './BirthdayCelebrationOverlay';
 import JoiningReminderModal from './JoiningReminderModal';
+import PopupModal from './common/PopupModal';
+import SidebarProfileMenu from './common/SidebarProfileMenu';
+import { DueReminderPopup, PersonalReminderModal } from './reminders';
+import usePersonalReminders from '../hooks/usePersonalReminders';
+import usePopupQueue from '../hooks/usePopupQueue';
 import { useTheme } from '../context/ThemeContext';
 import { canAccessRoute } from '../lib/routeAccess';
 
@@ -70,15 +76,6 @@ const isHrTeamMember = (u) => Boolean(
   HR_MEMBER_REGEX.test(String(u?.department || ''))
   || HR_MEMBER_REGEX.test(String(u?.role || '')),
 );
-
-const getJoiningReminderDismissKey = (userId, data) => {
-  const todayKey = Array.isArray(data?.todayTimes) ? data.todayTimes.join(',') : '';
-  const timesKey = Array.isArray(data?.times) ? data.times.join(',') : '';
-  const milestoneKey = Array.isArray(data?.milestones)
-    ? data.milestones.map((m) => m.id).join(',')
-    : '';
-  return `teamhub_hr_popup:${userId}:${data?.todayDate || ''}:${todayKey}:${data?.tomorrowDate || ''}:${timesKey}:${milestoneKey}`;
-};
 
 const formatTimeAgo = (dateStr) => {
   if (!dateStr) return '';
@@ -150,6 +147,21 @@ const Layout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [sidebarProfileOpen, setSidebarProfileOpen] = useState(false);
+  const [reminderModalOpen, setReminderModalOpen] = useState(false);
+  const {
+    items: personalReminders,
+    dueReminders: duePersonalReminders,
+    pendingCount: pendingReminderCount,
+    loading: loadingReminders,
+    saving: savingReminder,
+    busyAction: handlingReminderAction,
+    refreshAll: refreshAllReminders,
+    createReminder,
+    dismissReminder: handleDismissDueReminder,
+    snoozeReminder: handleSnoozeDueReminder,
+    deleteReminder,
+  } = usePersonalReminders({ userId: user?._id, pollIntervalMs: 30000 });
   const [showBirthdayCelebration, setShowBirthdayCelebration] = useState(false);
   const [birthdayCelebrant, setBirthdayCelebrant] = useState(null);
   const [selectedBirthdayPerson, setSelectedBirthdayPerson] = useState(null);
@@ -338,24 +350,11 @@ const Layout = () => {
         setJoiningReminder(null);
         return;
       }
-      const dismissKey = getJoiningReminderDismissKey(user._id, data);
-      if (window.localStorage.getItem(dismissKey) === '1') {
-        setJoiningReminder(null);
-        return;
-      }
       setJoiningReminder(data);
     } catch {
       // ignore background reminder check
     }
   }, [user]);
-
-  const handleDismissJoiningReminder = useCallback(() => {
-    if (joiningReminder && user?._id) {
-      const dismissKey = getJoiningReminderDismissKey(user._id, joiningReminder);
-      window.localStorage.setItem(dismissKey, '1');
-    }
-    setJoiningReminder(null);
-  }, [joiningReminder, user?._id]);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -499,6 +498,7 @@ const Layout = () => {
       if (event.key === 'Escape') {
         setCommandOpen(false);
         setProfileOpen(false);
+        setSidebarProfileOpen(false);
         setNotificationsOpen(false);
       }
     };
@@ -525,6 +525,7 @@ const Layout = () => {
   useEffect(() => {
     setSidebarOpen(false);
     setProfileOpen(false);
+    setSidebarProfileOpen(false);
     setCommandOpen(false);
     setNotificationsOpen(false);
     setShiftMenuOpen(false);
@@ -570,6 +571,23 @@ const Layout = () => {
     !attendanceStatus.isShiftCompleted &&
     attendanceStatus.isLatePending
   );
+
+  const {
+    queueCount: popupQueueCount,
+    activePopup,
+    dismissQueueItem,
+  } = usePopupQueue({
+    userId: user?._id,
+    hrReminder: joiningReminder,
+    duePersonalReminders,
+    paused: Boolean(
+      activeBreak
+      || showBirthdayCelebration
+      || showLateModal
+      || reminderModalOpen
+      || breakPasskeyModalOpen
+    ),
+  });
 
   const handleSelectReasonPill = (pill) => {
     setLateReasonText((prev) => {
@@ -983,9 +1001,10 @@ const Layout = () => {
         }}
       />
       <JoiningReminderModal
-        reminder={joiningReminder}
-        isOpen={Boolean(joiningReminder?.hasReminder)}
-        onClose={handleDismissJoiningReminder}
+        item={activePopup?.kind?.startsWith('hr-') ? activePopup : null}
+        queueCount={popupQueueCount}
+        isOpen={Boolean(activePopup?.kind?.startsWith('hr-'))}
+        onClose={() => dismissQueueItem(activePopup)}
       />
 
       {/* Uncloseable Late Check-In Reason Modal */}
@@ -2055,32 +2074,34 @@ const Layout = () => {
         </div>
 
         {/* Bottom User Profile Section */}
-        <div
-          className="p-3 shrink-0"
-          style={{
-            borderTop: '1px solid var(--erp-sidebar-border, rgba(255, 255, 255, 0.08))',
-            backgroundColor: 'color-mix(in srgb, var(--erp-sidebar-bg, #111827) 92%, black)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => navigate('/profile')}
-            className="flex items-center gap-2.5 w-full p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 text-left cursor-pointer transition-colors group"
-            title="View Profile"
-          >
-            <div className="w-8 h-8 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-xs">
-              {initials}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-white truncate group-hover:text-blue-300 transition-colors">
-                {user?.name || 'User'}
-              </div>
-              <div className="text-[10px] text-slate-400 capitalize truncate">
-                {user?.role || 'Employee'}
-              </div>
-            </div>
-          </button>
-        </div>
+        <SidebarProfileMenu
+          user={user}
+          initials={initials}
+          isOpen={sidebarProfileOpen}
+          onToggle={() => setSidebarProfileOpen((prev) => !prev)}
+          onClose={() => setSidebarProfileOpen(false)}
+          sections={[
+            [
+              {
+                key: 'reminders',
+                label: 'Personal Reminders',
+                icon: AlarmClock,
+                iconClassName: 'text-amber-400',
+                badge: pendingReminderCount,
+                onClick: () => setReminderModalOpen(true),
+              },
+            ],
+            [
+              {
+                key: 'logout',
+                label: 'Sign out',
+                icon: LogOut,
+                tone: 'danger',
+                onClick: handleLogout,
+              },
+            ],
+          ]}
+        />
       </aside>
 
       {/* Main Content Workspace */}
@@ -2607,6 +2628,24 @@ const Layout = () => {
                     type="button"
                     onClick={() => {
                       setProfileOpen(false);
+                      setReminderModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer font-medium whitespace-nowrap text-left transition-colors"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <AlarmClock size={15} className="shrink-0 text-amber-500" />
+                      <span>Personal Reminders</span>
+                    </span>
+                    {pendingReminderCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                        {pendingReminderCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
                       navigate('/settings/appearance');
                     }}
                     className="w-full px-3 py-2 rounded-xl text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer font-medium whitespace-nowrap text-left transition-colors"
@@ -2677,117 +2716,114 @@ const Layout = () => {
           <Outlet />
         </main>
 
-        {breakPasskeyModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-            <div
-              style={{ borderRadius: 'var(--erp-radius, 10px)' }}
-              className="w-full max-w-sm bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    style={{
-                      backgroundColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 12%, transparent)',
-                      color: 'var(--erp-primary, #2563eb)',
-                    }}
-                    className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                  >
-                    <KeyRound size={17} />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Reset Break Passkey</h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Default passkey is <strong className="font-mono text-slate-700 dark:text-slate-200">000000</strong>
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setBreakPasskeyModalOpen(false)}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  <X size={16} />
-                </button>
-              </div>
+        <PersonalReminderModal
+          isOpen={reminderModalOpen}
+          onClose={() => setReminderModalOpen(false)}
+          items={personalReminders}
+          loading={loadingReminders}
+          saving={savingReminder}
+          onRefresh={refreshAllReminders}
+          onCreate={createReminder}
+          onDismiss={handleDismissDueReminder}
+          onDelete={deleteReminder}
+        />
 
-              <form onSubmit={handleSaveBreakPasskey} className="space-y-3">
-                {[
-                  {
-                    label: 'Old PIN',
-                    name: 'old-break-pin',
-                    value: oldBreakPasskey,
-                    setValue: setOldBreakPasskey,
-                    visible: showOldBreakPin,
-                    toggle: () => setShowOldBreakPin((v) => !v),
-                    placeholder: 'Enter old PIN',
-                  },
-                  {
-                    label: 'New PIN',
-                    name: 'new-break-pin',
-                    value: newBreakPasskey,
-                    setValue: setNewBreakPasskey,
-                    visible: showNewBreakPin,
-                    toggle: () => setShowNewBreakPin((v) => !v),
-                    placeholder: 'Enter new PIN (4–20 characters)',
-                  },
-                  {
-                    label: 'Confirm PIN',
-                    name: 'confirm-break-pin',
-                    value: confirmBreakPasskey,
-                    setValue: setConfirmBreakPasskey,
-                    visible: showConfirmBreakPin,
-                    toggle: () => setShowConfirmBreakPin((v) => !v),
-                    placeholder: 'Re-enter new PIN',
-                  },
-                ].map((field) => (
-                  <div key={field.name}>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      {field.label}
-                    </label>
-                    <div className="flex items-center bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-1.5 focus-within:border-[var(--erp-primary,#2563eb)]">
-                      <input
-                        type={field.visible ? 'text' : 'password'}
-                        name={field.name}
-                        autoComplete="new-password"
-                        data-lpignore="true"
-                        value={field.value}
-                        onChange={(e) => field.setValue(e.target.value)}
-                        placeholder={field.placeholder}
-                        className="w-full bg-transparent text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={field.toggle}
-                        className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer shrink-0"
-                        aria-label={field.visible ? `Hide ${field.label}` : `Show ${field.label}`}
-                      >
-                        {field.visible ? <EyeOff size={14} /> : <Eye size={14} />}
-                      </button>
-                    </div>
-                  </div>
-                ))}
+        <DueReminderPopup
+          reminder={activePopup?.kind === 'personal' ? activePopup.reminder : null}
+          queueCount={popupQueueCount}
+          onDismiss={handleDismissDueReminder}
+          onSnooze={handleSnoozeDueReminder}
+          busy={handlingReminderAction}
+        />
 
-                <div className="flex items-center justify-end gap-2 pt-2">
+        <PopupModal
+          isOpen={breakPasskeyModalOpen}
+          onClose={() => setBreakPasskeyModalOpen(false)}
+          title="Reset Break Passkey"
+          subtitle={(
+            <>
+              Default passkey is <strong className="font-mono text-slate-700 dark:text-slate-200">000000</strong>
+            </>
+          )}
+          icon={<KeyRound size={17} />}
+          size="sm"
+        >
+          <form onSubmit={handleSaveBreakPasskey} className="space-y-3">
+            {[
+              {
+                label: 'Old PIN',
+                name: 'old-break-pin',
+                value: oldBreakPasskey,
+                setValue: setOldBreakPasskey,
+                visible: showOldBreakPin,
+                toggle: () => setShowOldBreakPin((v) => !v),
+                placeholder: 'Enter old PIN',
+              },
+              {
+                label: 'New PIN',
+                name: 'new-break-pin',
+                value: newBreakPasskey,
+                setValue: setNewBreakPasskey,
+                visible: showNewBreakPin,
+                toggle: () => setShowNewBreakPin((v) => !v),
+                placeholder: 'Enter new PIN (4–20 characters)',
+              },
+              {
+                label: 'Confirm PIN',
+                name: 'confirm-break-pin',
+                value: confirmBreakPasskey,
+                setValue: setConfirmBreakPasskey,
+                visible: showConfirmBreakPin,
+                toggle: () => setShowConfirmBreakPin((v) => !v),
+                placeholder: 'Re-enter new PIN',
+              },
+            ].map((field) => (
+              <div key={field.name}>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {field.label}
+                </label>
+                <div className="flex items-center bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-1.5 focus-within:border-[var(--erp-primary,#2563eb)]">
+                  <input
+                    type={field.visible ? 'text' : 'password'}
+                    name={field.name}
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    value={field.value}
+                    onChange={(e) => field.setValue(e.target.value)}
+                    placeholder={field.placeholder}
+                    className="w-full bg-transparent text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                  />
                   <button
                     type="button"
-                    onClick={() => setBreakPasskeyModalOpen(false)}
-                    className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    onClick={field.toggle}
+                    className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer shrink-0"
+                    aria-label={field.visible ? `Hide ${field.label}` : `Show ${field.label}`}
                   >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingBreakPasskey}
-                    style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-                    className="px-4 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
-                  >
-                    {savingBreakPasskey ? 'Saving…' : 'Save PIN'}
+                    {field.visible ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
                 </div>
-              </form>
+              </div>
+            ))}
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setBreakPasskeyModalOpen(false)}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingBreakPasskey}
+                style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                className="px-4 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-50"
+              >
+                {savingBreakPasskey ? 'Saving…' : 'Save PIN'}
+              </button>
             </div>
-          </div>
-        )}
+          </form>
+        </PopupModal>
       </div>
     </div>
   );
