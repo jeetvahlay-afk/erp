@@ -21,7 +21,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, getApiError, openProtectedFile } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import {
   EmptyState,
@@ -822,9 +822,13 @@ const ExpenseManagement = () => {
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           {exp.receiptUrl ? (
-                            <a href={exp.receiptUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline">
+                            <button
+                              type="button"
+                              onClick={() => openProtectedFile(exp.receiptUrl, exp.receiptName || 'receipt.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open receipt')))}
+                              className="inline-flex items-center gap-1 text-blue-600 hover:underline cursor-pointer"
+                            >
                               View <ExternalLink size={11} />
-                            </a>
+                            </button>
                           ) : (
                             <span className="text-slate-400">—</span>
                           )}
@@ -1038,9 +1042,13 @@ const ExpenseManagement = () => {
                           <div className="text-[11px] text-slate-500 mt-0.5">
                             {r.phone || '—'}
                             {r.aadhaarUrl && (
-                              <a href={r.aadhaarUrl} target="_blank" rel="noreferrer" className="text-blue-600 ml-2 underline">
+                              <button
+                                type="button"
+                                onClick={() => openProtectedFile(r.aadhaarUrl, r.aadhaarName || 'aadhaar.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open Aadhaar document')))}
+                                className="text-blue-600 ml-2 underline cursor-pointer"
+                              >
                                 Aadhaar
-                              </a>
+                              </button>
                             )}
                           </div>
                         </td>
@@ -1468,9 +1476,13 @@ const ExpenseManagement = () => {
                             {isPending ? 'Mark Done' : 'Mark Pending'}
                           </button>
                           {p.receiptUrl && (
-                            <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+                            <button
+                              type="button"
+                              onClick={() => openProtectedFile(p.receiptUrl, p.receiptName || 'payment-receipt.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open receipt')))}
+                              className="text-blue-600 underline cursor-pointer"
+                            >
                               Receipt
-                            </a>
+                            </button>
                           )}
                           <button
                             type="button"
@@ -1911,14 +1923,13 @@ const ExpenseManagement = () => {
                           </td>
                           <td className="py-2.5 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                             {item.receiptUrl ? (
-                              <a
-                                href={item.receiptUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                              <button
+                                type="button"
+                                onClick={() => openProtectedFile(item.receiptUrl, item.receiptName || 'receipt.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open receipt')))}
+                                className="inline-flex items-center gap-1 text-blue-600 hover:underline cursor-pointer"
                               >
                                 View <ExternalLink size={11} />
-                              </a>
+                              </button>
                             ) : (
                               <span className="text-slate-400">—</span>
                             )}

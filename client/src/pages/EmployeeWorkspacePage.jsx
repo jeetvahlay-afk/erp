@@ -3,7 +3,7 @@ import {
   Cake, CalendarDays, Download, Eye, FileCheck2, FileText, Forward, Megaphone,
   MessageCircle, MessagesSquare, Paperclip, Plus, Reply, Send, ShieldCheck, SmilePlus, Trash2, Upload, X,
 } from 'lucide-react';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, downloadProtectedFile, getApiError } from '../lib/api';
 import { CHAT_FILE_ACCEPT, DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import { useAuth } from '../context/AuthContext';
 import { feedback } from '../lib/feedback';
@@ -59,24 +59,21 @@ const ServerImage = ({ src, alt, style }) => {
 };
 
 const FileChip = ({ fileUrl, fileName }) => {
-  const BASE = import.meta.env.VITE_API_URL || '';
-  const fullUrl = fileUrl?.startsWith('http') ? fileUrl : `${BASE}${fileUrl}`;
   return (
-    <a
-      href={fullUrl}
-      download={fileName}
-      target="_blank"
-      rel="noopener noreferrer"
+    <button
+      type="button"
+      onClick={() => downloadProtectedFile(fileUrl, fileName || 'download').catch((err) => feedback.error(getApiError(err, 'Unable to download file')))}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 10px',
         background: 'rgba(255,255,255,0.15)', borderRadius: 8, fontSize: 12,
         color: 'inherit', textDecoration: 'none', border: '1px solid rgba(255,255,255,0.2)',
         maxWidth: 220, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+        cursor: 'pointer',
       }}
     >
       <Download size={13} />
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{fileName || 'Download file'}</span>
-    </a>
+    </button>
   );
 };
 

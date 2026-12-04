@@ -20,7 +20,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import api, { getApiError } from '../lib/api';
+import api, { downloadProtectedFile, getApiError, openProtectedFile } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import SecondChanceReassignFields from './recruitment/SecondChanceReassignFields';
 
@@ -455,10 +455,21 @@ const CandidateDetailsModal = ({
     }
   };
 
-  const handleDownloadCv = () => {
-    if (cvLink) {
-      window.open(cvLink, '_blank', 'noopener,noreferrer');
-      return;
+  const handleOpenCv = async () => {
+    if (!cvLink) return;
+    try {
+      await openProtectedFile(cvLink, candidate.cvFileName || `${(candidate.candidateName || 'resume').toLowerCase().replace(/\s+/g, '_')}.pdf`);
+    } catch (err) {
+      feedback.error(getApiError(err, 'Unable to open candidate CV'));
+    }
+  };
+
+  const handleDownloadCv = async () => {
+    if (!cvLink) return;
+    try {
+      await downloadProtectedFile(cvLink, candidate.cvFileName || `${(candidate.candidateName || 'resume').toLowerCase().replace(/\s+/g, '_')}.pdf`);
+    } catch (err) {
+      feedback.error(getApiError(err, 'Unable to download candidate CV'));
     }
   };
 
@@ -724,15 +735,14 @@ const CandidateDetailsModal = ({
                   {cvLink && (
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-400 dark:text-slate-500 font-medium">CV</span>
-                      <a
-                        href={cvLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+                      <button
+                        type="button"
+                        onClick={handleDownloadCv}
+                        className="text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer text-right"
                       >
                         <Download size={13} />
                         <span>{candidate.cvFileName || `${(candidate.candidateName || 'resume').toLowerCase().replace(/\s+/g, '_')}.pdf`}</span>
-                      </a>
+                      </button>
                     </div>
                   )}
 

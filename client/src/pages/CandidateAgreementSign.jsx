@@ -19,7 +19,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import api, { getApiError } from '../lib/api';
+import api, { getApiError, resolveApiUrl } from '../lib/api';
 import { downloadAgreementPdf } from '../utils/pdfGenerator';
 import {
   cleanWordHtml,
@@ -548,7 +548,7 @@ export default function CandidateAgreementSign() {
                   </div>
 
                   <a
-                    href={doc.fileUrl || doc.url || doc.downloadUrl}
+                    href={resolveApiUrl(doc.fileUrl || doc.url || doc.downloadUrl)}
                     target="_blank"
                     rel="noreferrer"
                     className="shrink-0 p-2 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"

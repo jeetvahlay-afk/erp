@@ -181,6 +181,10 @@ const updateInterview = asyncHandler(async (req, res) => {
   if (!existing) throw new AppError('Interview not found', 404, 'INTERVIEW_NOT_FOUND');
   assertInterviewAccess(req.user, existing, 'You can only update candidates within your access scope');
 
+  if (payload.cvUrl === '') {
+    payload.cvFile = null;
+  }
+
   const nextStage = payload.stage ?? existing.stage;
   const nextStatus = payload.status ?? existing.status;
   const nextTrainingStatus = payload.trainingStatus ?? existing.trainingStatus;
@@ -433,11 +437,30 @@ const uploadCandidateCv = asyncHandler(async (req, res) => {
 const downloadCandidateCv = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'interview id');
   const interview = await Interview.findById(req.params.id)
-    .select('+cvFile.data cvFile cvUrl department candidateName')
+    .select('+cvFile.data cvFile cvUrl department candidateName email')
     .lean();
   if (!interview) throw new AppError('Candidate record not found', 404, 'INTERVIEW_NOT_FOUND');
   assertInterviewAccess(req.user, interview, 'You can only view candidates within your access scope');
-  if (!sendStoredFile(res, interview.cvFile, { fallbackName: `${interview.candidateName || 'candidate'}-cv` })) {
+
+  let fileToSend = interview.cvFile;
+  if (!fileToSend?.data) {
+    const AssessmentCandidate = require('../models/AssessmentCandidate');
+    const fallbackCand = await AssessmentCandidate.findOne({
+      $or: [
+        { interviewId: interview._id },
+        ...(interview.email ? [{ email: String(interview.email).trim().toLowerCase() }] : []),
+      ],
+    })
+      .select('+cvFile.data cvFile')
+      .sort({ updatedAt: -1 })
+      .lean();
+    if (fallbackCand?.cvFile?.data) {
+      fileToSend = fallbackCand.cvFile;
+    }
+  }
+
+  const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+  if (!sendStoredFile(res, fileToSend, { disposition, fallbackName: `${interview.candidateName || 'candidate'}-cv` })) {
     throw new AppError('Candidate CV file is unavailable in database', 404, 'FILE_NOT_FOUND');
   }
 });

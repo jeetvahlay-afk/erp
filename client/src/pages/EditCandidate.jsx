@@ -11,7 +11,7 @@ import {
   User,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, getApiError, openProtectedFile } from '../lib/api';
 import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import { feedback } from '../lib/feedback';
 import {
@@ -799,15 +799,20 @@ const EditCandidate = () => {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <a
-                        href={form.cvUrl}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await openProtectedFile(form.cvUrl, cvFileName || 'Candidate_Resume.pdf');
+                          } catch (err) {
+                            feedback.error(getApiError(err, 'Unable to open CV document'));
+                          }
+                        }}
                         className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
                       >
                         <ExternalLink size={13} />
                         <span>View / Open CV</span>
-                      </a>
+                      </button>
 
                       <label className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer">
                         <Upload size={13} />

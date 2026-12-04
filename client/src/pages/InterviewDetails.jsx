@@ -27,7 +27,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import api, { getApiError } from '../lib/api';
+import api, { downloadProtectedFile, getApiError, openProtectedFile } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import {
   EmptyState,
@@ -792,27 +792,36 @@ const InterviewDetails = () => {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href={interview.cvUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 text-xs font-bold transition flex items-center gap-1 shadow-2xs"
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await openProtectedFile(interview.cvUrl, `${(interview.candidateName || 'candidate').toLowerCase().replace(/\s+/g, '_')}-cv.pdf`);
+                      } catch (err) {
+                        feedback.error(getApiError(err, 'Unable to open resume'));
+                      }
+                    }}
+                    className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 text-xs font-bold transition flex items-center gap-1 shadow-2xs cursor-pointer"
                     title="View Resume in new tab"
                   >
                     <Eye size={13} />
                     <span>View</span>
-                  </a>
-                  <a
-                    href={interview.cvUrl}
-                    download
-                    target="_blank"
-                    rel="noreferrer"
-                    className="p-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition flex items-center gap-1 shadow-xs"
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await downloadProtectedFile(interview.cvUrl, `${(interview.candidateName || 'candidate').toLowerCase().replace(/\s+/g, '_')}-cv.pdf`);
+                      } catch (err) {
+                        feedback.error(getApiError(err, 'Unable to download resume'));
+                      }
+                    }}
+                    className="p-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition flex items-center gap-1 shadow-xs cursor-pointer"
                     title="Download Resume"
                   >
                     <Download size={13} />
                     <span>Download</span>
-                  </a>
+                  </button>
                 </div>
               </div>
             ) : (

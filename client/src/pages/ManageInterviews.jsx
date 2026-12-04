@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, getApiError, openProtectedFile } from '../lib/api';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
 import {
@@ -2128,15 +2128,20 @@ const ManageInterviews = () => {
                     </span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <a
-                      href={form.cvUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="p-1 text-purple-600 hover:text-purple-800 dark:hover:text-purple-300"
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await openProtectedFile(form.cvUrl, cvFileName || 'Candidate_Resume.pdf');
+                        } catch (err) {
+                          feedback.error(getApiError(err, 'Unable to open CV document'));
+                        }
+                      }}
+                      className="p-1 text-purple-600 hover:text-purple-800 dark:hover:text-purple-300 cursor-pointer"
                       title="View CV"
                     >
                       <ExternalLink size={13} />
-                    </a>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

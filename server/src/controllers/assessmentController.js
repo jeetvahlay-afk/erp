@@ -631,7 +631,9 @@ const registerCandidate = async (req, res, next) => {
       if (driveLocation) candidate.driveLocation = driveLocation.trim();
       if (req.file && req.file.buffer) {
         candidate.cvFile = toStoredFile(req.file);
-        candidate.cvUrl = `/api/interviews/${candidate.interviewId || candidate._id}/cv`;
+        if (candidate.interviewId) {
+          candidate.cvUrl = `/api/interviews/${candidate.interviewId}/cv`;
+        }
       }
       if (password && password.length >= 10) {
         const salt = await bcrypt.genSalt(10);

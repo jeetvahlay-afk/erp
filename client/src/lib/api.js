@@ -180,16 +180,67 @@ export const asArray = (data) => {
   return [];
 };
 
+const extractFilenameFromDisposition = (headerValue, fallback = 'download') => {
+  const raw = String(headerValue || '');
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(raw);
+  if (utf8Match?.[1]) {
+    try { return decodeURIComponent(utf8Match[1].trim()); } catch { /* ignore */ }
+  }
+  const plainMatch = /filename="?([^";]+)"?/i.exec(raw);
+  if (plainMatch?.[1]) {
+    try { return decodeURIComponent(plainMatch[1].trim()); } catch { return plainMatch[1].trim(); }
+  }
+  return fallback;
+};
+
 export const downloadProtectedFile = async (url, filename = 'download') => {
-  const response = await api.get(url, { responseType: 'blob' });
+  const target = String(url || '').trim();
+  if (!target) return;
+  if (/^(https?:|data:|blob:)/i.test(target) && !target.startsWith(API_BASE_URL || '\0')) {
+    const anchor = document.createElement('a');
+    anchor.href = target;
+    anchor.download = filename;
+    anchor.target = '_blank';
+    anchor.rel = 'noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    return;
+  }
+  const response = await api.get(target, { responseType: 'blob' });
+  const resolvedName = extractFilenameFromDisposition(response.headers?.['content-disposition'], filename);
   const objectUrl = URL.createObjectURL(response.data);
   const anchor = document.createElement('a');
   anchor.href = objectUrl;
-  anchor.download = filename;
+  anchor.download = resolvedName;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(objectUrl);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+};
+
+export const openProtectedFile = async (url, filename = 'document') => {
+  const target = String(url || '').trim();
+  if (!target) return;
+  if (/^(https?:|data:|blob:)/i.test(target) && !target.startsWith(API_BASE_URL || '\0')) {
+    window.open(target, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  const response = await api.get(target, { responseType: 'blob' });
+  const contentType = response.headers?.['content-type'] || response.data?.type || 'application/octet-stream';
+  const blob = response.data instanceof Blob ? response.data : new Blob([response.data], { type: contentType });
+  const objectUrl = URL.createObjectURL(blob);
+  const win = window.open(objectUrl, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    const resolvedName = extractFilenameFromDisposition(response.headers?.['content-disposition'], filename);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = resolvedName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
 };
 
 export default api;

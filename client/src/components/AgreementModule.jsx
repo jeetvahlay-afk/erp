@@ -48,7 +48,7 @@ import {
   X,
 } from 'lucide-react';
 import JSZip from 'jszip';
-import api, { asArray, getApiError } from '../lib/api';
+import api, { asArray, getApiError, openProtectedFile } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import { TEMPLATE_FILE_ACCEPT, parseCustomTemplateFile } from '../utils/customTemplateParser';
 import {
@@ -2085,9 +2085,15 @@ export default function AgreementModule({
         const docUrl = d.fileUrl || d.url || d.downloadUrl;
         if (docUrl) {
           try {
-            const resp = await fetch(docUrl);
-            if (resp.ok) {
-              const blob = await resp.blob();
+            let blob;
+            if (/^(blob:|data:)/i.test(docUrl)) {
+              const resp = await fetch(docUrl);
+              if (resp.ok) blob = await resp.blob();
+            } else {
+              const resp = await api.get(docUrl, { responseType: 'blob' });
+              blob = resp.data;
+            }
+            if (blob) {
               zip.file(d.title || d.name || `Attachment_${i + 1}.pdf`, blob);
             }
           } catch (fetchErr) {
@@ -2225,8 +2231,14 @@ export default function AgreementModule({
         const docUrl = d.fileUrl || d.url || d.downloadUrl;
         if (docUrl) {
           try {
-            const resp = await fetch(docUrl);
-            const blob = await resp.blob();
+            let blob;
+            if (/^(blob:|data:)/i.test(docUrl)) {
+              const resp = await fetch(docUrl);
+              blob = await resp.blob();
+            } else {
+              const resp = await api.get(docUrl, { responseType: 'blob' });
+              blob = resp.data;
+            }
             const fileName = d.name || d.fileName || d.title || `Document_${i + 1}.pdf`;
             zip.file(`Attachment_${i + 1}_${fileName}`, blob);
           } catch (fetchErr) {
@@ -4144,15 +4156,14 @@ export default function AgreementModule({
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
-                            <a
-                              href={doc.fileUrl || doc.url || doc.downloadUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="p-1 text-slate-500 hover:text-blue-600 rounded"
+                            <button
+                              type="button"
+                              onClick={() => openProtectedFile(doc.fileUrl || doc.url || doc.downloadUrl, doc.fileName || doc.name || 'document.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open document')))}
+                              className="p-1 text-slate-500 hover:text-blue-600 rounded cursor-pointer"
                               title="View Document"
                             >
                               <ExternalLink size={14} />
-                            </a>
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleRemoveDossierDoc(doc.id)}
@@ -5697,15 +5708,14 @@ export default function AgreementModule({
                               >
                                 <span className="text-slate-500 font-medium">{label}:</span>
                                 {doc?.fileUrl ? (
-                                  <a
-                                    href={doc.fileUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="font-semibold text-blue-600 hover:underline inline-flex items-center gap-1 truncate max-w-[160px]"
+                                  <button
+                                    type="button"
+                                    onClick={() => openProtectedFile(doc.fileUrl, doc.fileName || `${label}.pdf`).catch((err) => feedback.error(getApiError(err, 'Unable to open document')))}
+                                    className="font-semibold text-blue-600 hover:underline inline-flex items-center gap-1 truncate max-w-[160px] cursor-pointer"
                                   >
                                     <ExternalLink size={11} />
                                     <span className="truncate">{doc.fileName || 'View Document'}</span>
-                                  </a>
+                                  </button>
                                 ) : (
                                   <span className="text-slate-400">
                                     {label === 'Previous Company' && (d.isFirstJob === 'Yes' || d.noPreviousDoc)
@@ -6421,14 +6431,13 @@ export default function AgreementModule({
                       <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg space-y-1">
                         <span className="text-slate-400 block">Aadhaar Card (Front):</span>
                         {d.aadhaarFrontDoc?.fileUrl ? (
-                          <a
-                            href={d.aadhaarFrontDoc.fileUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                          <button
+                            type="button"
+                            onClick={() => openProtectedFile(d.aadhaarFrontDoc.fileUrl, d.aadhaarFrontDoc.fileName || 'aadhaar-front.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open document')))}
+                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
                           >
                             <ExternalLink size={12} /> {d.aadhaarFrontDoc.fileName || 'View Front Side'}
-                          </a>
+                          </button>
                         ) : (
                           <span className="text-slate-400">Not Uploaded</span>
                         )}
@@ -6437,14 +6446,13 @@ export default function AgreementModule({
                       <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg space-y-1">
                         <span className="text-slate-400 block">Aadhaar Card (Back):</span>
                         {d.aadhaarBackDoc?.fileUrl ? (
-                          <a
-                            href={d.aadhaarBackDoc.fileUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                          <button
+                            type="button"
+                            onClick={() => openProtectedFile(d.aadhaarBackDoc.fileUrl, d.aadhaarBackDoc.fileName || 'aadhaar-back.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open document')))}
+                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
                           >
                             <ExternalLink size={12} /> {d.aadhaarBackDoc.fileName || 'View Back Side'}
-                          </a>
+                          </button>
                         ) : (
                           <span className="text-slate-400">Not Uploaded</span>
                         )}
@@ -6453,14 +6461,13 @@ export default function AgreementModule({
                       <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg space-y-1">
                         <span className="text-slate-400 block">PAN Card:</span>
                         {d.panDoc?.fileUrl ? (
-                          <a
-                            href={d.panDoc.fileUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1"
+                          <button
+                            type="button"
+                            onClick={() => openProtectedFile(d.panDoc.fileUrl, d.panDoc.fileName || 'pan-card.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open document')))}
+                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
                           >
                             <ExternalLink size={12} /> {d.panDoc.fileName || 'View PAN Card'}
-                          </a>
+                          </button>
                         ) : (
                           <span className="text-slate-400">Not Uploaded</span>
                         )}
@@ -6477,14 +6484,13 @@ export default function AgreementModule({
                       </div>
                       {!d.noPreviousDoc && d.previousCompanyDoc?.fileUrl && (
                         <div>
-                          <a
-                            href={d.previousCompanyDoc.fileUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-semibold text-blue-600 hover:underline inline-flex items-center gap-1"
+                          <button
+                            type="button"
+                            onClick={() => openProtectedFile(d.previousCompanyDoc.fileUrl, d.previousCompanyDoc.fileName || 'previous-company-doc.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open document')))}
+                            className="font-semibold text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
                           >
                             <ExternalLink size={12} /> {d.previousCompanyDoc.fileName || 'View Relieving / Experience Letter'}
-                          </a>
+                          </button>
                         </div>
                       )}
                       {!d.noPreviousDoc && d.reasonForExit && (
