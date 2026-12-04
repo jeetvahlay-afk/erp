@@ -2205,11 +2205,6 @@ const ManageAttendance = () => {
                               Weekend Off
                             </span>
                           )}
-                          {rec.status === 'Scheduled' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700">
-                              Scheduled
-                            </span>
-                          )}
                         </td>
                         <td className="py-2.5 px-2.5 max-w-[200px]">
                           {(rec.lateReason || rec.rawRecord?.lateReason || rec.earlyCheckoutReason || rec.rawRecord?.earlyCheckoutReason) ? (

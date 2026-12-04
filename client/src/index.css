@@ -4423,9 +4423,9 @@ h3 {
   padding: 10px 14px !important;
 }
 
-[data-density="compact"] .space-y-4 > :not([hidden]) ~ :not([hidden]),
-[data-density="compact"] .space-y-4\.5 > :not([hidden]) ~ :not([hidden]),
-[data-density="compact"] .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+[data-density="compact"] .space-y-4 > :not([hidden]) ~ :not([hidden]):not(.fixed),
+[data-density="compact"] .space-y-4\.5 > :not([hidden]) ~ :not([hidden]):not(.fixed),
+[data-density="compact"] .space-y-6 > :not([hidden]) ~ :not([hidden]):not(.fixed) {
   margin-top: 10px !important;
 }
 
@@ -4455,9 +4455,9 @@ h3 {
   padding: 22px 28px !important;
 }
 
-[data-density="spacious"] .space-y-4 > :not([hidden]) ~ :not([hidden]),
-[data-density="spacious"] .space-y-4\.5 > :not([hidden]) ~ :not([hidden]),
-[data-density="spacious"] .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+[data-density="spacious"] .space-y-4 > :not([hidden]) ~ :not([hidden]):not(.fixed),
+[data-density="spacious"] .space-y-4\.5 > :not([hidden]) ~ :not([hidden]):not(.fixed),
+[data-density="spacious"] .space-y-6 > :not([hidden]) ~ :not([hidden]):not(.fixed) {
   margin-top: 22px !important;
 }
 

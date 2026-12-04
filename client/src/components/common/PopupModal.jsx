@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 const SIZE_CLASSES = {
@@ -48,7 +49,7 @@ const PopupModal = ({
 
   const widthClass = SIZE_CLASSES[size] || SIZE_CLASSES.sm;
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
@@ -58,7 +59,7 @@ const PopupModal = ({
           onCloseRef.current?.();
         }
       }}
-      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto`}
+      className={`fixed inset-0 !m-0 ${zIndexClass} flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto`}
     >
       <div
         style={{ borderRadius: 'var(--erp-radius, 14px)' }}
@@ -111,10 +112,12 @@ const PopupModal = ({
 
         <div>{children}</div>
 
-        {footer && <div className="flex items-center justify-end gap-2 pt-1">{footer}</div>}
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 pt-1">{footer}</div>}
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };
 
 export default PopupModal;

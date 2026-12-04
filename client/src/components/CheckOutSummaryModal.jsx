@@ -1,13 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
-  FileText,
   Loader2,
-  Sparkles,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
@@ -52,13 +49,17 @@ const CheckOutSummaryModal = ({
   const [formError, setFormError] = useState('');
 
   const todayKey = useMemo(() => (isOpen ? getTodayISTKey() : ''), [isOpen]);
+  const workedHoursRef = useRef(workedHours);
+  useEffect(() => {
+    workedHoursRef.current = workedHours;
+  }, [workedHours]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
     let active = true;
 
     const defaultHours = String(
-      Math.min(24, Math.max(0.5, Number((workedHours || 0).toFixed(1))))
+      Math.min(24, Math.max(0.5, Number((workedHoursRef.current || 0).toFixed(1))))
     );
 
     setLoading(true);
@@ -101,7 +102,7 @@ const CheckOutSummaryModal = ({
     return () => {
       active = false;
     };
-  }, [isOpen, workedHours]);
+  }, [isOpen]);
 
   const { todayTasks, otherTasks } = useMemo(() => {
     if (!todayKey) return { todayTasks: [], otherTasks: [] };
@@ -224,10 +225,10 @@ const CheckOutSummaryModal = ({
     return (
       <label
         key={task._id}
-        className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition-all cursor-pointer select-none ${
+        className={`flex items-start gap-2.5 px-3 py-2 cursor-pointer select-none transition-colors ${
           checked
-            ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
-            : 'bg-white dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700'
+            ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
+            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
         }`}
       >
         <input
@@ -236,39 +237,31 @@ const CheckOutSummaryModal = ({
           onChange={() => toggleTask(task._id)}
           className="mt-0.5 size-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
         />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+          <div className="min-w-0">
             <span
-              className={`text-xs font-semibold leading-snug ${
-                checked ? 'line-through text-emerald-800 dark:text-emerald-200' : 'text-slate-900 dark:text-white'
+              className={`block text-xs font-medium truncate ${
+                checked ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'
               }`}
             >
               {task.title}
             </span>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {task.isOverdue && (
-                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60">
-                  Overdue
-                </span>
-              )}
-              {task.isDueToday && (
-                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60">
-                  Due Today
-                </span>
-              )}
-              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-medium capitalize bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                {task.status}
-              </span>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-[10px] text-slate-500 mt-1 flex-wrap">
-            <span className="inline-flex items-center gap-1 capitalize">
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 capitalize">
               <span className={`size-1.5 rounded-full ${dotColor}`} />
-              {task.priority || 'medium'}
+              <span>{task.priority || 'medium'}</span>
+              {task.dueDate && <span>· {formatDate(task.dueDate)}</span>}
             </span>
-            {task.dueDate && <span>· Due {formatDate(task.dueDate)}</span>}
-            {task.isManagementTask && (
-              <span className="text-blue-600 dark:text-blue-400 font-semibold">· Assigned</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {task.isOverdue && (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+                Overdue
+              </span>
+            )}
+            {task.isDueToday && (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                Today
+              </span>
             )}
           </div>
         </div>
@@ -280,9 +273,9 @@ const CheckOutSummaryModal = ({
     <PopupModal
       isOpen={isOpen}
       onClose={() => !saving && onClose?.()}
-      title="End-of-Day Check-Out Review"
-      subtitle="Mark completed tasks (especially today’s) & verify today’s work report before checking out"
-      icon={<ClipboardCheck size={18} />}
+      title="Check Out"
+      subtitle="Review pending tasks and today’s work report"
+      icon={<ClipboardCheck size={17} />}
       size="lg"
       zIndexClass="z-[9994]"
       closeOnBackdrop={false}
@@ -292,9 +285,9 @@ const CheckOutSummaryModal = ({
             type="button"
             disabled={saving}
             onClick={() => onClose?.()}
-            className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
-            Stay Punched In
+            Cancel
           </button>
 
           {!loading && needsReportInput && !existingReport && (
@@ -302,9 +295,9 @@ const CheckOutSummaryModal = ({
               type="button"
               disabled={saving}
               onClick={() => handleConfirm({ skipReport: true })}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
-              Skip Report &amp; Check Out
+              Skip Report
             </button>
           )}
 
@@ -312,7 +305,7 @@ const CheckOutSummaryModal = ({
             type="button"
             disabled={loading || saving}
             onClick={() => handleConfirm({ skipReport: false })}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
           >
             {saving ? (
               <>
@@ -331,88 +324,71 @@ const CheckOutSummaryModal = ({
       }
     >
       {loading ? (
-        <div className="py-10 flex flex-col items-center justify-center gap-2 text-xs text-slate-500">
-          <Loader2 size={20} className="animate-spin text-blue-600" />
-          <span>Loading your pending tasks and today’s work report…</span>
+        <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500">
+          <Loader2 size={16} className="animate-spin text-blue-600" />
+          <span>Loading tasks &amp; work report…</span>
         </div>
       ) : (
-        <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
-          {/* Section 1: Pending Tasks Review (Today's first) */}
-          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <CheckCircle2 size={14} className="text-blue-600 dark:text-blue-400" />
-                  <span>Pending Tasks — Which ones did you finish?</span>
-                </h4>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Check completed tasks below to update your task board automatically.
-                </p>
-              </div>
+        <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-0.5">
+          {/* Pending Tasks */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                Today’s Pending Tasks ({todayTasks.length})
+              </span>
               {selectedTaskIds.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 shrink-0">
-                  {selectedTaskIds.length} marked done
+                <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  {selectedTaskIds.length} completed
                 </span>
               )}
             </div>
 
-            {/* Today's Pending Tasks */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
-                <span>Today’s &amp; Due Tasks ({todayTasks.length})</span>
+            {todayTasks.length > 0 ? (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                {todayTasks.map(renderTaskRow)}
               </div>
-              {todayTasks.length > 0 ? (
-                <div className="space-y-1.5">{todayTasks.map(renderTaskRow)}</div>
-              ) : (
-                <div className="p-2.5 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/30 text-[11px] text-slate-500 text-center">
-                  No pending tasks scheduled specifically for today.
-                </div>
-              )}
-            </div>
+            ) : (
+              <div className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-[11px] text-slate-400">
+                No pending tasks due today.
+              </div>
+            )}
 
-            {/* Other Pending Tasks */}
             {otherTasks.length > 0 && (
-              <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800">
+              <div className="pt-1">
                 <button
                   type="button"
                   onClick={() => setShowOtherTasks((prev) => !prev)}
-                  className="w-full flex items-center justify-between py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
                 >
+                  {showOtherTasks ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                   <span>Other Pending Tasks ({otherTasks.length})</span>
-                  {showOtherTasks ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
                 {showOtherTasks && (
-                  <div className="space-y-1.5 mt-1.5">{otherTasks.map(renderTaskRow)}</div>
+                  <div className="mt-1.5 rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                    {otherTasks.map(renderTaskRow)}
+                  </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* Section 2: Today's Work Report */}
-          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-3.5 space-y-3">
+          <div className="border-t border-slate-100 dark:border-slate-800" />
+
+          {/* Today's Work Report */}
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <FileText size={15} className="text-emerald-600 dark:text-emerald-400" />
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                    Today’s Work Report
-                  </h4>
-                  <p className="text-[11px] text-slate-500">
-                    {existingReport
-                      ? 'Your work report for today is already submitted.'
-                      : 'Submit today’s accomplishments before ending your shift.'}
-                  </p>
-                </div>
-              </div>
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                Today’s Work Report
+              </span>
               <div className="flex items-center gap-2 shrink-0">
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                     existingReport
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
-                      : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
                   }`}
                 >
-                  {existingReport ? 'Submitted' : 'Pending'}
+                  {existingReport ? 'Submitted' : 'Not Submitted'}
                 </span>
                 {existingReport && (
                   <button
@@ -420,28 +396,26 @@ const CheckOutSummaryModal = ({
                     onClick={() => setEditingExistingReport((prev) => !prev)}
                     className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                   >
-                    {editingExistingReport ? 'Keep Existing' : 'Edit'}
+                    {editingExistingReport ? 'Cancel Edit' : 'Edit'}
                   </button>
                 )}
               </div>
             </div>
 
             {existingReport && !editingExistingReport ? (
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs space-y-1.5">
-                <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                  <span>Hours: <strong className="text-slate-900 dark:text-white">{existingReport.hoursWorked}h</strong></span>
-                  <span>•</span>
-                  <span>Completion: <strong className="text-emerald-600 dark:text-emerald-400">{existingReport.completion}%</strong></span>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 text-xs space-y-1">
+                <div className="text-[11px] text-slate-500">
+                  {existingReport.hoursWorked}h logged · {existingReport.completion}% completion
                 </div>
-                <p className="text-slate-700 dark:text-slate-200 whitespace-pre-line leading-relaxed">
+                <p className="text-slate-700 dark:text-slate-200 whitespace-pre-line">
                   {existingReport.accomplishments}
                 </p>
               </div>
             ) : (
-              <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
                       Hours Worked
                     </label>
                     <input
@@ -451,11 +425,11 @@ const CheckOutSummaryModal = ({
                       max="24"
                       value={hoursWorked}
                       onChange={(e) => setHoursWorked(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:border-blue-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
                       Completion %
                     </label>
                     <input
@@ -464,24 +438,23 @@ const CheckOutSummaryModal = ({
                       max="100"
                       value={completion}
                       onChange={(e) => setCompletion(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:border-blue-500"
                     />
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      Accomplishments Today <span className="text-rose-500">*</span>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      Work Summary <span className="text-rose-500">*</span>
                     </label>
                     {selectedTaskIds.length > 0 && (
                       <button
                         type="button"
                         onClick={handleInsertCheckedTasks}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                        className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                       >
-                        <Sparkles size={11} />
-                        <span>Insert {selectedTaskIds.length} checked task{selectedTaskIds.length > 1 ? 's' : ''}</span>
+                        + Add checked tasks
                       </button>
                     )}
                   </div>
@@ -492,34 +465,34 @@ const CheckOutSummaryModal = ({
                       setAccomplishments(e.target.value);
                       if (formError) setFormError('');
                     }}
-                    placeholder="Summarize what you worked on and completed today..."
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 resize-none"
+                    placeholder="What did you complete today?"
+                    className="w-full px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-blue-500 resize-none"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
                       Blockers (Optional)
                     </label>
                     <input
                       type="text"
                       value={blockers}
                       onChange={(e) => setBlockers(e.target.value)}
-                      placeholder="Any issues or waiting items..."
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500/30"
+                      placeholder="Any blockers"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-blue-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Plan for Tomorrow (Optional)
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Next Plan (Optional)
                     </label>
                     <input
                       type="text"
                       value={nextPlan}
                       onChange={(e) => setNextPlan(e.target.value)}
-                      placeholder="Next priorities..."
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500/30"
+                      placeholder="Tomorrow’s plan"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:border-blue-500"
                     />
                   </div>
                 </div>
@@ -528,7 +501,7 @@ const CheckOutSummaryModal = ({
           </div>
 
           {formError && (
-            <div className="flex items-start gap-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+            <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
               <AlertCircle size={14} className="shrink-0 mt-0.5" />
               <span>{formError}</span>
             </div>

@@ -17,11 +17,11 @@ export default function ManageAgreements() {
         subtitle="Manage candidate onboarding agreements, policies, digital signing & signed vault"
         actions={
           <ToolbarButton
-            label="Return to Recruitment"
             icon={ArrowLeft}
             onClick={() => navigate('/manage-interviews')}
-            variant="outline"
-          />
+          >
+            Return to Recruitment
+          </ToolbarButton>
         }
       />
 
