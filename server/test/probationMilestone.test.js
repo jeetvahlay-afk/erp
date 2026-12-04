@@ -178,11 +178,13 @@ test('decideProbation extend grants 2nd chance with extra days and reason (even 
   const actorId = new mongoose.Types.ObjectId();
   let savedCandidate = false;
   let updatedTraineeQuery = null;
+  let updatedTraineeSet = null;
 
   const mockCandidate = {
     _id: candidateId,
     candidateName: 'Priya Nair',
     department: 'Engineering',
+    candidatePost: 'Software Trainee',
     stage: 'Interview Candidate Updates',
     status: 'Rejected',
     trainingStatus: 'Ineligible',
@@ -196,8 +198,9 @@ test('decideProbation extend grants 2nd chance with extra days and reason (even 
   };
 
   t.mock.method(Interview, 'findById', async () => mockCandidate);
-  t.mock.method(User, 'updateOne', async (query) => {
+  t.mock.method(User, 'updateOne', async (query, update) => {
     updatedTraineeQuery = query;
+    updatedTraineeSet = update?.$set || null;
     return { modifiedCount: 1 };
   });
   t.mock.method(AuditLog, 'create', async () => ({}));
@@ -224,7 +227,13 @@ test('decideProbation extend grants 2nd chance with extra days and reason (even 
     const req = {
       params: { id: String(candidateId) },
       user: { _id: actorId, name: 'HR Lead', role: 'hr' },
-      body: { decision: 'extend', extraDays: 4, reason: 'Needs 4 more days to pass mock calls' },
+      body: {
+        decision: 'extend',
+        extraDays: 4,
+        reason: 'Needs 4 more days to pass mock calls',
+        department: 'Sales',
+        candidatePost: 'Sales Executive',
+      },
     };
     const res = {
       json(data) {
@@ -241,6 +250,8 @@ test('decideProbation extend grants 2nd chance with extra days and reason (even 
   assert.equal(savedCandidate, true);
   assert.equal(mockCandidate.status, 'Ongoing');
   assert.equal(mockCandidate.stage, 'Training Candidates');
+  assert.equal(mockCandidate.department, 'Sales');
+  assert.equal(mockCandidate.candidatePost, 'Sales Executive');
   assert.equal(mockCandidate.trainingStatus, 'Extended Training');
   assert.equal(mockCandidate.trainingDay8Decision, 'Extended Training');
   assert.equal(mockCandidate.trainingDurationDays, 12);
@@ -248,9 +259,15 @@ test('decideProbation extend grants 2nd chance with extra days and reason (even 
   assert.equal(mockCandidate.trainingExtensions.length, 1);
   assert.equal(mockCandidate.trainingExtensions[0].extraDays, 4);
   assert.equal(mockCandidate.trainingExtensions[0].newDurationDays, 12);
+  assert.equal(mockCandidate.trainingExtensions[0].previousDepartment, 'Engineering');
+  assert.equal(mockCandidate.trainingExtensions[0].newDepartment, 'Sales');
+  assert.equal(mockCandidate.trainingExtensions[0].previousRole, 'Software Trainee');
+  assert.equal(mockCandidate.trainingExtensions[0].newRole, 'Sales Executive');
   assert.equal(mockCandidate.trainingExtensions[0].reason, 'Needs 4 more days to pass mock calls');
   assert.ok(mockCandidate.stageNotes.training.includes('2ND CHANCE (+4d'));
   assert.equal(updatedTraineeQuery.employmentType, 'Intern');
+  assert.equal(updatedTraineeSet?.department, 'Sales');
+  assert.equal(updatedTraineeSet?.designation, 'Sales Executive');
   assert.ok(responsePayload?.message?.includes('12 days'));
   await new Promise((resolve) => setImmediate(resolve));
 });

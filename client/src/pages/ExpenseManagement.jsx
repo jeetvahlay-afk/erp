@@ -4,6 +4,7 @@ import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import {
   Building2,
   CheckCircle2,
+  Clock,
   Download,
   Edit2,
   ExternalLink,
@@ -140,6 +141,8 @@ const ExpenseManagement = () => {
     monthlyRentBase: 0,
     depositsHeld: 0,
     totalCollections: 0,
+    paymentDone: 0,
+    paymentPending: 0,
   });
   const [pgStatusFilter, setPgStatusFilter] = useState('active');
   const [pgSearch, setPgSearch] = useState('');
@@ -185,6 +188,8 @@ const ExpenseManagement = () => {
             monthlyRentBase: 0,
             depositsHeld: 0,
             totalCollections: 0,
+            paymentDone: 0,
+            paymentPending: 0,
           }
         );
       } else if (isCategoryView || isTransactionTypeView) {
@@ -497,11 +502,14 @@ const ExpenseManagement = () => {
 
   const openPaymentModal = (resident = null) => {
     const target = resident || pgResidents[0] || null;
+    const defaultAmt = target && !target.isFreeStay
+      ? Number(target.paymentPending ?? target.monthlyRent ?? 0) || Number(target.monthlyRent || 0)
+      : '';
     setPaymentForm({
       residentId: target?._id || '',
       paymentType: 'Monthly Rent',
       paymentDate: todayIso(),
-      amount: target && !target.isFreeStay ? String(target.monthlyRent || '') : '',
+      amount: defaultAmt ? String(defaultAmt) : '',
       periodDescription: `Rent for ${MONTHS[now.getMonth()].slice(0, 3)} ${now.getFullYear()}`,
       paymentMethod: 'Cash',
       receipt: null,
@@ -511,12 +519,12 @@ const ExpenseManagement = () => {
 
   const handleRecordPayment = async (e) => {
     e.preventDefault();
-    if (!paymentForm.residentId || !paymentForm.amount) {
-      feedback.error('Resident and Amount are required.');
+    if (!paymentForm.residentId || !paymentForm.amount || Number(paymentForm.amount) <= 0) {
+      feedback.error('Resident and a valid Amount are required.');
       return;
     }
     const confirmed = await feedback.confirm(
-      `Record PG payment of ${paymentForm.amount} (${paymentForm.paymentType})?`,
+      `Record PG payment of ₹${Number(paymentForm.amount).toLocaleString('en-IN')} (${paymentForm.paymentType})?`,
       { title: 'Record PG Payment', confirmLabel: 'Record Payment', cancelLabel: 'Cancel', tone: 'warning' }
     );
     if (!confirmed) return;
@@ -541,6 +549,17 @@ const ExpenseManagement = () => {
       feedback.error(getApiError(err, 'Unable to record payment'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTogglePaymentStatus = async (payment) => {
+    const nextStatus = payment.paymentStatus === 'Pending' ? 'Done' : 'Pending';
+    try {
+      await api.patch(`/api/expenses/pg/payments/${payment._id}`, { paymentStatus: nextStatus });
+      feedback.success(`Payment marked ${nextStatus}.`);
+      loadData();
+    } catch (err) {
+      feedback.error(getApiError(err, 'Unable to update payment status'));
     }
   };
 
@@ -837,7 +856,42 @@ const ExpenseManagement = () => {
       const matchMonth = !residentModalMonth || String(d.getUTCMonth() + 1) === residentModalMonth;
       return matchYear && matchMonth;
     });
-    const residentMonthTotal = residentMonthPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const residentMonthDone = residentMonthPayments
+      .filter((p) => (p.paymentStatus || 'Done') === 'Done')
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    const residentMonthRentDone = residentMonthPayments
+      .filter((p) => (p.paymentStatus || 'Done') === 'Done' && (!p.paymentType || p.paymentType === 'Monthly Rent'))
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    const residentMonthExplicitPending = residentMonthPayments
+      .filter((p) => p.paymentStatus === 'Pending')
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    const residentMonthRentDue =
+      residentModalMonth && historyResident && !historyResident.isFreeStay
+        ? Math.max(0, Number(historyResident.monthlyRent || 0) - residentMonthRentDone)
+        : 0;
+    const residentMonthPending = Math.max(residentMonthRentDue, residentMonthExplicitPending);
+
+    const selectedPayResident = pgResidents.find((item) => item._id === paymentForm.residentId) || null;
+    const payDateObj = paymentForm.paymentDate ? new Date(`${paymentForm.paymentDate}T00:00:00Z`) : now;
+    const payYear = Number.isNaN(payDateObj.getTime()) ? now.getUTCFullYear() : payDateObj.getUTCFullYear();
+    const payMonth = Number.isNaN(payDateObj.getTime()) ? now.getUTCMonth() : payDateObj.getUTCMonth();
+    const selectedMonthRentPaidSoFar = selectedPayResident
+      ? pgPayments
+          .filter((p) => {
+            if (String(p.resident) !== String(selectedPayResident._id)) return false;
+            if ((p.paymentStatus || 'Done') === 'Pending') return false;
+            if (p.paymentType && p.paymentType !== 'Monthly Rent') return false;
+            const d = new Date(p.paymentDate);
+            return d.getUTCFullYear() === payYear && d.getUTCMonth() === payMonth;
+          })
+          .reduce((s, p) => s + Number(p.amount || 0), 0)
+      : 0;
+    const selectedMonthLabel = `${MONTHS[payMonth]?.slice(0, 3) || ''} ${payYear}`;
+    const selectedMonthlyRentTarget = selectedPayResident && !selectedPayResident.isFreeStay
+      ? Number(selectedPayResident.monthlyRent || 0)
+      : 0;
+    const enteredPayAmt = Math.max(0, Number(paymentForm.amount || 0));
+    const projectedMonthPending = Math.max(0, selectedMonthlyRentTarget - selectedMonthRentPaidSoFar - enteredPayAmt);
 
     return (
       <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-10">
@@ -854,31 +908,45 @@ const ExpenseManagement = () => {
           }
         />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           <MetricCard
             label="TOTAL RESIDENTS"
             value={pgSummary.totalResidents}
-            helper={`${pgSummary.activeResidents} active residents`}
             icon={Users}
+            className="py-3 px-3.5"
           />
           <MetricCard
             label="MONTHLY RENT BASE"
             value={`₹${Number(pgSummary.monthlyRentBase || 0).toLocaleString('en-IN')}`}
-            helper="Total expected / mo"
             icon={Building2}
+            className="py-3 px-3.5"
           />
           <MetricCard
             label="DEPOSITS HELD"
             value={`₹${Number(pgSummary.depositsHeld || 0).toLocaleString('en-IN')}`}
-            helper="Total security collected"
             icon={Wallet}
+            className="py-3 px-3.5"
+          />
+          <MetricCard
+            label="PAYMENT DONE"
+            value={`₹${Number(pgSummary.paymentDone || 0).toLocaleString('en-IN')}`}
+            tone="green"
+            icon={CheckCircle2}
+            className="py-3 px-3.5"
+          />
+          <MetricCard
+            label="PAYMENT PENDING"
+            value={`₹${Number(pgSummary.paymentPending || 0).toLocaleString('en-IN')}`}
+            tone="amber"
+            icon={Clock}
+            className="py-3 px-3.5"
           />
           <MetricCard
             label="TOTAL COLLECTIONS"
             value={`₹${Number(pgSummary.totalCollections || 0).toLocaleString('en-IN')}`}
-            helper="Lifetime collections"
-            tone="emerald"
-            icon={CheckCircle2}
+            tone="green"
+            icon={IndianRupee}
+            className="py-3 px-3.5"
           />
         </div>
 
@@ -928,12 +996,13 @@ const ExpenseManagement = () => {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs min-w-[680px]">
+              <table className="w-full text-left border-collapse text-xs min-w-[780px]">
                 <thead>
                   <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-bold uppercase text-slate-400">
                     <th className="py-2.5 px-4">RESIDENT NAME &amp; CONTACT</th>
                     <th className="py-2.5 px-3">MONTHLY RENT</th>
-                    <th className="py-2.5 px-3">THIS MONTH</th>
+                    <th className="py-2.5 px-3">PAYMENT DONE</th>
+                    <th className="py-2.5 px-3">PAYMENT PENDING</th>
                     <th className="py-2.5 px-3">SECURITY DEPOSIT</th>
                     <th className="py-2.5 px-3">TOTAL PAID</th>
                     <th className="py-2.5 px-4 text-right">ACTIONS</th>
@@ -941,7 +1010,11 @@ const ExpenseManagement = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredPgResidents.map((r) => {
-                    const due = r.isFreeStay ? 0 : Math.max(0, Number(r.monthlyRent || 0) - Number(r.paidThisMonth || 0));
+                    const paymentDone = Number(r.paymentDone ?? r.paidThisMonth ?? 0);
+                    const paymentPending = Number(
+                      r.paymentPending ??
+                        (r.isFreeStay ? 0 : Math.max(0, Number(r.monthlyRent || 0) - paymentDone))
+                    );
                     return (
                       <tr key={r._id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
                         <td className="py-3 px-4">
@@ -975,12 +1048,19 @@ const ExpenseManagement = () => {
                           {r.isFreeStay ? 'Free (Staff)' : `₹${Number(r.monthlyRent || 0).toLocaleString('en-IN')}`}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
-                          {r.isFreeStay ? (
+                          {r.isFreeStay && paymentDone === 0 ? (
                             <StatusBadge tone="neutral">Free</StatusBadge>
-                          ) : due === 0 ? (
-                            <StatusBadge tone="success">Paid</StatusBadge>
+                          ) : paymentDone > 0 ? (
+                            <StatusBadge tone="success">₹{paymentDone.toLocaleString('en-IN')}</StatusBadge>
                           ) : (
-                            <StatusBadge tone="warning">Due ₹{due.toLocaleString('en-IN')}</StatusBadge>
+                            <span className="font-semibold text-slate-500 dark:text-slate-400">₹0</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          {paymentPending > 0 ? (
+                            <StatusBadge tone="warning">Pending ₹{paymentPending.toLocaleString('en-IN')}</StatusBadge>
+                          ) : (
+                            <StatusBadge tone="success">Cleared (₹0)</StatusBadge>
                           )}
                         </td>
                         <td className="py-3 px-3 font-semibold whitespace-nowrap">
@@ -1155,10 +1235,18 @@ const ExpenseManagement = () => {
                 value={paymentForm.residentId}
                 onChange={(e) => {
                   const r = pgResidents.find((item) => item._id === e.target.value);
+                  let nextAmt = paymentForm.amount;
+                  if (r) {
+                    if (paymentForm.paymentType === 'Security Deposit') {
+                      nextAmt = r.noDepositRequired ? '' : String(r.securityDeposit || '');
+                    } else if (paymentForm.paymentType === 'Monthly Rent') {
+                      nextAmt = r.isFreeStay ? '' : String(r.paymentPending || r.monthlyRent || '');
+                    }
+                  }
                   setPaymentForm({
                     ...paymentForm,
                     residentId: e.target.value,
-                    amount: r && !r.isFreeStay ? String(r.monthlyRent || '') : paymentForm.amount,
+                    amount: nextAmt,
                   });
                 }}
                 className={inputCls}
@@ -1177,7 +1265,32 @@ const ExpenseManagement = () => {
                 <label className="font-semibold">Payment Type *</label>
                 <select
                   value={paymentForm.paymentType}
-                  onChange={(e) => setPaymentForm({ ...paymentForm, paymentType: e.target.value })}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    const d = paymentForm.paymentDate ? new Date(`${paymentForm.paymentDate}T00:00:00Z`) : now;
+                    const mLabel = `${MONTHS[Number.isNaN(d.getTime()) ? now.getMonth() : d.getUTCMonth()].slice(0, 3)} ${Number.isNaN(d.getTime()) ? now.getFullYear() : d.getUTCFullYear()}`;
+                    let nextAmt = paymentForm.amount;
+                    let nextDesc;
+                    if (nextType === 'Monthly Rent') {
+                      nextAmt = selectedPayResident && !selectedPayResident.isFreeStay
+                        ? String(selectedPayResident.paymentPending || selectedPayResident.monthlyRent || '')
+                        : '';
+                      nextDesc = `Rent for ${mLabel}`;
+                    } else if (nextType === 'Security Deposit') {
+                      nextAmt = selectedPayResident && !selectedPayResident.noDepositRequired
+                        ? String(selectedPayResident.securityDeposit || '')
+                        : '';
+                      nextDesc = 'Security Deposit';
+                    } else {
+                      nextDesc = '';
+                    }
+                    setPaymentForm({
+                      ...paymentForm,
+                      paymentType: nextType,
+                      amount: nextAmt,
+                      periodDescription: nextDesc,
+                    });
+                  }}
                   className={inputCls}
                 >
                   <option value="Monthly Rent">Monthly Rent</option>
@@ -1190,21 +1303,42 @@ const ExpenseManagement = () => {
                 <input
                   type="date"
                   value={paymentForm.paymentDate}
-                  onChange={(e) => setPaymentForm({ ...paymentForm, paymentDate: e.target.value })}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    let nextDesc = paymentForm.periodDescription;
+                    if (paymentForm.paymentType === 'Monthly Rent' && nextDate) {
+                      const d = new Date(`${nextDate}T00:00:00Z`);
+                      if (!Number.isNaN(d.getTime())) {
+                        nextDesc = `Rent for ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
+                      }
+                    }
+                    setPaymentForm({ ...paymentForm, paymentDate: nextDate, periodDescription: nextDesc });
+                  }}
                   className={inputCls}
                 />
               </div>
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label className="font-semibold">Amount (₹ INR) *</label>
               <input
                 type="number"
+                min="0"
                 value={paymentForm.amount}
                 onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
                 placeholder="e.g. 10000"
                 className={inputCls}
               />
+              {paymentForm.paymentType === 'Monthly Rent' && selectedPayResident && !selectedPayResident.isFreeStay && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-[11px]">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    {selectedMonthLabel} Rent: <strong>₹{selectedMonthlyRentTarget.toLocaleString('en-IN')}</strong> · Paid: <strong className="text-emerald-600 dark:text-emerald-400">₹{selectedMonthRentPaidSoFar.toLocaleString('en-IN')}</strong>
+                  </span>
+                  <span className={projectedMonthPending > 0 ? 'font-bold text-amber-600 dark:text-amber-400' : 'font-bold text-emerald-600 dark:text-emerald-400'}>
+                    {projectedMonthPending > 0 ? `Pending: ₹${projectedMonthPending.toLocaleString('en-IN')}` : 'Month Cleared'}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -1274,17 +1408,23 @@ const ExpenseManagement = () => {
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                   <div className="text-[10px] font-bold uppercase text-slate-400">Monthly Rent</div>
                   <div className="text-sm font-bold mt-0.5">
                     {historyResident.isFreeStay ? 'Free' : `₹${Number(historyResident.monthlyRent || 0).toLocaleString('en-IN')}`}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Paid (Selected)</div>
-                  <div className="text-sm font-bold text-emerald-600 mt-0.5">
-                    ₹{residentMonthTotal.toLocaleString('en-IN')}
+                <div className="p-2.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+                  <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400">Payment Done</div>
+                  <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    ₹{residentMonthDone.toLocaleString('en-IN')}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60">
+                  <div className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-400">Payment Pending</div>
+                  <div className="text-sm font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                    ₹{residentMonthPending.toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
@@ -1299,33 +1439,50 @@ const ExpenseManagement = () => {
                 <EmptyState title="No payments in selected period" message="Try another month or record a new payment." />
               ) : (
                 <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
-                  {residentMonthPayments.map((p) => (
-                    <div key={p._id} className="py-2.5 flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-bold text-slate-900 dark:text-slate-100">
-                          ₹{Number(p.amount || 0).toLocaleString('en-IN')} · {p.paymentType}
+                  {residentMonthPayments.map((p) => {
+                    const isPending = p.paymentStatus === 'Pending';
+                    return (
+                      <div key={p._id} className="py-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
+                            <span>₹{Number(p.amount || 0).toLocaleString('en-IN')} · {p.paymentType}</span>
+                            <StatusBadge tone={isPending ? 'warning' : 'success'}>
+                              {isPending ? 'Pending' : 'Done'}
+                            </StatusBadge>
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {dateOnly(p.paymentDate)} · {p.paymentMethod}
+                            {p.periodDescription ? ` · ${p.periodDescription}` : ''}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          {dateOnly(p.paymentDate)} · {p.paymentMethod}
-                          {p.periodDescription ? ` · ${p.periodDescription}` : ''}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePaymentStatus(p)}
+                            className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                              isPending
+                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                : 'bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300'
+                            }`}
+                          >
+                            {isPending ? 'Mark Done' : 'Mark Pending'}
+                          </button>
+                          {p.receiptUrl && (
+                            <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+                              Receipt
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePayment(p)}
+                            className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {p.receiptUrl && (
-                          <a href={p.receiptUrl} target="_blank" rel="noreferrer" className="text-blue-600 underline">
-                            Receipt
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePayment(p)}
-                          className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

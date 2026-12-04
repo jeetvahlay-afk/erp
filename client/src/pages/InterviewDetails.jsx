@@ -48,6 +48,7 @@ import {
   TRAINING_EXTENSION_REASONS,
   isCandidateTrainingEligibleForSecondChance,
 } from '../components/CandidateDetailsModal';
+import SecondChanceReassignFields from '../components/recruitment/SecondChanceReassignFields';
 
 const STAGE_DEFINITIONS = BASE_STAGE_DEFINITIONS;
 
@@ -85,6 +86,8 @@ const InterviewDetails = () => {
   const [customRejectionNote, setCustomRejectionNote] = useState('');
   const [extendDays, setExtendDays] = useState(4);
   const [extendReason, setExtendReason] = useState('');
+  const [extendDepartment, setExtendDepartment] = useState('');
+  const [extendRole, setExtendRole] = useState('');
   const [savingReject, setSavingReject] = useState(false);
   const [probationDeciding, setProbationDeciding] = useState(false);
 
@@ -280,6 +283,8 @@ const InterviewDetails = () => {
     setCustomRejectionNote('');
     setExtendDays(4);
     setExtendReason('');
+    setExtendDepartment(interview?.department || 'Technology');
+    setExtendRole(interview?.candidatePost || interview?.positionAppliedFor || '');
     setRejectModalOpen(true);
   };
 
@@ -290,7 +295,12 @@ const InterviewDetails = () => {
       feedback.error('Please enter a reason for giving a 2nd chance and extending training.');
       return;
     }
-    await handleProbationDecision('extend', { extraDays: numericDays, reason: cleanReason });
+    await handleProbationDecision('extend', {
+      extraDays: numericDays,
+      reason: cleanReason,
+      ...(extendDepartment ? { department: extendDepartment } : {}),
+      ...(extendRole.trim() ? { candidatePost: extendRole.trim() } : {}),
+    });
   };
 
   const handleConfirmReject = async () => {
@@ -1513,6 +1523,15 @@ const InterviewDetails = () => {
                   ))}
                 </div>
               </div>
+
+              <SecondChanceReassignFields
+                department={extendDepartment}
+                onDepartmentChange={setExtendDepartment}
+                roleValue={extendRole}
+                onRoleChange={setExtendRole}
+                originalDepartment={interview?.department || 'Technology'}
+                originalRole={interview?.candidatePost || interview?.positionAppliedFor || ''}
+              />
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">

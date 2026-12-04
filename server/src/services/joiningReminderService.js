@@ -57,14 +57,18 @@ const getTomorrowJoiningReminder = async (now = new Date()) => {
 
   const doc = await Settings.findOne({ type: 'joining-schedules' }).lean();
   const schedules = Array.isArray(doc?.config) ? doc.config : [];
+  const formatSlotTime = (timeVal) => {
+    const formatted = formatTime12h(timeVal);
+    return formatted || 'Time TBD';
+  };
   const todayTimes = schedules
     .filter((item) => item && String(item.date || '').trim() === win.todayDate)
-    .map((item) => formatTime12h(item.time))
+    .map((item) => formatSlotTime(item.time))
     .filter(Boolean)
     .sort();
   const times = schedules
     .filter((item) => item && String(item.date || '').trim() === win.tomorrowDate)
-    .map((item) => formatTime12h(item.time))
+    .map((item) => formatSlotTime(item.time))
     .filter(Boolean)
     .sort();
 

@@ -284,7 +284,15 @@ const getPgResidents = asyncHandler(async (req, res) => {
     return res.json({
       items: [],
       payments: [],
-      summary: { totalResidents: 0, activeResidents: 0, monthlyRentBase: 0, depositsHeld: 0, totalCollections: 0 },
+      summary: {
+        totalResidents: 0,
+        activeResidents: 0,
+        monthlyRentBase: 0,
+        depositsHeld: 0,
+        totalCollections: 0,
+        paymentDone: 0,
+        paymentPending: 0,
+      },
     });
   }
   const query = {};
@@ -301,26 +309,60 @@ const getPgResidents = asyncHandler(async (req, res) => {
   const curMonth = now.getUTCMonth();
   const paidByResident = new Map();
   const paidThisMonthByResident = new Map();
+  const pendingByResident = new Map();
+  const pendingThisMonthByResident = new Map();
   let totalCollections = 0;
+  let paymentDoneThisMonthTotal = 0;
+
   payments.forEach((p) => {
     const key = String(p.resident);
     const amt = Number(p.amount || 0);
-    paidByResident.set(key, (paidByResident.get(key) || 0) + amt);
+    const isPending = p.paymentStatus === 'Pending';
     const pd = new Date(p.paymentDate);
-    if (pd.getUTCFullYear() === curYear && pd.getUTCMonth() === curMonth) {
+    const isCurrentMonth = pd.getUTCFullYear() === curYear && pd.getUTCMonth() === curMonth;
+
+    if (isPending) {
+      pendingByResident.set(key, (pendingByResident.get(key) || 0) + amt);
+      if (isCurrentMonth) {
+        pendingThisMonthByResident.set(key, (pendingThisMonthByResident.get(key) || 0) + amt);
+      }
+      return;
+    }
+
+    paidByResident.set(key, (paidByResident.get(key) || 0) + amt);
+    const isMonthlyRent = !p.paymentType || p.paymentType === 'Monthly Rent';
+    if (isCurrentMonth && isMonthlyRent) {
       paidThisMonthByResident.set(key, (paidThisMonthByResident.get(key) || 0) + amt);
+      paymentDoneThisMonthTotal += amt;
     }
     totalCollections += amt;
   });
 
-  const allResidents = query.status ? await PgResident.find({}).lean() : residents;
-  const activeList = allResidents.filter((r) => r.status === 'active');
+  const enrichResident = (r) => {
+    const id = String(r._id);
+    const totalPaid = paidByResident.get(id) || 0;
+    const paidThisMonth = paidThisMonthByResident.get(id) || 0;
+    const explicitPending = pendingByResident.get(id) || 0;
+    const explicitPendingThisMonth = pendingThisMonthByResident.get(id) || 0;
+    const rentDueThisMonth = r.isFreeStay ? 0 : Math.max(0, Number(r.monthlyRent || 0) - paidThisMonth);
+    const paymentPending = r.isFreeStay
+      ? explicitPending
+      : Math.max(rentDueThisMonth, explicitPending);
 
-  const enriched = residents.map((r) => ({
-    ...r,
-    totalPaid: paidByResident.get(String(r._id)) || 0,
-    paidThisMonth: paidThisMonthByResident.get(String(r._id)) || 0,
-  }));
+    return {
+      ...r,
+      totalPaid,
+      paidThisMonth,
+      paymentDone: paidThisMonth,
+      paymentPending,
+      explicitPending,
+      explicitPendingThisMonth,
+    };
+  };
+
+  const allResidents = query.status ? await PgResident.find({}).lean() : residents;
+  const activeList = allResidents.filter((r) => r.status === 'active').map(enrichResident);
+  const enriched = residents.map(enrichResident);
 
   res.json({
     items: enriched,
@@ -331,6 +373,8 @@ const getPgResidents = asyncHandler(async (req, res) => {
       monthlyRentBase: activeList.reduce((s, r) => s + (r.isFreeStay ? 0 : Number(r.monthlyRent || 0)), 0),
       depositsHeld: activeList.reduce((s, r) => s + (r.noDepositRequired ? 0 : Number(r.securityDeposit || 0)), 0),
       totalCollections,
+      paymentDone: paymentDoneThisMonthTotal,
+      paymentPending: activeList.reduce((s, r) => s + Number(r.paymentPending || 0), 0),
     },
   });
 });
@@ -366,7 +410,39 @@ const createPgResident = asyncHandler(async (req, res) => {
   }
   await resident.save();
 
-  await writeAuditLog(req, 'pg_resident.created', 'PgResident', resident._id, { fullName });
+  const initialPaymentDone = Math.max(0, Number(req.body.initialPaymentDone || 0));
+  const initialPaymentPending = Math.max(0, Number(req.body.initialPaymentPending || 0));
+  const initialDate = new Date();
+  if (Number.isFinite(initialPaymentDone) && initialPaymentDone > 0) {
+    await PgPayment.create({
+      resident: resident._id,
+      paymentType: 'Monthly Rent',
+      paymentStatus: 'Done',
+      paymentDate: initialDate,
+      amount: initialPaymentDone,
+      periodDescription: 'Initial Payment',
+      paymentMethod: 'Cash',
+      createdBy: req.user._id,
+    });
+  }
+  if (Number.isFinite(initialPaymentPending) && initialPaymentPending > 0) {
+    await PgPayment.create({
+      resident: resident._id,
+      paymentType: 'Monthly Rent',
+      paymentStatus: 'Pending',
+      paymentDate: initialDate,
+      amount: initialPaymentPending,
+      periodDescription: 'Initial Pending Balance',
+      paymentMethod: 'Cash',
+      createdBy: req.user._id,
+    });
+  }
+
+  await writeAuditLog(req, 'pg_resident.created', 'PgResident', resident._id, {
+    fullName,
+    initialPaymentDone,
+    initialPaymentPending,
+  });
   res.status(201).json(sanitizeStoredRecord(resident));
 });
 
@@ -416,29 +492,82 @@ const createPgPayment = asyncHandler(async (req, res) => {
   );
   const paymentDate = new Date(req.body.paymentDate);
   validators.ensure(!Number.isNaN(paymentDate.getTime()), 'Valid payment date is required', 'paymentDate');
-  const amount = Number(req.body.amount);
-  validators.ensure(Number.isFinite(amount) && amount > 0, 'Amount must be greater than 0', 'amount');
   const paymentMethod = validators.requiredString(req.body.paymentMethod, 'paymentMethod', { max: 100 });
+  const periodDescription = validators.optionalString(req.body.periodDescription, 'periodDescription', { max: 200 }) || '';
 
-  const payment = new PgPayment({
-    resident: resident._id,
-    paymentType,
-    paymentDate,
-    amount,
-    periodDescription: validators.optionalString(req.body.periodDescription, 'periodDescription', { max: 200 }) || '',
-    paymentMethod,
-    receiptUrl: '',
-    receiptName: req.file?.originalname || '',
-    receiptFile: req.file ? toStoredFile(req.file) : null,
-    createdBy: req.user._id,
-  });
-  if (req.file) {
-    payment.receiptUrl = `/api/expenses/file/payment/${payment._id}`;
+  const hasSplitFields = req.body.paymentDoneAmount !== undefined || req.body.paymentPendingAmount !== undefined;
+  const entriesToCreate = [];
+
+  if (hasSplitFields) {
+    const doneAmount = req.body.paymentDoneAmount ? Number(req.body.paymentDoneAmount) : 0;
+    const pendingAmount = req.body.paymentPendingAmount ? Number(req.body.paymentPendingAmount) : 0;
+    validators.ensure(
+      Number.isFinite(doneAmount) && doneAmount >= 0 && Number.isFinite(pendingAmount) && pendingAmount >= 0,
+      'Payment Done and Pending amounts must be valid non-negative numbers',
+      'amount'
+    );
+    validators.ensure(
+      doneAmount > 0 || pendingAmount > 0,
+      'Enter at least one amount (Payment Done or Payment Pending)',
+      'amount'
+    );
+    if (doneAmount > 0) entriesToCreate.push({ paymentStatus: 'Done', amount: doneAmount });
+    if (pendingAmount > 0) entriesToCreate.push({ paymentStatus: 'Pending', amount: pendingAmount });
+  } else {
+    const paymentStatus = validators.enumValue(
+      req.body.paymentStatus || 'Done',
+      ['Done', 'Pending'],
+      'paymentStatus'
+    );
+    const amount = Number(req.body.amount);
+    validators.ensure(Number.isFinite(amount) && amount > 0, 'Amount must be greater than 0', 'amount');
+    entriesToCreate.push({ paymentStatus, amount });
+  }
+
+  const createdPayments = [];
+  for (let i = 0; i < entriesToCreate.length; i += 1) {
+    const entry = entriesToCreate[i];
+    const attachReceipt = Boolean(req.file) && i === 0;
+    const payment = new PgPayment({
+      resident: resident._id,
+      paymentType,
+      paymentStatus: entry.paymentStatus,
+      paymentDate,
+      amount: entry.amount,
+      periodDescription,
+      paymentMethod,
+      receiptUrl: '',
+      receiptName: attachReceipt ? req.file.originalname || '' : '',
+      receiptFile: attachReceipt ? toStoredFile(req.file) : null,
+      createdBy: req.user._id,
+    });
+    if (attachReceipt) {
+      payment.receiptUrl = `/api/expenses/file/payment/${payment._id}`;
+    }
+    await payment.save();
+    await writeAuditLog(req, 'pg_payment.created', 'PgPayment', payment._id, {
+      residentId,
+      amount: entry.amount,
+      paymentType,
+      paymentStatus: entry.paymentStatus,
+    });
+    createdPayments.push(sanitizeStoredRecord(payment));
+  }
+
+  res.status(201).json(createdPayments.length === 1 ? createdPayments[0] : { items: createdPayments });
+});
+
+const updatePgPaymentStatus = asyncHandler(async (req, res) => {
+  assertPgFullScopeAccess(req.user);
+  const payment = await PgPayment.findById(req.params.id);
+  if (!payment) throw new AppError('Payment record not found', 404, 'PAYMENT_NOT_FOUND');
+
+  if (req.body.paymentStatus !== undefined) {
+    payment.paymentStatus = validators.enumValue(req.body.paymentStatus, ['Done', 'Pending'], 'paymentStatus');
   }
   await payment.save();
-
-  await writeAuditLog(req, 'pg_payment.created', 'PgPayment', payment._id, { residentId, amount, paymentType });
-  res.status(201).json(sanitizeStoredRecord(payment));
+  await writeAuditLog(req, 'pg_payment.updated', 'PgPayment', payment._id, { paymentStatus: payment.paymentStatus });
+  res.json(sanitizeStoredRecord(payment));
 });
 
 const deletePgPayment = asyncHandler(async (req, res) => {
@@ -511,5 +640,6 @@ module.exports = {
   updatePgResident,
   deletePgResident,
   createPgPayment,
+  updatePgPaymentStatus,
   deletePgPayment,
 };

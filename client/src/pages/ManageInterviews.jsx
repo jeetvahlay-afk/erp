@@ -1176,10 +1176,10 @@ const ManageInterviews = () => {
 
           const handleAddSchedule = (e) => {
             e.preventDefault();
-            if (!newSchedule.date || !newSchedule.time) return;
+            if (!newSchedule.date) return;
             const next = [
               ...joiningSchedules,
-              { id: `${Date.now()}`, date: newSchedule.date, time: newSchedule.time },
+              { id: `${Date.now()}`, date: newSchedule.date, time: newSchedule.time || '' },
             ];
             setNewSchedule({ date: '', time: '' });
             persistJoiningSchedules(next);
@@ -1277,7 +1277,7 @@ const ManageInterviews = () => {
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end text-xs">
                   <div className="md:col-span-4">
                     <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                      Joining Date
+                      Joining Date <span className="text-rose-500">*</span>
                     </label>
                     <div className="relative">
                       <CalendarDays
@@ -1286,6 +1286,7 @@ const ManageInterviews = () => {
                       />
                       <input
                         type="date"
+                        required
                         value={newSchedule.date}
                         onChange={(e) => setNewSchedule((prev) => ({ ...prev, date: e.target.value }))}
                         className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-900 dark:text-white font-medium focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 transition"
@@ -1295,7 +1296,7 @@ const ManageInterviews = () => {
 
                   <div className="md:col-span-5">
                     <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                      Joining Time
+                      Joining Time <span className="text-slate-400 font-normal">(Optional)</span>
                     </label>
                     <div className="relative">
                       <Clock
@@ -1314,7 +1315,7 @@ const ManageInterviews = () => {
                   <div className="md:col-span-3">
                     <button
                       type="submit"
-                      disabled={!newSchedule.date || !newSchedule.time || savingSchedules}
+                      disabled={!newSchedule.date || savingSchedules}
                       style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
                       className="w-full px-4 py-2.5 rounded-xl text-white font-semibold text-xs shadow-xs flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-45 cursor-pointer transition"
                     >
@@ -1348,7 +1349,7 @@ const ManageInterviews = () => {
                     const isToday = item.date === todayKey;
                     const isPast = (item.date || '') < todayKey;
                     const isEditingThis = editingScheduleId === item.id;
-                    const formattedTime = item.time ? to12HourTime(item.time) : '—';
+                    const formattedTime = item.time ? to12HourTime(item.time) : 'Time not set';
 
                     return (
                       <div
@@ -1359,9 +1360,12 @@ const ManageInterviews = () => {
                           <div className="space-y-3 text-xs">
                             <div className="grid grid-cols-2 gap-2.5">
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Date</label>
+                                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                                  Date <span className="text-rose-500">*</span>
+                                </label>
                                 <input
                                   type="date"
+                                  required
                                   value={editingScheduleForm.date}
                                   onChange={(e) =>
                                     setEditingScheduleForm((prev) => ({ ...prev, date: e.target.value }))
@@ -1370,7 +1374,9 @@ const ManageInterviews = () => {
                                 />
                               </div>
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Time</label>
+                                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                                  Time <span className="text-slate-400 font-normal">(Optional)</span>
+                                </label>
                                 <input
                                   type="time"
                                   value={editingScheduleForm.time}
@@ -1391,11 +1397,11 @@ const ManageInterviews = () => {
                               </button>
                               <button
                                 type="button"
-                                disabled={!editingScheduleForm.date || !editingScheduleForm.time || savingSchedules}
+                                disabled={!editingScheduleForm.date || savingSchedules}
                                 onClick={() => {
                                   const next = joiningSchedules.map((s) =>
                                     s.id === item.id
-                                      ? { ...s, date: editingScheduleForm.date, time: editingScheduleForm.time }
+                                      ? { ...s, date: editingScheduleForm.date, time: editingScheduleForm.time || '' }
                                       : s
                                   );
                                   setEditingScheduleId(null);

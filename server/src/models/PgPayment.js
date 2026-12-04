@@ -10,6 +10,7 @@ const pgPaymentSchema = new mongoose.Schema({
   },
   paymentDate: { type: Date, required: true, index: true },
   amount: { type: Number, required: true, min: 0 },
+  paymentStatus: { type: String, enum: ['Done', 'Pending'], default: 'Done', index: true },
   periodDescription: { type: String, trim: true, maxlength: 200, default: '' },
   paymentMethod: { type: String, required: true, trim: true, maxlength: 100 },
   receiptUrl: { type: String, default: '' },

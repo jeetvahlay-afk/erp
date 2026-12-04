@@ -13,6 +13,7 @@ const {
   updatePgResident,
   deletePgResident,
   createPgPayment,
+  updatePgPaymentStatus,
   deletePgPayment,
 } = require('../controllers/expenseController');
 const { protect, authorizeAccess } = require('../middleware/authMiddleware');
@@ -41,6 +42,8 @@ router.post('/pg/residents', writeAccess, upload.single('aadhaar'), createPgResi
 router.put('/pg/residents/:id', writeAccess, upload.single('aadhaar'), updatePgResident);
 router.delete('/pg/residents/:id', writeAccess, deletePgResident);
 router.post('/pg/payments', writeAccess, upload.single('receipt'), createPgPayment);
+router.patch('/pg/payments/:id', writeAccess, updatePgPaymentStatus);
+router.put('/pg/payments/:id', writeAccess, updatePgPaymentStatus);
 router.delete('/pg/payments/:id', writeAccess, deletePgPayment);
 
 // General Expense Ledger (Vahlay Consulting / Pg Expense / Other Expense)

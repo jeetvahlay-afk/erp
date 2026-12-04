@@ -47,6 +47,7 @@ test('getTomorrowJoiningReminder returns formatted times for both today and tomo
       type: 'joining-schedules',
       config: [
         { id: 'slot-today', date: '2026-12-03', time: '11:00' },
+        { id: 'slot-today-notime', date: '2026-12-03', time: '' },
         { id: 'slot-1', date: '2026-12-04', time: '14:30' },
         { id: 'slot-2', date: '2026-12-10', time: '10:00' },
       ],
@@ -57,7 +58,7 @@ test('getTomorrowJoiningReminder returns formatted times for both today and tomo
   assert.equal(res.hasReminder, true);
   assert.equal(res.todayDate, '2026-12-03');
   assert.equal(res.todayFormattedDate, '03 Dec 2026');
-  assert.deepEqual(res.todayTimes, ['11:00 AM']);
+  assert.deepEqual(res.todayTimes, ['11:00 AM', 'Time TBD']);
   assert.equal(res.tomorrowDate, '2026-12-04');
   assert.equal(res.formattedDate, '04 Dec 2026');
   assert.deepEqual(res.times, ['02:30 PM']);

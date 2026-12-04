@@ -260,13 +260,14 @@ const decideProbation = asyncHandler(async (req, res) => {
   if (!candidate) throw new AppError('Candidate not found', 404, 'CANDIDATE_NOT_FOUND');
   assertInterviewAccess(req.user, candidate, 'You can only decide probation for candidates within your access scope');
 
-  const { decision, extraDays, durationDays, reason } = req.body;
+  const { decision, extraDays, durationDays, reason, department, candidatePost, role } = req.body;
   validators.ensure(['probation', 'extend', 'ineligible'].includes(decision), 'Valid decision (probation, extend, ineligible) is required', 'decision');
 
   const cleanReason = String(reason || '').trim().slice(0, 1000);
   let newStatus = candidate.status;
   let newStage = candidate.stage;
   let decisionSummary = '';
+  let reassignmentLabel = '';
 
   if (decision === 'probation') {
     newStatus = 'Moved to Probation';
@@ -289,6 +290,27 @@ const decideProbation = asyncHandler(async (req, res) => {
     const prevDuration = Number(candidate.trainingDurationDays) || 8;
     const nextDuration = Math.min(prevDuration + addDays, 90);
 
+    const prevDepartment = String(candidate.department || '').trim();
+    const nextDepartment = String(department || '').trim().slice(0, 120);
+    const deptChanged = Boolean(nextDepartment && nextDepartment !== prevDepartment);
+
+    const prevRole = String(candidate.candidatePost || candidate.positionAppliedFor || '').trim();
+    const nextRole = String(candidatePost ?? role ?? '').trim().slice(0, 120);
+    const roleChanged = Boolean(nextRole && nextRole !== prevRole);
+
+    if (deptChanged) {
+      candidate.department = nextDepartment;
+    }
+    if (roleChanged) {
+      candidate.candidatePost = nextRole;
+      candidate.positionAppliedFor = nextRole;
+    }
+
+    const changeParts = [];
+    if (deptChanged) changeParts.push(`Dept: ${prevDepartment || 'Unassigned'} → ${nextDepartment}`);
+    if (roleChanged) changeParts.push(`Role: ${prevRole || 'Unassigned'} → ${nextRole}`);
+    reassignmentLabel = changeParts.join(', ');
+
     newStatus = 'Ongoing';
     newStage = 'Training Candidates';
     candidate.status = newStatus;
@@ -310,21 +332,26 @@ const decideProbation = asyncHandler(async (req, res) => {
       extraDays: addDays,
       previousDurationDays: prevDuration,
       newDurationDays: nextDuration,
+      ...(deptChanged ? { previousDepartment: prevDepartment, newDepartment: nextDepartment } : {}),
+      ...(roleChanged ? { previousRole: prevRole, newRole: nextRole } : {}),
       reason: cleanReason,
     });
     candidate.trainingExtensions = existingExtensions;
 
     if (candidate.convertedUserId) {
+      const userUpdate = { isActive: true };
+      if (deptChanged) userUpdate.department = nextDepartment;
+      if (roleChanged) userUpdate.designation = nextRole;
       await User.updateOne(
         { _id: candidate.convertedUserId, employmentType: 'Intern', deletedAt: null },
-        { $set: { isActive: true } }
+        { $set: userUpdate }
       );
     }
 
-    candidate.comments = `[2nd Chance · Training Extended +${addDays}d to ${nextDuration}d]: ${cleanReason}`;
+    candidate.comments = `[2nd Chance · Training Extended +${addDays}d to ${nextDuration}d${reassignmentLabel ? ` · ${reassignmentLabel}` : ''}]: ${cleanReason}`;
     candidate.remarks = candidate.comments;
 
-    decisionSummary = `${candidate.candidateName}'s training extended by ${addDays} day(s) (target: ${nextDuration} days) as a 2nd chance`;
+    decisionSummary = `${candidate.candidateName}'s training extended by ${addDays} day(s) (target: ${nextDuration} days) as a 2nd chance${reassignmentLabel ? ` (${reassignmentLabel})` : ''}`;
   } else if (decision === 'ineligible') {
     newStatus = 'Ineligible';
     newStage = 'Training Candidates';
@@ -342,7 +369,7 @@ const decideProbation = asyncHandler(async (req, res) => {
   candidate.updatedBy = req.user._id;
   const existingNotes = candidate.stageNotes && typeof candidate.stageNotes === 'object' ? { ...candidate.stageNotes } : {};
   const noteLabel = decision === 'extend'
-    ? `2ND CHANCE (+${Math.min(Math.max(Number(extraDays ?? durationDays) || 4, 1), 60)}d → ${candidate.trainingDurationDays}d total)`
+    ? `2ND CHANCE (+${Math.min(Math.max(Number(extraDays ?? durationDays) || 4, 1), 60)}d → ${candidate.trainingDurationDays}d total${reassignmentLabel ? ` · ${reassignmentLabel}` : ''})`
     : decision.toUpperCase();
   const noteEntry = `[Training Decision by ${req.user.name} on ${new Date().toISOString().slice(0, 10)}]: ${noteLabel}${cleanReason ? ` - ${cleanReason}` : ''}`;
   existingNotes.training = existingNotes.training ? `${existingNotes.training}\n${noteEntry}` : noteEntry;
@@ -423,12 +450,12 @@ const getJoiningSchedules = asyncHandler(async (_req, res) => {
 const saveJoiningSchedules = asyncHandler(async (req, res) => {
   const list = Array.isArray(req.body?.schedules) ? req.body.schedules : [];
   const cleaned = list
-    .filter((item) => item && item.date && item.time)
+    .filter((item) => item && String(item.date || '').trim())
     .slice(0, 50)
     .map((item) => ({
       id: String(item.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
       date: String(item.date).trim().slice(0, 20),
-      time: String(item.time).trim().slice(0, 20),
+      time: String(item.time || '').trim().slice(0, 20),
     }));
 
   await Settings.findOneAndUpdate(

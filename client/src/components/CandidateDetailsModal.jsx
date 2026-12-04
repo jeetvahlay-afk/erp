@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import api, { getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
+import SecondChanceReassignFields from './recruitment/SecondChanceReassignFields';
 
 export const getStageKeyForStatus = (status) => {
   const s = String(status || '').toLowerCase().trim();
@@ -181,6 +182,8 @@ const CandidateDetailsModal = ({
   const [customRejectionNote, setCustomRejectionNote] = useState('');
   const [extendDays, setExtendDays] = useState(4);
   const [extendReason, setExtendReason] = useState('');
+  const [extendDepartment, setExtendDepartment] = useState('');
+  const [extendRole, setExtendRole] = useState('');
   const [submittingDecision, setSubmittingDecision] = useState(false);
 
   const currentCandidateStageKey = getStageKeyForStatus(candidate?.status);
@@ -191,8 +194,10 @@ const CandidateDetailsModal = ({
     setDecisionMode(initialDecisionMode || null);
     setExtendDays(4);
     setExtendReason('');
+    setExtendDepartment(candidate?.department || 'Technology');
+    setExtendRole(candidate?.candidatePost || candidate?.positionAppliedFor || '');
     setCustomRejectionNote('');
-  }, [candidate?._id, initialDecisionMode]);
+  }, [candidate?._id, candidate?.department, candidate?.candidatePost, candidate?.positionAppliedFor, initialDecisionMode]);
 
   useEffect(() => {
     if (candidate) {
@@ -381,6 +386,8 @@ const CandidateDetailsModal = ({
     setCustomRejectionNote('');
     setExtendDays(4);
     setExtendReason('');
+    setExtendDepartment(candidate?.department || 'Technology');
+    setExtendRole(candidate?.candidatePost || candidate?.positionAppliedFor || '');
     setDecisionMode(mode);
   };
 
@@ -434,6 +441,8 @@ const CandidateDetailsModal = ({
         decision: 'extend',
         extraDays: numericDays,
         reason: cleanReason,
+        ...(extendDepartment ? { department: extendDepartment } : {}),
+        ...(extendRole.trim() ? { candidatePost: extendRole.trim() } : {}),
       });
       feedback.success(res.data?.message || `Training extended by ${numericDays} day(s).`);
       setDecisionMode(null);
@@ -1187,6 +1196,15 @@ const CandidateDetailsModal = ({
                     ))}
                   </div>
                 </div>
+
+                <SecondChanceReassignFields
+                  department={extendDepartment}
+                  onDepartmentChange={setExtendDepartment}
+                  roleValue={extendRole}
+                  onRoleChange={setExtendRole}
+                  originalDepartment={candidate.department || 'Technology'}
+                  originalRole={candidate.candidatePost || candidate.positionAppliedFor || ''}
+                />
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">

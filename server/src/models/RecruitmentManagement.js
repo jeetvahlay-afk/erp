@@ -102,6 +102,10 @@ const trainingExtensionSchema = new mongoose.Schema(
     extraDays: { type: Number, required: true, min: 1, max: 60 },
     previousDurationDays: { type: Number, min: 1, max: 180 },
     newDurationDays: { type: Number, min: 1, max: 180 },
+    previousDepartment: { type: String, trim: true, maxlength: 120 },
+    newDepartment: { type: String, trim: true, maxlength: 120 },
+    previousRole: { type: String, trim: true, maxlength: 120 },
+    newRole: { type: String, trim: true, maxlength: 120 },
     reason: { type: String, trim: true, maxlength: 1000 },
   },
   { _id: false }
