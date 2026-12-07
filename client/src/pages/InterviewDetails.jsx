@@ -23,7 +23,6 @@ import {
   PhoneCall,
   RotateCcw,
   Save,
-  Sparkles,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -397,29 +396,27 @@ const InterviewDetails = () => {
     String(interview?.status || '').toLowerCase().trim()
   );
 
+  const cardRadiusStyle = { borderRadius: 'var(--erp-radius, 10px)' };
+  const primaryColorStyle = { color: 'var(--erp-primary, #2563eb)' };
+  const primaryTintStyle = {
+    backgroundColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 10%, transparent)',
+    color: 'var(--erp-primary, #2563eb)',
+  };
+
   return (
-    <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-4.5 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-16">
-      {/* ========================================================================= */}
-      {/* 1. RECRUITMENT CANDIDATE DOSSIER HERO BANNER                              */}
-      {/* Purpose-built for Recruitment & Talent Acquisition, distinct from Employee */}
-      {/* ========================================================================= */}
-      <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
-        <div
-          className="h-1.5 w-full"
-          style={{
-            background:
-              'linear-gradient(90deg, var(--erp-primary, #2563eb) 0%, #6366f1 55%, #10b981 100%)',
-          }}
-        />
-        <div className="p-4 sm:p-6 space-y-5 bg-gradient-to-br from-slate-50/60 via-white to-white dark:from-slate-900/40 dark:via-[#111827] dark:to-[#111827]">
-        {/* Hero Header: Identity + Metadata on Left, Action Toolbar Centered on Right */}
+    <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-12">
+      {/* 1. Candidate Dossier Header & Pipeline Stepper */}
+      <div
+        style={cardRadiusStyle}
+        className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs p-4 sm:p-5 space-y-4"
+      >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-2.5 min-w-0 flex-1">
+          <div className="space-y-1.5 min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 text-[11px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-full leading-none bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--erp-primary,#2563eb)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Talent Dossier
               </span>
+              <span className="text-slate-300 dark:text-slate-700">·</span>
               <button
                 type="button"
                 onClick={() => {
@@ -430,16 +427,17 @@ const InterviewDetails = () => {
                   }
                 }}
                 title="Copy Candidate ID"
-                className="font-mono text-[11px] font-bold px-2.5 py-1 rounded-full leading-none bg-blue-50/90 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 inline-flex items-center gap-1.5 hover:bg-blue-100 transition cursor-pointer shrink-0"
+                style={primaryTintStyle}
+                className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md inline-flex items-center gap-1 hover:opacity-85 transition cursor-pointer shrink-0"
               >
                 <span>{interview.candidateCode || interview.candidateReference || 'WK-CANDIDATE'}</span>
-                <Copy size={11} className="text-blue-500" />
+                <Copy size={11} />
               </button>
               {interview.convertedUserId && (
                 <button
                   type="button"
                   onClick={() => navigate(`/employee/${interview.convertedUserId}`)}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full leading-none bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 hover:bg-emerald-100 transition cursor-pointer shrink-0"
                 >
                   <span>Employee Profile</span>
                   <ChevronRight size={12} />
@@ -447,8 +445,8 @@ const InterviewDetails = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl sm:text-[26px] font-extrabold text-slate-900 dark:text-white tracking-tight leading-tight">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight leading-tight">
                 {interview.candidateName}
               </h1>
               <StatusBadge tone={getStatusTone(interview.status)}>
@@ -456,28 +454,30 @@ const InterviewDetails = () => {
               </StatusBadge>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap text-xs text-slate-600 dark:text-slate-300">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800/70 font-semibold text-slate-800 dark:text-slate-100 border border-slate-200/60 dark:border-slate-700/70">
-                <Briefcase size={13} className="text-blue-500 shrink-0" />
+            <div className="flex items-center gap-2.5 flex-wrap text-xs text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                <Briefcase size={13} style={primaryColorStyle} className="shrink-0" />
                 {interview.candidatePost || 'Applied Position'}
               </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800/70 font-medium border border-slate-200/60 dark:border-slate-700/70">
+              <span className="text-slate-300 dark:text-slate-700">·</span>
+              <span className="inline-flex items-center gap-1.5">
                 <Building size={13} className="text-slate-400 shrink-0" />
                 {interview.department || 'Technology'} · {interview.branch || 'Ahmedabad Drive'}
               </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800/70 font-medium border border-slate-200/60 dark:border-slate-700/70">
+              <span className="text-slate-300 dark:text-slate-700">·</span>
+              <span className="inline-flex items-center gap-1.5">
                 <Calendar size={13} className="text-slate-400 shrink-0" />
                 Registered {formatDate(interview.entryDate || interview.createdAt)}
               </span>
             </div>
           </div>
 
-          {/* Recruiter Command Action Toolbar */}
+          {/* Action Toolbar */}
           <div className="flex items-center lg:justify-end gap-2 flex-wrap shrink-0">
             <button
               type="button"
               onClick={() => navigate('/manage-interviews')}
-              className="h-9 border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 rounded-xl px-3.5 text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
             >
               <ArrowLeft size={14} className="text-slate-500" />
               <span>Back</span>
@@ -486,40 +486,16 @@ const InterviewDetails = () => {
             <button
               type="button"
               onClick={() => navigate(`/edit-candidate/${interview._id}`)}
-              className="h-9 border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 rounded-xl px-3.5 text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
             >
               <Edit3 size={14} />
               <span>Edit Candidate</span>
             </button>
 
-            {!isDroppedOrRejected && !isJoinedOrCompleted && (
-              <button
-                type="button"
-                onClick={handleOpenRejectModal}
-                className="h-9 border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-xl px-3.5 text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
-              >
-                <XCircle size={14} />
-                <span>Reject</span>
-              </button>
-            )}
-
-            {!isDroppedOrRejected && !isJoinedOrCompleted && (
-              <button
-                type="button"
-                disabled={advancingStage}
-                onClick={handleAdvanceStage}
-                style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-                className="h-9 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl px-4 text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
-              >
-                <CheckCircle2 size={14} />
-                <span>{advancingStage ? 'Advancing…' : `${nextStage.label} →`}</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={handleDelete}
-              className="h-9 w-9 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl inline-flex items-center justify-center transition cursor-pointer shrink-0"
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center justify-center transition cursor-pointer shrink-0"
               title="Delete candidate"
             >
               <Trash2 size={15} />
@@ -529,14 +505,20 @@ const InterviewDetails = () => {
 
         {/* Training Milestone Decision Banner (Default 8 Days or Extended Target) */}
         {isTrainingStage && daysInTraining >= trainingTargetDays && !isProbationStatus && (
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border-2 border-amber-400 dark:border-amber-600 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div
+            style={cardRadiusStyle}
+            className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-300 dark:border-amber-700 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+          >
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white uppercase tracking-wider">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-600 text-white uppercase tracking-wider">
                   Training Milestone: {trainingTargetDays} Days Completed
                 </span>
                 {trainingTargetDays > 8 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white uppercase tracking-wider">
+                  <span
+                    style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                    className="px-2 py-0.5 rounded-md text-[10px] font-bold text-white uppercase tracking-wider"
+                  >
                     2nd Chance (+{trainingTargetDays - 8}d Extended)
                   </span>
                 )}
@@ -544,8 +526,8 @@ const InterviewDetails = () => {
                   {daysInTraining} / {trainingTargetDays} Days in Training
                 </span>
               </div>
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1">
-                <span className="text-amber-600 dark:text-amber-400 font-bold">{interview.candidateName}</span>: The trainee has completed {trainingTargetDays} days of training. Move them to Probation, grant a 2nd chance extension, or reject.
+              <p className="text-xs font-medium text-slate-800 dark:text-slate-100 mt-1.5">
+                <strong className="text-amber-700 dark:text-amber-300">{interview.candidateName}</strong>: The trainee has completed {trainingTargetDays} days of training. Move them to Probation, grant a 2nd chance extension, or reject.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -553,7 +535,7 @@ const InterviewDetails = () => {
                 type="button"
                 disabled={probationDeciding}
                 onClick={() => handleProbationDecision('probation')}
-                className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold text-xs shadow-xs transition cursor-pointer flex items-center gap-1.5"
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-semibold text-xs shadow-xs transition cursor-pointer flex items-center gap-1.5"
               >
                 <CheckCircle2 size={14} />
                 <span>Move to Probation Period</span>
@@ -562,7 +544,7 @@ const InterviewDetails = () => {
                 type="button"
                 disabled={probationDeciding}
                 onClick={handleOpenRejectModal}
-                className="px-3.5 py-2.5 rounded-xl border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-300 text-xs font-semibold transition cursor-pointer"
+                className="px-3.5 py-2 rounded-xl border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-300 text-xs font-semibold transition cursor-pointer"
               >
                 Reject
               </button>
@@ -572,9 +554,12 @@ const InterviewDetails = () => {
 
         {/* Candidate in Probation Notification & Direct Employee Link */}
         {isProbationStatus && (
-          <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 to-emerald-500/10 border border-amber-300 dark:border-amber-700/60 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div
+            style={cardRadiusStyle}
+            className="p-3.5 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+          >
             <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
               <div>
                 <p className="text-xs font-bold text-slate-900 dark:text-white">
                   Candidate Active in 3-Month Probation Period
@@ -588,7 +573,8 @@ const InterviewDetails = () => {
               <button
                 type="button"
                 onClick={() => navigate(`/employee/${interview.convertedUserId}`)}
-                className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                className="px-3.5 py-1.5 rounded-xl hover:opacity-95 text-white text-xs font-semibold shadow-2xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
               >
                 <span>View Employee Profile</span>
                 <ChevronRight size={14} />
@@ -597,18 +583,17 @@ const InterviewDetails = () => {
           </div>
         )}
 
-        {/* ========================================================================= */}
-        {/* 2. RECRUITMENT PIPELINE VISUAL STEPPER                                    */}
-        {/* Shows candidate's journey from Registration to Onboarding                  */}
-        {/* ========================================================================= */}
-        <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Sparkles size={13} className="text-amber-500" />
-              Recruitment Pipeline Journey
+        {/* 2. RECRUITMENT PIPELINE STEPPER */}
+        <div className="pt-3.5 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-2.5">
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              Recruitment Pipeline
             </span>
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Current Stage: <strong className="text-blue-600 dark:text-blue-400">{interview.stage || 'Daily Candidates'}</strong>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Current Stage:{' '}
+              <strong style={primaryColorStyle}>
+                {interview.stage || 'Daily Candidates'}
+              </strong>
             </span>
           </div>
 
@@ -628,35 +613,49 @@ const InterviewDetails = () => {
               const isLocked = step.level > currentLevel && !stageNotes[step.key]?.trim();
               const isRejectedHere = isRejected && step.level === currentLevel;
 
+              const stepActiveStyle = isCurrent && !isRejectedHere
+                ? {
+                    borderColor: 'var(--erp-primary, #2563eb)',
+                    backgroundColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 7%, transparent)',
+                  }
+                : undefined;
+
               return (
                 <button
                   key={step.key}
                   type="button"
                   disabled={isLocked}
                   onClick={() => !isLocked && setActiveNotesStage(step.key)}
-                  className={`p-3 rounded-2xl border text-left transition relative flex flex-col justify-between ${
+                  style={{ ...cardRadiusStyle, ...stepActiveStyle }}
+                  className={`px-3 py-2.5 rounded-xl border text-left transition flex flex-col justify-between ${
                     isRejectedHere
                       ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
                       : isCurrent
-                      ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-400 dark:border-blue-700 text-blue-900 dark:text-blue-100 ring-2 ring-blue-500/30'
+                      ? 'text-slate-900 dark:text-white'
                       : isPast
-                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/80 text-emerald-900 dark:text-emerald-200 cursor-pointer hover:bg-emerald-100/60'
-                      : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed opacity-60'
+                      ? 'bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200/80 dark:border-emerald-800/70 text-emerald-900 dark:text-emerald-200 cursor-pointer hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                      : 'bg-slate-50/70 dark:bg-slate-900/40 border-slate-200/80 dark:border-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed opacity-65'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
                     <span className="text-xs font-bold truncate">{step.label}</span>
                     {isRejectedHere ? (
-                      <XCircle size={15} className="text-rose-600 shrink-0" />
+                      <XCircle size={14} className="text-rose-600 shrink-0" />
                     ) : isPast ? (
-                      <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
                     ) : isCurrent ? (
-                      <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-ping shrink-0" />
+                      <span
+                        style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                        className="w-2 h-2 rounded-full shrink-0"
+                      />
                     ) : (
                       <Lock size={12} className="text-slate-400 shrink-0" />
                     )}
                   </div>
-                  <span className="text-[10px] font-semibold">
+                  <span
+                    style={isCurrent && !isRejectedHere ? primaryColorStyle : undefined}
+                    className="text-[11px] font-medium"
+                  >
                     {isRejectedHere
                       ? 'Rejected'
                       : isCurrent
@@ -670,48 +669,44 @@ const InterviewDetails = () => {
             })}
           </div>
         </div>
-        </div>
       </div>
 
-      {/* ========================================================================= */}
-      {/* 3. MAIN WORKSPACE: 2-COLUMN RECRUITMENT ATS LAYOUT                        */}
-      {/* Left: Assessment & Dossier | Right: Stage Notes & Interview Evaluation     */}
-      {/* ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* ================= LEFT COLUMN: Assessment & Dossier ================= */}
+      {/* 3. MAIN WORKSPACE: 2-COLUMN RECRUITMENT LAYOUT */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* ================= LEFT COLUMN ================= */}
         <div className="lg:col-span-5 space-y-4 min-w-0">
-          {/* Card 1: Online Assessment & Proctoring Evaluation */}
-          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-4">
+          {/* Card 1: Assessment Scorecard */}
+          <div
+            style={cardRadiusStyle}
+            className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs p-4 sm:p-5 space-y-3.5"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <span className="grid size-7 place-items-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                  <Award size={16} />
+                <span style={primaryTintStyle} className="grid size-7 place-items-center rounded-lg">
+                  <Award size={15} />
                 </span>
-                <div>
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                    Assessment Scorecard
-                  </h3>
-                </div>
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                  Assessment Scorecard
+                </h3>
               </div>
-              <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${
+              <span className={`px-2 py-0.5 rounded-md text-xs font-bold ${
                 interview.status === 'Green'
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800'
                   : interview.status === 'Yellow'
-                  ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                  ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800'
                   : interview.status === 'Red'
-                  ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                  ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800'
                   : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
               }`}>
                 {interview.status || 'Pending'}
               </span>
             </div>
 
-            {/* Scorecard Hero Display */}
-            <div className="p-4 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 space-y-3">
+            <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 space-y-3">
               <div className="flex items-end justify-between gap-3">
                 <div>
                   <span className="text-[11px] text-slate-500 font-medium">Evaluation Score</span>
-                  <div className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">
+                  <div className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
                     {interview.interviewScore && interview.interviewScore !== 'Pending'
                       ? String(interview.interviewScore).replace(/\s*\(\d+%\)/g, '')
                       : 'Pending Exam'}
@@ -719,36 +714,35 @@ const InterviewDetails = () => {
                 </div>
                 <div className="text-right">
                   <span className="text-[11px] text-slate-500 font-medium">Proctor Flags</span>
-                  <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1 justify-end">
+                  <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1 justify-end">
                     <CheckCircle2 size={13} />
                     <span>0 Tab Switches</span>
                   </div>
                 </div>
               </div>
 
-              {/* Assessment Status Selector Chips */}
-              <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
+              <div className="pt-2.5 border-t border-slate-200/60 dark:border-slate-700/60">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
-                  Update Assessment Rating:
+                  Update Assessment Rating
                 </span>
                 <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
                   {['Pending', 'Running', 'Red', 'Yellow', 'Green'].map((st) => {
                     const isCurrent = interview.status?.toLowerCase() === st.toLowerCase();
                     const toneClasses = {
-                      Pending: 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300',
-                      Running: 'bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300',
-                      Red: 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300',
-                      Yellow: 'bg-yellow-100 text-yellow-800 border-yellow-300 dark:bg-yellow-950/60 dark:text-yellow-300',
-                      Green: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300',
+                      Pending: 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300',
+                      Running: 'bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300',
+                      Red: 'bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300',
+                      Yellow: 'bg-yellow-50 text-yellow-800 border-yellow-300 dark:bg-yellow-950/60 dark:text-yellow-300',
+                      Green: 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300',
                     }[st];
                     return (
                       <button
                         key={st}
                         type="button"
                         onClick={() => handleSetAssessmentStatus(st)}
-                        className={`text-[11px] font-bold py-1 rounded-lg border text-center transition cursor-pointer ${
+                        className={`text-[11px] font-semibold py-1 rounded-lg border text-center transition cursor-pointer ${
                           isCurrent
-                            ? `${toneClasses} ring-2 ring-slate-400 shadow-xs font-black`
+                            ? `${toneClasses} ring-1 ring-slate-400 font-bold`
                             : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
                         }`}
                       >
@@ -761,12 +755,15 @@ const InterviewDetails = () => {
             </div>
           </div>
 
-          {/* Card 2: Resume & Attached Documents */}
-          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-3">
+          {/* Card 2: Resume / CV Document */}
+          <div
+            style={cardRadiusStyle}
+            className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs p-4 sm:p-5 space-y-3"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <span className="grid size-7 place-items-center rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400">
-                  <FileText size={16} />
+                <span style={primaryTintStyle} className="grid size-7 place-items-center rounded-lg">
+                  <FileText size={15} />
                 </span>
                 <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Resume / CV Document
@@ -778,14 +775,14 @@ const InterviewDetails = () => {
             </div>
 
             {interview.cvUrl ? (
-              <div className="p-3.5 rounded-2xl bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/80 dark:border-purple-900/50 flex items-center justify-between gap-3">
+              <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
                 <div className="min-w-0 flex items-center gap-2.5">
-                  <FileCheck size={20} className="text-purple-600 shrink-0" />
+                  <FileCheck size={18} style={primaryColorStyle} className="shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                       {interview.cvUrl.split('/').pop() || 'Candidate_Resume.pdf'}
                     </p>
-                    <p className="text-[10px] text-purple-700 dark:text-purple-300 font-medium">
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
                       Uploaded candidate resume
                     </p>
                   </div>
@@ -801,7 +798,7 @@ const InterviewDetails = () => {
                         feedback.error(getApiError(err, 'Unable to open resume'));
                       }
                     }}
-                    className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 text-xs font-bold transition flex items-center gap-1 shadow-2xs cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold transition flex items-center gap-1 shadow-2xs cursor-pointer"
                     title="View Resume in new tab"
                   >
                     <Eye size={13} />
@@ -816,7 +813,8 @@ const InterviewDetails = () => {
                         feedback.error(getApiError(err, 'Unable to download resume'));
                       }
                     }}
-                    className="p-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition flex items-center gap-1 shadow-xs cursor-pointer"
+                    style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                    className="px-2.5 py-1.5 rounded-lg hover:opacity-95 text-white text-xs font-semibold transition flex items-center gap-1 shadow-xs cursor-pointer"
                     title="Download Resume"
                   >
                     <Download size={13} />
@@ -825,17 +823,20 @@ const InterviewDetails = () => {
                 </div>
               </div>
             ) : (
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400">
                 No resume link or document uploaded yet.
               </div>
             )}
           </div>
 
           {/* Card 3: Personal Information */}
-          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-3.5">
+          <div
+            style={cardRadiusStyle}
+            className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs p-4 sm:p-5 space-y-3"
+          >
             <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <span className="grid size-7 place-items-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                <FileText size={16} />
+              <span style={primaryTintStyle} className="grid size-7 place-items-center rounded-lg">
+                <FileText size={15} />
               </span>
               <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                 Personal Information
@@ -848,15 +849,15 @@ const InterviewDetails = () => {
                 {cleanPhone ? (
                   <a
                     href={`tel:${cleanPhone}`}
-                    className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-blue-50/70 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-bold text-xs transition border border-blue-200/80 dark:border-blue-900/60 shadow-2xs active:scale-95"
+                    className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs transition border border-slate-200/80 dark:border-slate-700"
                     title="Call candidate"
                   >
-                    <PhoneCall size={16} className="mb-1 text-blue-600" />
+                    <PhoneCall size={14} style={primaryColorStyle} />
                     <span>Call</span>
                   </a>
                 ) : (
-                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800 text-slate-400 opacity-60">
-                    <Phone size={16} className="mb-1" />
+                  <div className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800 text-slate-400 opacity-60">
+                    <Phone size={14} />
                     <span>Call</span>
                   </div>
                 )}
@@ -868,15 +869,15 @@ const InterviewDetails = () => {
                     )}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-emerald-50/70 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold text-xs transition border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs active:scale-95"
+                    className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-emerald-50/70 hover:bg-emerald-100/80 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold text-xs transition border border-emerald-200/80 dark:border-emerald-900/60"
                     title="Message on WhatsApp"
                   >
-                    <MessageCircle size={16} className="mb-1 fill-emerald-500 text-white" />
+                    <MessageCircle size={14} className="text-emerald-600 dark:text-emerald-400" />
                     <span>WhatsApp</span>
                   </a>
                 ) : (
-                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800 text-slate-400 opacity-60">
-                    <MessageCircle size={16} className="mb-1" />
+                  <div className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800 text-slate-400 opacity-60">
+                    <MessageCircle size={14} />
                     <span>WhatsApp</span>
                   </div>
                 )}
@@ -886,15 +887,15 @@ const InterviewDetails = () => {
                     href={`mailto:${interview.email}?subject=${encodeURIComponent(
                       `Interview Update: ${interview.candidateName} (${interview.candidateCode || 'Candidate'})`
                     )}`}
-                    className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-violet-50/70 hover:bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 font-bold text-xs transition border border-violet-200/80 dark:border-violet-900/60 shadow-2xs active:scale-95"
+                    className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs transition border border-slate-200/80 dark:border-slate-700"
                     title="Send Email"
                   >
-                    <Mail size={16} className="mb-1 text-violet-600" />
+                    <Mail size={14} style={primaryColorStyle} />
                     <span>Email</span>
                   </a>
                 ) : (
-                  <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800 text-slate-400 opacity-60">
-                    <Mail size={16} className="mb-1" />
+                  <div className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800 text-slate-400 opacity-60">
+                    <Mail size={14} />
                     <span>Email</span>
                   </div>
                 )}
@@ -978,11 +979,14 @@ const InterviewDetails = () => {
         {/* ================= RIGHT COLUMN: Stage Notes, Schedule & Role Details ================= */}
         <div className="lg:col-span-7 space-y-4 min-w-0">
           {/* Stage-Wise Notes & Historical Notes Panel */}
-          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs overflow-hidden">
+          <div
+            style={cardRadiusStyle}
+            className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden"
+          >
             <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
-                <span className="grid size-7 place-items-center rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                  <FileText size={16} />
+                <span style={primaryTintStyle} className="grid size-7 place-items-center rounded-lg">
+                  <FileText size={15} />
                 </span>
                 <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Interviewer Evaluation &amp; Stage Notes
@@ -994,7 +998,7 @@ const InterviewDetails = () => {
                 disabled={savingNotes}
                 onClick={handleSaveNotes}
                 style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-                className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl px-4 py-2 text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer transition"
+                className="hover:opacity-95 disabled:opacity-50 text-white rounded-xl px-4 py-2 text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer transition"
               >
                 <Save size={14} />
                 <span>{savingNotes ? 'Saving…' : 'Save Notes'}</span>
@@ -1183,7 +1187,7 @@ const InterviewDetails = () => {
                             ? 'Record detailed reasons why candidate was rejected, interviewer observations, or feedback...'
                             : `Enter detailed evaluation, feedback, questions asked, or observations for ${activeDef?.shortLabel || 'this stage'}...`
                         }
-                        className="w-full bg-slate-50/60 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition resize-y font-normal"
+                        className="w-full bg-slate-50/60 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition resize-y font-normal"
                       />
                     )}
 
@@ -1203,7 +1207,7 @@ const InterviewDetails = () => {
                               <div
                                 key={def.key}
                                 onClick={() => setActiveNotesStage(def.key)}
-                                className={`p-3.5 rounded-2xl border text-xs cursor-pointer transition ${
+                                className={`p-3 rounded-xl border text-xs cursor-pointer transition ${
                                   isDanger
                                     ? 'bg-rose-50/40 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900/60'
                                     : 'bg-slate-50/70 dark:bg-slate-900/40 border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
@@ -1233,13 +1237,49 @@ const InterviewDetails = () => {
                 );
               })()}
             </div>
+
+            {!isDroppedOrRejected && !isJoinedOrCompleted && (
+              <div className="px-4 sm:px-5 py-3 bg-slate-50/70 dark:bg-slate-900/40 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between flex-wrap gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Current Status:</span>
+                  <StatusBadge tone={getStatusTone(interview.status)}>
+                    {interview.status}
+                  </StatusBadge>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap justify-end">
+                  <button
+                    type="button"
+                    onClick={handleOpenRejectModal}
+                    className="px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                  >
+                    <XCircle size={14} />
+                    <span>Reject</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={advancingStage}
+                    onClick={handleAdvanceStage}
+                    style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+                    className="px-4 py-2 rounded-xl hover:opacity-95 disabled:opacity-50 text-white text-xs font-semibold shadow-xs inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                  >
+                    <CheckCircle2 size={14} />
+                    <span>{advancingStage ? 'Advancing…' : `${nextStage.label} →`}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Interview Scheduling & Recruiter Remarks Card */}
-          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-2xs space-y-4">
+          <div
+            style={cardRadiusStyle}
+            className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4"
+          >
             <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <span className="grid size-7 place-items-center rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
-                <Calendar size={16} />
+              <span style={primaryTintStyle} className="grid size-7 place-items-center rounded-lg">
+                <Calendar size={15} />
               </span>
               <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                 Interview Schedule &amp; Logistics
@@ -1286,10 +1326,13 @@ const InterviewDetails = () => {
           </div>
 
           {/* Card 4: Professional Details */}
-          <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xs p-5 space-y-3.5">
+          <div
+            style={cardRadiusStyle}
+            className="bg-white dark:bg-[#111827] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs p-4 sm:p-5 space-y-3.5"
+          >
             <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <span className="grid size-7 place-items-center rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400">
-                <Briefcase size={16} />
+              <span style={primaryTintStyle} className="grid size-7 place-items-center rounded-lg">
+                <Briefcase size={15} />
               </span>
               <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                 Professional Details
@@ -1299,7 +1342,7 @@ const InterviewDetails = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">Applied Position</span>
-                <span className="font-bold text-blue-600 dark:text-blue-400 text-right">{interview.candidatePost || 'Fullstack Developer'}</span>
+                <span style={primaryColorStyle} className="font-bold text-right">{interview.candidatePost || 'Fullstack Developer'}</span>
               </div>
 
               <div className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 dark:border-slate-800">
@@ -1344,39 +1387,6 @@ const InterviewDetails = () => {
               </div>
             </div>
           </div>
-
-          {/* Workflow Stage Progression Action Bar */}
-          {!isDroppedOrRejected && !isJoinedOrCompleted && (
-            <div className="bg-white dark:bg-[#111827] rounded-3xl border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 flex items-center justify-between flex-wrap gap-4 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Current Status:</span>
-                <StatusBadge tone={getStatusTone(interview.status)}>
-                  {interview.status}
-                </StatusBadge>
-              </div>
-
-              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleOpenRejectModal}
-                  className="border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 hover:bg-rose-50 text-rose-600 rounded-xl px-4 py-2 text-xs font-bold shadow-2xs transition cursor-pointer"
-                >
-                  Reject Candidate
-                </button>
-
-                <button
-                  type="button"
-                  disabled={advancingStage}
-                  onClick={handleAdvanceStage}
-                  style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
-                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl px-5 py-2 text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer transition"
-                >
-                  <CheckCircle2 size={15} />
-                  <span>{advancingStage ? 'Advancing…' : `${nextStage.label} →`}</span>
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 

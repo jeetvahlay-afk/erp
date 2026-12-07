@@ -12,6 +12,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  FileSpreadsheet,
   FileText,
   Link2,
   Plus,
@@ -36,9 +37,10 @@ import {
   StatusBadge,
   ToolbarButton,
 } from '../components/ui/EnterpriseUI';
-import CandidateDetailsModal, { getStageKeyForStatus } from '../components/CandidateDetailsModal';
+import { getStageKeyForStatus } from '../components/CandidateDetailsModal';
 import PhoneInputField from '../components/PhoneInputField';
 import AgreementModule from '../components/AgreementModule';
+import CandidateImportModal from '../components/recruitment/CandidateImportModal';
 import { validatePhoneNumber } from '../constants/countryCodes';
 import { to12HourTime, to24HourTime } from '../utils/date';
 import {
@@ -518,14 +520,6 @@ const ManageInterviews = () => {
     setSelectedAgreementCandidateId(cid);
   }, [searchParams]);
 
-  const setMainSection = (key, extraParams = {}) => {
-    const targetKey = SECTIONS[key] ? key : 'daily';
-    const nextParams = { section: targetKey, ...extraParams };
-    setSearchParams(nextParams);
-    const sec = SECTIONS[targetKey] || SECTIONS.daily;
-    setActiveSubTab(sec.tabs[0]?.id || '');
-  };
-
   const currentSection = SECTIONS[activeSectionKey] || SECTIONS.daily;
   const [activeSubTab, setActiveSubTab] = useState(currentSection.tabs[0]?.id || '');
 
@@ -547,7 +541,6 @@ const ManageInterviews = () => {
   const [search, setSearch] = useState('');
   const [branchFilter, setBranchFilter] = useState('');
   const [selected, setSelected] = useState(null);
-  const [viewingCandidate, setViewingCandidate] = useState(null);
   const [form, setForm] = useState(emptyForm());
   const [formErrors, setFormErrors] = useState({});
   const [touched, setTouched] = useState({});
@@ -558,6 +551,8 @@ const ManageInterviews = () => {
   const [uploadingCv, setUploadingCv] = useState(false);
   const [cvFileName, setCvFileName] = useState('');
   const [pendingCvFile, setPendingCvFile] = useState(null);
+  const [importModalState, setImportModalState] = useState({ open: false, mode: 'csv' });
+  const [agreementRefreshKey, setAgreementRefreshKey] = useState(0);
 
   const handleUploadCvFile = async (e) => {
     const file = e.target.files?.[0];
@@ -1004,21 +999,6 @@ const ManageInterviews = () => {
     }
   };
 
-  const remove = async (record) => {
-    const accepted = await feedback.confirm(
-      `Delete recruitment record for ${record.candidateName}?`,
-      { title: 'Delete candidate record', confirmLabel: 'Delete', tone: 'danger' }
-    );
-    if (!accepted) return;
-    try {
-      await api.delete(`/api/interviews/${record._id}`);
-      feedback.success('Candidate record deleted');
-      load();
-    } catch (requestError) {
-      feedback.error(getApiError(requestError, 'Unable to delete candidate'));
-    }
-  };
-
   if (loading) return <LoadingState label="Loading recruitment data…" />;
   if (error) return <ErrorState message={error} retry={load} />;
 
@@ -1085,6 +1065,22 @@ const ManageInterviews = () => {
               >
                 Copy Assessment Link
               </ToolbarButton>
+            )}
+            {['daily', 'assessment', 'agreements', 'interview'].includes(activeSectionKey) && (
+              <>
+                <ToolbarButton
+                  icon={Upload}
+                  onClick={() => setImportModalState({ open: true, mode: 'csv' })}
+                >
+                  Import CSV
+                </ToolbarButton>
+                <ToolbarButton
+                  icon={FileSpreadsheet}
+                  onClick={() => setImportModalState({ open: true, mode: 'excel' })}
+                >
+                  Import Excel
+                </ToolbarButton>
+              </>
             )}
             {activeSectionKey !== 'agreements' && activeSectionKey !== 'training' && activeSectionKey !== 'joining-schedule' && (
               <ToolbarButton
@@ -1506,6 +1502,7 @@ const ManageInterviews = () => {
         })()
       ) : activeSectionKey === 'agreements' ? (
         <AgreementModule
+          key={`agreements-${agreementRefreshKey}`}
           initialCandidateId={selectedAgreementCandidateId}
           activeTab={activeSubTab}
           onTabChange={setActiveSubTab}
@@ -1854,9 +1851,9 @@ const ManageInterviews = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingCandidate(record);
+                            navigate(`/interview/${record._id}`);
                           }}
-                          title="View Details, Edit, or Delete"
+                          title="Open Candidate Dossier"
                         >
                           <Eye size={14} />
                         </button>
@@ -2204,25 +2201,15 @@ const ManageInterviews = () => {
         </div>
       </Modal>
 
-      {/* Candidate Showcase Details Modal */}
-      <CandidateDetailsModal
-        candidate={viewingCandidate}
-        open={Boolean(viewingCandidate)}
-        onClose={() => setViewingCandidate(null)}
-        onEdit={(cand) => {
-          setViewingCandidate(null);
-          navigate(`/edit-candidate/${cand._id}`);
-        }}
-        onDelete={(cand) => {
-          setViewingCandidate(null);
-          remove(cand);
-        }}
-        onUpdate={(updated) => {
-          setRecords((prev) => prev.map((r) => (r._id === updated._id ? updated : r)));
-          setViewingCandidate(null);
-          const nextSec = getSectionForRecord(updated);
-          setMainSection(nextSec);
-          setActiveSubTab(nextSec === 'training' ? getTrainingLifecycle(updated).bucket : updated.status);
+      <CandidateImportModal
+        isOpen={importModalState.open}
+        mode={importModalState.mode}
+        sectionKey={activeSectionKey}
+        activeTab={activeSubTab}
+        onClose={() => setImportModalState((prev) => ({ ...prev, open: false }))}
+        onImported={() => {
+          load();
+          setAgreementRefreshKey((prev) => prev + 1);
         }}
       />
     </div>

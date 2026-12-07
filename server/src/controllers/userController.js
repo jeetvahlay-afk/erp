@@ -224,7 +224,7 @@ const downloadUserDocument = asyncHandler(async (req, res) => {
     throw new AppError('You do not have permission to view this document', 403, 'FORBIDDEN');
   }
 
-  const user = await User.findById(req.params.id).select('+documents.data documents department role deletedAt').lean();
+  const user = await User.findById(req.params.id).select('+documents.data').lean();
   if (!user || user.deletedAt) throw new AppError('Employee not found', 404, 'USER_NOT_FOUND');
   if (!isSelf && !isTargetUserInDepartmentScope(req.user, user)) {
     throw new AppError('You can only view documents for employees in your assigned department', 403, 'FORBIDDEN');

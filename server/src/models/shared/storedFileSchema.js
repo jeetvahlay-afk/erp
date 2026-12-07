@@ -44,14 +44,25 @@ const toBuffer = (value) => {
   if (!value) return null;
   if (Buffer.isBuffer(value)) return value;
   if (value.buffer && Buffer.isBuffer(value.buffer)) return value.buffer;
+  if (value.buffer && ArrayBuffer.isView(value.buffer)) {
+    return Buffer.from(value.buffer.buffer, value.buffer.byteOffset, value.buffer.byteLength);
+  }
+  if (value._bsontype === 'Binary' && value.buffer) {
+    return Buffer.from(value.buffer);
+  }
   if (value.type === 'Buffer' && Array.isArray(value.data)) return Buffer.from(value.data);
-  return Buffer.from(value);
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer || Array.isArray(value) || typeof value === 'string') {
+    return Buffer.from(value);
+  }
+  return null;
 };
 
 const sendStoredFile = (res, storedFile, { disposition = 'inline', fallbackName = 'document' } = {}) => {
   const buf = toBuffer(storedFile?.data);
   if (!buf || !buf.length) return false;
-  const filename = String(storedFile.originalName || storedFile.fileName || storedFile.name || fallbackName);
+  const filename = String(storedFile.originalName || storedFile.fileName || storedFile.name || fallbackName)
+    .replace(/[\r\n"]/g, '_')
+    .trim() || fallbackName;
   res.setHeader('Content-Type', storedFile.mimeType || storedFile.type || inferMimeType(filename));
   res.setHeader('Content-Disposition', `${disposition}; filename="${encodeURIComponent(filename)}"`);
   res.setHeader('X-Content-Type-Options', 'nosniff');

@@ -882,7 +882,7 @@ const downloadPreJoiningDoc = asyncHandler(async (req, res, next) => {
   }
 
   const candidate = await RecruitmentManagement.findById(candidateId)
-    .select(`+preJoiningData.${fieldName}.data preJoiningData.${fieldName} department`)
+    .select(`+preJoiningData.${fieldName}.data`)
     .lean();
   if (!candidate) {
     throw new AppError('Candidate record not found', 404, 'CANDIDATE_NOT_FOUND');

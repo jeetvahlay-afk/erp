@@ -502,7 +502,9 @@ const HRDashboard = () => {
                   <div
                     className="py-2.5 px-1.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 rounded-lg transition-colors cursor-pointer"
                     key={item._id}
-                    onClick={() => navigate('/manage-interviews?section=daily')}
+                    onClick={() =>
+                      navigate(item._id ? `/interview/${item._id}` : '/manage-interviews?section=daily')
+                    }
                     title={`Click to view candidate ${item.candidateName}`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">

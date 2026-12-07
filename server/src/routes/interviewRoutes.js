@@ -4,6 +4,7 @@ const {
   getInterviews,
   getInterviewById,
   createInterview,
+  bulkImportInterviews,
   updateInterview,
   deleteInterview,
   decideProbation,
@@ -31,6 +32,7 @@ router.post(
   upload.single('file'),
   uploadCandidateCv
 );
+router.post('/bulk-import', authorizeAccess({ roles, permissions: ['recruitment.create'] }), bulkImportInterviews);
 router.post('/', authorizeAccess({ roles, permissions: ['recruitment.create'] }), createInterview);
 router.post('/:id/probation-decision', authorizeAccess({ roles, permissions: ['recruitment.write'] }), decideProbation);
 router.put('/:id', authorizeAccess({ roles, permissions: ['recruitment.write'] }), updateInterview);

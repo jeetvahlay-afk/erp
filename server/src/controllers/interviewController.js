@@ -27,10 +27,10 @@ const assertInterviewAccess = (reqUser, interview, errorMessage = 'Access forbid
 };
 
 const FIELDS = [
-  'entryDate', 'candidateName', 'stage', 'status', 'candidateReference', 'candidateCode', 'reference', 'branch', 'interviewDate',
-  'candidatePost', 'interviewTime', 'phoneNumber', 'firstRoundBy', 'secondRoundBy', 'candidateDOB',
+  'entryDate', 'candidateName', 'stage', 'status', 'candidateReference', 'candidateCode', 'reference', 'branch', 'department', 'interviewDate',
+  'candidatePost', 'positionAppliedFor', 'interviewTime', 'phoneNumber', 'firstRoundBy', 'secondRoundBy', 'candidateDOB',
   'email', 'replyStatus', 'joiningDateProvided', 'joiningTimeProvided', 'candidateJoinedOn', 'trainingStatus',
-  'gender', 'maritalStatus', 'address', 'experience', 'experienceType', 'candidateType', 'cvUrl', 'interviewScore',
+  'gender', 'maritalStatus', 'address', 'experience', 'experienceType', 'candidateType', 'course', 'college', 'cvUrl', 'interviewScore',
   'assessmentScore', 'remarks', 'comments', 'salaryStructure', 'incentiveStructure', 'firstMailStatus', 'finalMailStatus',
   'stageNotes', 'convertedUserId', 'probationStartDate', 'probationDurationMonths', 'probation3MonthNotified', 'probation3MonthDecision', 'trainingDurationDays',
 ];
@@ -171,6 +171,137 @@ const createInterview = asyncHandler(async (req, res) => {
     setImmediate(() => { checkTrainingDay8Milestones().catch(() => {}); });
   }
   res.status(201).json(interview);
+});
+
+const SECTION_DEFAULT_STATUS = {
+  daily: 'New candidates info',
+  assessment: 'Pending',
+  interview: '1st Round',
+  agreements: 'Selected',
+};
+
+const bulkImportInterviews = asyncHandler(async (req, res) => {
+  if (isSelfScopedUser(req.user)) {
+    throw new AppError('Employee-scoped roles cannot import candidate records', 403, 'FORBIDDEN');
+  }
+  if (isDepartmentScopedUser(req.user) && !req.user.department) {
+    throw new AppError('Your account does not have an assigned department', 403, 'FORBIDDEN');
+  }
+
+  const rawRows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+  validators.ensure(rawRows.length > 0 && rawRows.length <= 500, 'Provide between 1 and 500 candidate rows to import', 'rows');
+
+  const section = String(req.body?.section || 'daily').trim().toLowerCase();
+  const fallbackStatus = String(req.body?.defaultStatus || SECTION_DEFAULT_STATUS[section] || 'New candidates info').trim();
+
+  const existingRecords = await Interview.find({}).select('phoneNumber email').lean();
+  const existingPhones = new Set();
+  const existingEmails = new Set();
+  existingRecords.forEach((rec) => {
+    const digits = String(rec.phoneNumber || '').replace(/\D/g, '');
+    if (digits.length >= 7) existingPhones.add(digits.slice(-10));
+    const em = String(rec.email || '').trim().toLowerCase();
+    if (em) existingEmails.add(em);
+  });
+
+  const docsToInsert = [];
+  const errors = [];
+  let skippedCount = 0;
+
+  rawRows.forEach((rawRow, idx) => {
+    const rowLabel = Number(rawRow?.rowNumber) || idx + 2;
+    try {
+      const candidateBody = {
+        ...rawRow,
+        status: rawRow?.status || fallbackStatus,
+        candidatePost: rawRow?.candidatePost || 'Candidate',
+        comments: rawRow?.comments || rawRow?.remarks || 'Imported via spreadsheet',
+      };
+      const payload = normalizePayload(candidateBody);
+
+      if (!payload.candidateName || payload.candidateName.trim().length < 2) {
+        errors.push({ row: rowLabel, message: 'Candidate name must be at least 2 characters' });
+        return;
+      }
+      const digits = String(payload.phoneNumber || '').replace(/\D/g, '');
+      if (digits.length < 7) {
+        errors.push({ row: rowLabel, name: payload.candidateName, message: 'Valid phone number is required' });
+        return;
+      }
+
+      const phoneKey = digits.slice(-10);
+      const emailKey = String(payload.email || '').trim().toLowerCase();
+      if (existingPhones.has(phoneKey) || (emailKey && existingEmails.has(emailKey))) {
+        skippedCount += 1;
+        return;
+      }
+
+      if (isDepartmentScopedUser(req.user)) {
+        if (payload.department && !isSameDepartment(payload.department, req.user.department)) {
+          errors.push({ row: rowLabel, name: payload.candidateName, message: 'Outside your department access scope' });
+          return;
+        }
+        payload.department = String(req.user.department).trim();
+      } else if (!payload.department) {
+        payload.department = 'Technology';
+      }
+
+      payload.branch = payload.branch && /vadodara/i.test(payload.branch) ? 'Vadodara' : 'Ahmedabad';
+      if (!payload.candidatePost || payload.candidatePost.trim().length < 2) {
+        payload.candidatePost = 'Candidate';
+      }
+      payload.positionAppliedFor = payload.candidatePost;
+      if (!payload.comments || payload.comments.trim().length < 5) {
+        payload.comments = 'Imported via spreadsheet';
+      }
+      payload.remarks = payload.comments;
+
+      if (isTrainingStageOrStatus(payload) && !isProbationOrJoinedStatus(payload)) {
+        errors.push({
+          row: rowLabel,
+          name: payload.candidateName,
+          message: 'Cannot import directly into Training without a signed pre-joining agreement',
+        });
+        return;
+      }
+
+      ['entryDate', 'interviewDate', 'candidateDOB', 'joiningDateProvided', 'candidateJoinedOn'].forEach((dateField) => {
+        if (payload[dateField] !== undefined) {
+          const parsed = new Date(payload[dateField]);
+          if (Number.isNaN(parsed.getTime())) delete payload[dateField];
+          else payload[dateField] = parsed;
+        }
+      });
+
+      existingPhones.add(phoneKey);
+      if (emailKey) existingEmails.add(emailKey);
+
+      docsToInsert.push({
+        ...payload,
+        createdBy: req.user._id,
+        updatedBy: req.user._id,
+      });
+    } catch (err) {
+      errors.push({ row: rowLabel, message: err?.message || 'Invalid row data' });
+    }
+  });
+
+  const inserted = docsToInsert.length > 0 ? await Interview.insertMany(docsToInsert) : [];
+
+  await writeAuditLog(req, 'interview.bulk_imported', 'Interview', undefined, {
+    section,
+    importedCount: inserted.length,
+    skippedCount,
+    failedCount: errors.length,
+  });
+
+  res.status(201).json({
+    importedCount: inserted.length,
+    skippedCount,
+    failedCount: errors.length,
+    errors: errors.slice(0, 20),
+    items: inserted,
+  });
 });
 
 const updateInterview = asyncHandler(async (req, res) => {
@@ -437,7 +568,7 @@ const uploadCandidateCv = asyncHandler(async (req, res) => {
 const downloadCandidateCv = asyncHandler(async (req, res) => {
   validators.objectId(req.params.id, 'interview id');
   const interview = await Interview.findById(req.params.id)
-    .select('+cvFile.data cvFile cvUrl department candidateName email')
+    .select('+cvFile.data')
     .lean();
   if (!interview) throw new AppError('Candidate record not found', 404, 'INTERVIEW_NOT_FOUND');
   assertInterviewAccess(req.user, interview, 'You can only view candidates within your access scope');
@@ -451,7 +582,7 @@ const downloadCandidateCv = asyncHandler(async (req, res) => {
         ...(interview.email ? [{ email: String(interview.email).trim().toLowerCase() }] : []),
       ],
     })
-      .select('+cvFile.data cvFile')
+      .select('+cvFile.data')
       .sort({ updatedAt: -1 })
       .lean();
     if (fallbackCand?.cvFile?.data) {
@@ -494,6 +625,7 @@ module.exports = {
   getInterviews,
   getInterviewById,
   createInterview,
+  bulkImportInterviews,
   updateInterview,
   deleteInterview,
   decideProbation,
