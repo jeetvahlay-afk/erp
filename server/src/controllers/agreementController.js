@@ -72,7 +72,7 @@ const assertAgreementInDepartmentScope = (reqUser, agreement) => {
 
 const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const PREJOINING_DOC_FIELDS = new Set(['aadhaarFrontDoc', 'aadhaarBackDoc', 'panDoc', 'previousCompanyDoc']);
+const PREJOINING_DOC_FIELDS = new Set(['aadhaarFrontDoc', 'aadhaarBackDoc', 'panDoc', 'previousCompanyDoc', 'resumeDoc']);
 
 const stripAgreementBinaryFields = (ag) => {
   const obj = ag && typeof ag.toObject === 'function' ? ag.toObject() : { ...(ag || {}) };
@@ -1087,6 +1087,7 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
     email,
     phoneNumber,
     candidateDOB,
+    panNumber,
     currentAddress,
     sameAsCurrent,
     permanentAddress,
@@ -1094,7 +1095,9 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
     religion,
     bloodGroup,
     hasMedicalCondition,
+    medicalConditionDetails,
     requiresEmergencyTreatment,
+    emergencyTreatmentDetails,
     emergencyContactName,
     emergencyContactRelation,
     emergencyContactPhone,
@@ -1116,13 +1119,14 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
     aadhaarFrontDoc,
     aadhaarBackDoc,
     panDoc,
+    resumeDoc,
     termsAccepted,
     policiesAccepted,
     acceptedPoliciesCount,
     acceptedPolicyIds,
   } = req.body;
 
-  const docDataSelect = '+preJoiningData.aadhaarFrontDoc.data +preJoiningData.aadhaarBackDoc.data +preJoiningData.panDoc.data +preJoiningData.previousCompanyDoc.data';
+  const docDataSelect = '+preJoiningData.aadhaarFrontDoc.data +preJoiningData.aadhaarBackDoc.data +preJoiningData.panDoc.data +preJoiningData.previousCompanyDoc.data +preJoiningData.resumeDoc.data';
   let candidate = null;
   if (resolvedCandidateId) {
     validators.objectId(resolvedCandidateId, 'candidateId');
@@ -1172,6 +1176,34 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
       ? resolvedPolicyIds.length
       : Number(acceptedPoliciesCount || (policiesAccepted ? 12 : 0));
 
+  const cleanPanNumber = String(panNumber || existingPre.panNumber || '').trim().toUpperCase();
+  if (cleanPanNumber && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPanNumber)) {
+    throw new AppError(
+      'Please enter a valid 10-character PAN Card number (e.g. ABCDE1234F)',
+      400,
+      'INVALID_PAN_NUMBER'
+    );
+  }
+
+  const cleanMedicalDetails =
+    hasMedicalCondition === 'Yes' ? String(medicalConditionDetails || '').trim() : '';
+  const cleanEmergencyDetails =
+    requiresEmergencyTreatment === 'Yes' ? String(emergencyTreatmentDetails || '').trim() : '';
+  if (hasMedicalCondition === 'Yes' && !cleanMedicalDetails) {
+    throw new AppError(
+      'Please mention the medical condition or disease',
+      400,
+      'MEDICAL_CONDITION_DETAILS_REQUIRED'
+    );
+  }
+  if (requiresEmergencyTreatment === 'Yes' && !cleanEmergencyDetails) {
+    throw new AppError(
+      'Please provide details for emergency medical treatment or special care',
+      400,
+      'EMERGENCY_TREATMENT_DETAILS_REQUIRED'
+    );
+  }
+
   candidate.preJoiningData = {
     firstName: String(firstName || '').trim(),
     lastName: String(lastName || '').trim(),
@@ -1179,6 +1211,7 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
     email: resolvedEmail,
     phoneNumber: resolvedPhone,
     candidateDOB: String(candidateDOB || '').trim(),
+    panNumber: cleanPanNumber,
     currentAddress: String(currentAddress || candidate.address || '').trim(),
     sameAsCurrent: Boolean(sameAsCurrent),
     permanentAddress: String(permanentAddress || currentAddress || candidate.address || '').trim(),
@@ -1186,7 +1219,9 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
     religion: String(religion || '').trim(),
     bloodGroup: String(bloodGroup || '').trim(),
     hasMedicalCondition: hasMedicalCondition === 'Yes' ? 'Yes' : 'No',
+    medicalConditionDetails: cleanMedicalDetails,
     requiresEmergencyTreatment: requiresEmergencyTreatment === 'Yes' ? 'Yes' : 'No',
+    emergencyTreatmentDetails: cleanEmergencyDetails,
     emergencyContactName: String(emergencyContactName || '').trim(),
     emergencyContactRelation: String(emergencyContactRelation || '').trim(),
     emergencyContactPhone: String(emergencyContactPhone || '').trim(),
@@ -1208,6 +1243,7 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
     aadhaarFrontDoc: sanitizeUploadedDoc(aadhaarFrontDoc, existingPre.aadhaarFrontDoc),
     aadhaarBackDoc: sanitizeUploadedDoc(aadhaarBackDoc, existingPre.aadhaarBackDoc),
     panDoc: sanitizeUploadedDoc(panDoc, existingPre.panDoc),
+    resumeDoc: sanitizeUploadedDoc(resumeDoc, existingPre.resumeDoc),
     termsAccepted: Boolean(termsAccepted),
     policiesAccepted: Boolean(policiesAccepted) || resolvedPolicyCount >= 12,
     acceptedPoliciesCount: resolvedPolicyCount,

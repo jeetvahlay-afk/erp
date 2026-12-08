@@ -476,19 +476,12 @@ const EditCandidate = () => {
                 </div>
               </div>
             </div>
-          </div>
-        )}
 
-        {/* ========================================================================= */}
-        {/* TAB 2: RECRUITMENT & PIPELINE                                             */}
-        {/* ========================================================================= */}
-        {tab === 'recruitment' && (
-          <div className="space-y-8">
-            {/* Position & Branch Details */}
+            {/* Professional Information */}
             <div>
               <div className="mb-4 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Position & Department</h3>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Professional Information</h3>
                 </div>
               </div>
 
@@ -572,17 +565,24 @@ const EditCandidate = () => {
                 </div>
 
                 <div>
-                  <label className={labelClass}>Registration / Entry Date</label>
+                  <label className={labelClass}>Experience Level</label>
                   <input
-                    type="date"
                     className={inputClass}
-                    value={form.entryDate}
-                    onChange={(e) => setField('entryDate', e.target.value)}
+                    value={form.experience}
+                    onChange={(e) => setField('experience', e.target.value)}
+                    placeholder="Enter experience duration (e.g. Fresher / 1.5 Years)"
                   />
                 </div>
               </div>
             </div>
+          </div>
+        )}
 
+        {/* ========================================================================= */}
+        {/* TAB 2: RECRUITMENT & PIPELINE                                             */}
+        {/* ========================================================================= */}
+        {tab === 'recruitment' && (
+          <div className="space-y-8">
             {/* Pipeline Stage & Status */}
             <div>
               <div className="mb-4 pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
@@ -592,6 +592,16 @@ const EditCandidate = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelClass}>Registration / Entry Date</label>
+                  <input
+                    type="date"
+                    className={inputClass}
+                    value={form.entryDate}
+                    onChange={(e) => setField('entryDate', e.target.value)}
+                  />
+                </div>
+
                 <div>
                   <label className={labelClass}>Recruitment Stage</label>
                   <select

@@ -28,9 +28,13 @@ import {
   Modal,
   PageHeader,
   SearchInput,
+  SortableHeader,
+  sortTableRows,
   StatusBadge,
+  TABLE_HEAD_ROW_CLASS,
   TableShell,
   ToolbarButton,
+  useTableSort,
 } from '../components/ui/EnterpriseUI';
 
 const ManageLeaves = () => {
@@ -49,6 +53,7 @@ const ManageLeaves = () => {
   const [submitting, setSubmitting] = useState(false);
   const [previewDoc, setPreviewDoc] = useState(null);
   const [docLoading, setDocLoading] = useState(false);
+  const { sortConfig, onSort } = useTableSort('from', 'desc');
 
   const downloadDoc = async (leave) => {
     try {
@@ -124,7 +129,7 @@ const ManageLeaves = () => {
   const historyCount = (counts.Approved || 0) + (counts.Rejected || 0);
 
   const filtered = useMemo(() => {
-    return leaves.filter((leave) => {
+    const base = leaves.filter((leave) => {
       if (tab === 'pending') {
         if (leave.status !== 'Pending') return false;
       } else if (tab === 'history') {
@@ -140,7 +145,16 @@ const ManageLeaves = () => {
         );
       return matchesSearch && (!type || leave.leaveType === type);
     });
-  }, [leaves, tab, historyFilter, search, type]);
+
+    return sortTableRows(base, sortConfig, {
+      employee: (l) => l.user?.name || '',
+      leaveType: (l) => l.leaveType || '',
+      from: (l) => (l.startDate ? new Date(l.startDate).getTime() : 0),
+      to: (l) => (l.endDate ? new Date(l.endDate).getTime() : 0),
+      days: (l) => Math.floor((new Date(l.endDate) - new Date(l.startDate)) / 86400000) + 1,
+      status: (l) => l.status || '',
+    });
+  }, [leaves, tab, historyFilter, search, type, sortConfig]);
 
   const openDecision = (leave, action) => {
     setSelected(leave);
@@ -394,15 +408,15 @@ const ManageLeaves = () => {
         {filtered.length ? (
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-100 bg-white text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <th className="py-2.5 pl-4 sm:pl-5 pr-2.5">EMPLOYEE</th>
-                <th className="py-2.5 px-2.5">LEAVE TYPE</th>
-                <th className="py-2.5 px-2.5">FROM</th>
-                <th className="py-2.5 px-2.5">TO</th>
-                <th className="py-2.5 px-2.5">DAYS</th>
+              <tr className={TABLE_HEAD_ROW_CLASS}>
+                <SortableHeader label="Employee" sortKey="employee" sortConfig={sortConfig} onSort={onSort} className="py-2.5 pl-4 sm:pl-5 pr-2.5" />
+                <SortableHeader label="Leave Type" sortKey="leaveType" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="From" sortKey="from" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="To" sortKey="to" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Days" sortKey="days" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
                 <th className="py-2.5 px-2.5">REASON</th>
                 <th className="py-2.5 px-2.5">DOCUMENT</th>
-                <th className="py-2.5 px-2.5">STATUS</th>
+                <SortableHeader label="Status" sortKey="status" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
                 {tab !== 'pending' && <th className="py-2.5 px-2.5">ADMIN REMARKS</th>}
                 <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
                   {tab === 'pending' ? 'DECISION' : 'PROCESSED'}

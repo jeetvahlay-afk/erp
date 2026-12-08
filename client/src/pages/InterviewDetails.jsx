@@ -208,8 +208,8 @@ const InterviewDetails = () => {
       });
       setInterview(data);
       feedback.success(`Assessment status updated to "${newStatus}"`);
-    } catch {
-      feedback.error('Failed to update assessment status');
+    } catch (err) {
+      feedback.error(getApiError(err, 'Failed to update assessment status'));
     }
   };
 
@@ -237,8 +237,8 @@ const InterviewDetails = () => {
       setInterview(data);
       const activeDef = STAGE_DEFINITIONS.find((s) => s.key === activeNotesStage);
       feedback.success(`${activeDef?.shortLabel || 'Stage'} notes saved`);
-    } catch {
-      feedback.error('Unable to save interview notes');
+    } catch (err) {
+      feedback.error(getApiError(err, 'Unable to save interview notes'));
     } finally {
       setSavingNotes(false);
     }
@@ -269,8 +269,8 @@ const InterviewDetails = () => {
       setInterview(data);
       setActiveNotesStage(nextKey);
       feedback.success(`Candidate advanced to "${nextStage.nextStatus}"`);
-    } catch {
-      feedback.error('Failed to advance candidate status');
+    } catch (err) {
+      feedback.error(getApiError(err, 'Failed to advance candidate status'));
     } finally {
       setAdvancingStage(false);
     }
@@ -331,8 +331,8 @@ const InterviewDetails = () => {
       setActiveNotesStage('rejected');
       setRejectModalOpen(false);
       feedback.info(`Candidate marked as Rejected`);
-    } catch {
-      feedback.error('Failed to update candidate status');
+    } catch (err) {
+      feedback.error(getApiError(err, 'Failed to update candidate status'));
     } finally {
       setSavingReject(false);
     }
@@ -348,8 +348,8 @@ const InterviewDetails = () => {
       await api.delete(`/api/interviews/${interview._id}`);
       feedback.success('Candidate deleted successfully');
       navigate('/manage-interviews');
-    } catch {
-      feedback.error('Failed to delete candidate');
+    } catch (err) {
+      feedback.error(getApiError(err, 'Failed to delete candidate'));
     }
   };
 

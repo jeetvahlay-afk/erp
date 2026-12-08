@@ -22,13 +22,21 @@ import {
 import api, { asArray, getApiError } from '../lib/api';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
-import { LoadingState, ErrorState } from '../components/ui/EnterpriseUI';
+import {
+  LoadingState,
+  ErrorState,
+  SortableHeader,
+  sortTableRows,
+  TABLE_HEAD_ROW_CLASS,
+  useTableSort,
+} from '../components/ui/EnterpriseUI';
 
 const ManageEmployee = () => {
   const navigate = useNavigate();
   const [employees, setEmployees] = useState([]);
   const [stats, setStats] = useState({});
   const [page, setPage] = useState(1);
+  const { sortConfig, onSort } = useTableSort('', 'asc');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search);
   const [department, setDepartment] = useState('All Departments');
@@ -203,10 +211,19 @@ const ManageEmployee = () => {
   const newJoiners = stats.newJoiners ?? 0;
   const inactiveEmployees = stats.inactiveEmployees ?? employees.filter((e) => e.isActive === false).length;
 
+  const sortedEmployees = sortTableRows(filteredEmployees, sortConfig, {
+    empId: (e) => e.employeeCode || '',
+    name: (e) => e.name || '',
+    department: (e) => e.department || '',
+    designation: (e) => e.designation || '',
+    role: (e) => e.role || '',
+    joiningDate: (e) => (e.joiningDate ? new Date(e.joiningDate).getTime() : 0),
+    status: (e) => (e.isActive === false ? 1 : 0),
+  });
   const PAGE_SIZE = 10;
-  const totalPages = Math.max(1, Math.ceil(filteredEmployees.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(sortedEmployees.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const paginatedEmployees = filteredEmployees.slice(
+  const paginatedEmployees = sortedEmployees.slice(
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE
   );
@@ -412,7 +429,7 @@ const ManageEmployee = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-100 bg-white text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              <tr className={TABLE_HEAD_ROW_CLASS}>
                 <th className="py-2.5 pl-4 sm:pl-5 pr-2.5 w-10">
                   <input
                     type="checkbox"
@@ -424,13 +441,13 @@ const ManageEmployee = () => {
                     className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-0 cursor-pointer"
                   />
                 </th>
-                <th className="py-2.5 px-2.5">EMP ID</th>
-                <th className="py-2.5 px-2.5">EMPLOYEE</th>
-                <th className="py-2.5 px-2.5">DEPARTMENT</th>
-                <th className="py-2.5 px-2.5">DESIGNATION</th>
-                <th className="py-2.5 px-2.5">ROLE</th>
-                <th className="py-2.5 px-2.5">JOINING DATE</th>
-                <th className="py-2.5 px-2.5">STATUS</th>
+                <SortableHeader label="Emp ID" sortKey="empId" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Employee" sortKey="name" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Department" sortKey="department" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Designation" sortKey="designation" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Role" sortKey="role" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Joining Date" sortKey="joiningDate" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Status" sortKey="status" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
                 <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">ACTIONS</th>
               </tr>
             </thead>

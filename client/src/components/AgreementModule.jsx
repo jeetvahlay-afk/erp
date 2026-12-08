@@ -35,7 +35,6 @@ import {
   MapPin,
   RefreshCw,
   RotateCcw,
-  Search,
   Send,
   Shield,
   ShieldCheck,
@@ -45,7 +44,6 @@ import {
   Upload,
   UserCheck,
   Users,
-  X,
 } from 'lucide-react';
 import JSZip from 'jszip';
 import api, { asArray, getApiError, openProtectedFile } from '../lib/api';
@@ -65,7 +63,16 @@ import {
   formatHtmlForDisplay,
 } from '../constants/agreementTemplates';
 import { downloadAgreementPdf } from '../utils/pdfGenerator';
-import { Avatar, formatDate, Modal, SearchInput } from './ui/EnterpriseUI';
+import {
+  Avatar,
+  formatDate,
+  Modal,
+  SearchInput,
+  SortableHeader,
+  sortTableRows,
+  TABLE_HEAD_ROW_CLASS,
+  useTableSort,
+} from './ui/EnterpriseUI';
 import {
   getCandidateRosterBadge,
   getPersonCode,
@@ -746,6 +753,7 @@ export default function AgreementModule({
   const [rosterBranchFilter, setRosterBranchFilter] = useState('all');
   const [rosterDeptFilter, setRosterDeptFilter] = useState('all');
   const [rosterAgreementFilter, setRosterAgreementFilter] = useState('all');
+  const { sortConfig: studioSort, onSort: onStudioSort } = useTableSort('', 'asc');
 
   // Active document type (policy, assessment, salary, nda, relieving, fnf, acknowledgement, offer, appointment, revision)
   const [activeType, setActiveType] = useState('policy');
@@ -766,13 +774,15 @@ export default function AgreementModule({
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [vaultSearch, setVaultSearch] = useState('');
   const [vaultTypeFilter, setVaultTypeFilter] = useState('all');
+  const { sortConfig: vaultSort, onSort: onVaultSort } = useTableSort('signedAt', 'desc');
 
   // Pre-Joining States
   const [preJoiningViewMode, setPreJoiningViewMode] = useState('roster'); // 'roster' | 'submitted'
   const [preJoiningSearch, setPreJoiningSearch] = useState('');
   const [preJoiningStatusFilter, setPreJoiningStatusFilter] = useState('all');
   const [preJoiningTypeFilter, setPreJoiningTypeFilter] = useState('all');
-  const [preJoiningSortOrder, setPreJoiningSortOrder] = useState('desc'); // 'desc' (newest first) | 'asc' (oldest first)
+  const [preJoiningBranchFilter, setPreJoiningBranchFilter] = useState('');
+  const { sortConfig: preJoiningSort, onSort: onPreJoiningSort } = useTableSort('timeline', 'desc');
   const [sendingPreJoiningId, setSendingPreJoiningId] = useState(null);
   const [resetPasswordTarget, setResetPasswordTarget] = useState(null);
   const [copiedPreJoiningId, setCopiedPreJoiningId] = useState(null);
@@ -2347,38 +2357,49 @@ export default function AgreementModule({
   }, [candidates]);
 
   const filteredPreJoiningCandidates = useMemo(() => {
-    return preJoiningEligibleCandidates
-      .filter((cand) => {
-        const q = preJoiningSearch.toLowerCase().trim();
-        if (q) {
-          const nameMatch = String(cand.candidateName || '').toLowerCase().includes(q);
-          const emailMatch = String(cand.email || '').toLowerCase().includes(q);
-          const phoneMatch = String(cand.phoneNumber || '').toLowerCase().includes(q);
-          const postMatch = String(cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
-          const codeMatch = getPersonCode(cand).toLowerCase().includes(q);
-          if (!nameMatch && !emailMatch && !phoneMatch && !postMatch && !codeMatch) return false;
-        }
+    const base = preJoiningEligibleCandidates.filter((cand) => {
+      const q = preJoiningSearch.toLowerCase().trim();
+      if (q) {
+        const nameMatch = String(cand.candidateName || '').toLowerCase().includes(q);
+        const emailMatch = String(cand.email || '').toLowerCase().includes(q);
+        const phoneMatch = String(cand.phoneNumber || '').toLowerCase().includes(q);
+        const postMatch = String(cand.candidatePost || cand.positionAppliedFor || '').toLowerCase().includes(q);
+        const codeMatch = getPersonCode(cand).toLowerCase().includes(q);
+        if (!nameMatch && !emailMatch && !phoneMatch && !postMatch && !codeMatch) return false;
+      }
 
-        const st = String(cand.preJoiningStatus || 'pending').toLowerCase();
-        if (preJoiningStatusFilter === 'completed' && st !== 'completed') return false;
-        if (preJoiningStatusFilter === 'mail_sent' && st !== 'mail_sent') return false;
-        if (preJoiningStatusFilter === 'pending' && st !== 'pending') return false;
+      const st = String(cand.preJoiningStatus || 'pending').toLowerCase();
+      if (preJoiningStatusFilter === 'completed' && st !== 'completed') return false;
+      if (preJoiningStatusFilter === 'mail_sent' && st !== 'mail_sent') return false;
+      if (preJoiningStatusFilter === 'pending' && st !== 'pending') return false;
 
-        if (preJoiningTypeFilter !== 'all') {
-          const badge = getCandidateRosterBadge(cand);
-          if (badge.key !== preJoiningTypeFilter) return false;
-        }
+      if (preJoiningTypeFilter !== 'all') {
+        const badge = getCandidateRosterBadge(cand);
+        if (badge.key !== preJoiningTypeFilter) return false;
+      }
 
-        return true;
-      })
-      .sort((a, b) => {
-        const diff = getPreJoiningEventTimestamp(a) - getPreJoiningEventTimestamp(b);
-        return preJoiningSortOrder === 'asc' ? diff : -diff;
-      });
-  }, [preJoiningEligibleCandidates, preJoiningSearch, preJoiningStatusFilter, preJoiningTypeFilter, preJoiningSortOrder]);
+      if (preJoiningBranchFilter) {
+        const candBranch = String(cand.branch || cand.preJoiningData?.branch || 'Ahmedabad').trim().toLowerCase();
+        if (candBranch !== preJoiningBranchFilter.toLowerCase()) return false;
+      }
+
+      return true;
+    });
+
+    return sortTableRows(base, preJoiningSort, {
+      candidate: (c) => c.candidateName || '',
+      designation: (c) => c.candidatePost || c.positionAppliedFor || '',
+      status: (c) => {
+        const st = String(c.preJoiningStatus || 'pending').toLowerCase();
+        return st === 'completed' ? 0 : st === 'mail_sent' ? 1 : 2;
+      },
+      timeline: (c) => getPreJoiningEventTimestamp(c),
+    });
+  }, [preJoiningEligibleCandidates, preJoiningSearch, preJoiningStatusFilter, preJoiningTypeFilter, preJoiningBranchFilter, preJoiningSort]);
 
   const submittedPreJoiningCandidates = useMemo(() => {
     const q = preJoiningSearch.toLowerCase().trim();
+    const asc = preJoiningSort.key === 'timeline' && preJoiningSort.direction === 'asc';
     return preJoiningEligibleCandidates
       .filter((cand) => {
         if (cand.preJoiningStatus !== 'completed') return false;
@@ -2397,9 +2418,9 @@ export default function AgreementModule({
       })
       .sort((a, b) => {
         const diff = getPreJoiningEventTimestamp(a) - getPreJoiningEventTimestamp(b);
-        return preJoiningSortOrder === 'asc' ? diff : -diff;
+        return asc ? diff : -diff;
       });
-  }, [preJoiningEligibleCandidates, preJoiningSearch, preJoiningTypeFilter, preJoiningSortOrder]);
+  }, [preJoiningEligibleCandidates, preJoiningSearch, preJoiningTypeFilter, preJoiningSort]);
 
   // Tab Status pill
   const _getTabStatus = (typeKey) => {
@@ -2699,7 +2720,7 @@ export default function AgreementModule({
   // Filtered vault agreements (strictly signed & executed records)
   const filteredVaultAgreements = useMemo(() => {
     const q = vaultSearch.trim().toLowerCase();
-    return allAgreements.filter((ag) => {
+    const base = allAgreements.filter((ag) => {
       if (!(ag.status === 'signed' || ag.candidateHasSigned)) return false;
 
       const { badge, code } = resolveVaultRecipientMeta(ag);
@@ -2718,7 +2739,16 @@ export default function AgreementModule({
 
       return matchSearch && matchType;
     });
-  }, [allAgreements, vaultSearch, vaultTypeFilter, resolveVaultRecipientMeta]);
+
+    return sortTableRows(base, vaultSort, {
+      recipient: (ag) => ag.candidateName || '',
+      type: (ag) => resolveVaultRecipientMeta(ag).badge.label || '',
+      title: (ag) => ag.documentTitle || ag.templateName || '',
+      status: (ag) => (ag.status === 'signed' || ag.candidateHasSigned ? 0 : 1),
+      issuedOn: (ag) => (ag.createdAt ? new Date(ag.createdAt).getTime() : 0),
+      signedAt: (ag) => (ag.signedAt ? new Date(ag.signedAt).getTime() : 0),
+    });
+  }, [allAgreements, vaultSearch, vaultTypeFilter, resolveVaultRecipientMeta, vaultSort]);
 
   // Agreements map by person id
   const personAgreementsMap = useMemo(() => {
@@ -2833,7 +2863,7 @@ export default function AgreementModule({
   const filteredRoster = useMemo(() => {
     const q = rosterSearch.toLowerCase().trim();
 
-    return currentStudioRoster.filter((item) => {
+    const base = currentStudioRoster.filter((item) => {
       if (q) {
         const name = (item.name || item.candidateName || '').toLowerCase();
         const email = (item.email || '').toLowerCase();
@@ -2858,6 +2888,7 @@ export default function AgreementModule({
       if (rosterAgreementFilter !== 'all') {
         const ags = personAgreementsMap.get(String(item._id)) || [];
         const signedCount = ags.filter((a) => a.status === 'signed' || a.candidateHasSigned).length;
+        if (rosterAgreementFilter === 'with_agreements' && ags.length === 0) return false;
         if (rosterAgreementFilter === 'signed' && signedCount === 0) return false;
         if (rosterAgreementFilter === 'pending' && (ags.length === 0 || signedCount === ags.length)) return false;
         if (rosterAgreementFilter === 'none' && ags.length > 0) return false;
@@ -2865,7 +2896,29 @@ export default function AgreementModule({
 
       return true;
     });
-  }, [currentStudioRoster, rosterSearch, rosterBranchFilter, rosterDeptFilter, rosterAgreementFilter, personAgreementsMap]);
+
+    return sortTableRows(base, studioSort, {
+      person: (item) => item.name || item.candidateName || '',
+      role: (item) => item.designation || item.candidatePost || item.role?.name || '',
+      deptBranch: (item) => {
+        const dept = typeof item.department === 'string' ? item.department : item.department?.name || 'General';
+        const branch = cleanOfficeLocation(item.branch || item.officeLocation);
+        return `${dept} ${branch}`;
+      },
+      status: (item) => {
+        const ags = personAgreementsMap.get(String(item._id)) || [];
+        const signedCount = ags.filter((a) => a.status === 'signed' || a.candidateHasSigned).length;
+        if (ags.length === 0) return 3;
+        if (signedCount === ags.length) return 0;
+        if (signedCount > 0) return 1;
+        return 2;
+      },
+      progress: (item) => {
+        const ags = personAgreementsMap.get(String(item._id)) || [];
+        return ags.filter((a) => a.status === 'signed' || a.candidateHasSigned).length;
+      },
+    });
+  }, [currentStudioRoster, rosterSearch, rosterBranchFilter, rosterDeptFilter, rosterAgreementFilter, personAgreementsMap, studioSort]);
 
   return (
     <div className="space-y-6">
@@ -2963,195 +3016,16 @@ export default function AgreementModule({
             /* ============================================================ */
             /* DIRECTORY VIEW: EMPLOYEES & CANDIDATES LIST FIRST            */
             /* ============================================================ */
-            <div className="space-y-6">
-              {/* 1. Header Banner & 3-Section Switcher */}
-              <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5">
-                  <div className="p-3 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-2xl border border-blue-200 dark:border-blue-900 shadow-xs">
-                    {rosterGroup === 'candidates' ? <Briefcase size={22} /> : <Users size={22} />}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                        {rosterGroup === 'candidates'
-                          ? 'Candidate Agreements Directory'
-                          : rosterGroup === 'trainees'
-                            ? 'Trainee Agreements Directory'
-                            : 'Employee Agreements Directory'}
-                      </h2>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                        {rosterGroup === 'candidates'
-                          ? `${studioCandidates.length} Pre-Joining Verified`
-                          : rosterGroup === 'trainees'
-                            ? `${studioTrainees.length} Active Trainees`
-                            : `${studioEmployees.length} Official Employees`}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Target Section Switcher: Candidates | Trainees | Employees */}
-                <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => handleRosterGroupChange('candidates')}
-                    className={`px-4 py-2 rounded-xl font-bold flex items-center gap-2 transition cursor-pointer ${rosterGroup === 'candidates'
-                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                  >
-                    <Briefcase size={15} />
-                    <span>Candidates ({studioCandidates.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRosterGroupChange('trainees')}
-                    className={`px-4 py-2 rounded-xl font-bold flex items-center gap-2 transition cursor-pointer ${rosterGroup === 'trainees'
-                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                  >
-                    <UserCheck size={15} />
-                    <span>Trainees ({studioTrainees.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRosterGroupChange('employees')}
-                    className={`px-4 py-2 rounded-xl font-bold flex items-center gap-2 transition cursor-pointer ${rosterGroup === 'employees'
-                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                  >
-                    <Users size={15} />
-                    <span>Employees ({studioEmployees.length})</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 2. Intelligence Metric Ribbon */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                      Total {rosterGroup === 'candidates' ? 'Candidates' : rosterGroup === 'trainees' ? 'Trainees' : 'Employees'}
-                    </span>
-                    <span className="text-2xl font-black text-slate-900 dark:text-white">{rosterStats.total}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400">
-                    <Users size={20} />
-                  </div>
-                </div>
-
-                <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                      Agreements Generated
-                    </span>
-                    <span className="text-2xl font-black text-blue-600 dark:text-blue-400">{rosterStats.totalWithAgreements}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400">
-                    <FileSignature size={20} />
-                  </div>
-                </div>
-
-                <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                      Verified / Signed
-                    </span>
-                    <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{rosterStats.totalSigned}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400">
-                    <ShieldCheck size={20} />
-                  </div>
-                </div>
-
-                <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                      No Agreement Yet
-                    </span>
-                    <span className="text-2xl font-black text-slate-500 dark:text-slate-400">{rosterStats.totalNone}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400">
-                    <FileText size={20} />
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Search and Filters Toolbar */}
-              <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-                  {/* Search Input */}
-                  <div className="relative flex-1 min-w-[220px] max-w-md">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                    <input
-                      type="text"
-                      placeholder={`Search ${rosterGroup} by name, email, code, role...`}
+            <div className="space-y-4">
+              {/* 1. Compact Search & 3-Section Switcher Bar */}
+              <div className="bg-white dark:bg-slate-800 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
+                  <div className="w-full sm:max-w-sm">
+                    <SearchInput
                       value={rosterSearch}
-                      onChange={(e) => setRosterSearch(e.target.value)}
-                      className="w-full pl-9 pr-8 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+                      onChange={setRosterSearch}
+                      placeholder={`Search ${rosterGroup} by name, email, code, role...`}
                     />
-                    {rosterSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setRosterSearch('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded cursor-pointer"
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Branch Filter */}
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-slate-400 font-medium">Branch:</span>
-                    <select
-                      value={rosterBranchFilter}
-                      onChange={(e) => setRosterBranchFilter(e.target.value)}
-                      className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="all">All Branches</option>
-                      {availableBranches.map((b) => (
-                        <option key={b} value={b}>
-                          {b}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Department Filter */}
-                  {availableDepts.length > 0 && (
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs text-slate-400 font-medium">Dept:</span>
-                      <select
-                        value={rosterDeptFilter}
-                        onChange={(e) => setRosterDeptFilter(e.target.value)}
-                        className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      >
-                        <option value="all">All Departments</option>
-                        {availableDepts.map((d) => (
-                          <option key={d} value={d}>
-                            {d}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  {/* Agreement Status Filter */}
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-slate-400 font-medium">Agreement:</span>
-                    <select
-                      value={rosterAgreementFilter}
-                      onChange={(e) => setRosterAgreementFilter(e.target.value)}
-                      className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="all">All Status</option>
-                      <option value="signed">Signed / Verified</option>
-                      <option value="pending">In Progress / Draft</option>
-                      <option value="none">No Agreement</option>
-                    </select>
                   </div>
 
                   {(rosterSearch || rosterBranchFilter !== 'all' || rosterDeptFilter !== 'all' || rosterAgreementFilter !== 'all') && (
@@ -3163,35 +3037,226 @@ export default function AgreementModule({
                         setRosterDeptFilter('all');
                         setRosterAgreementFilter('all');
                       }}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer transition shrink-0"
                     >
-                      Reset Filters
+                      Reset
                     </button>
                   )}
+
+                  <span className="text-xs text-slate-400 font-medium hidden md:inline shrink-0">
+                    Showing <strong className="text-slate-700 dark:text-slate-200">{filteredRoster.length}</strong> of {currentStudioRoster.length}
+                  </span>
                 </div>
 
-                <div className="text-xs text-slate-400 font-medium shrink-0">
-                  Showing <span className="font-bold text-slate-700 dark:text-slate-200">{filteredRoster.length}</span> of {currentStudioRoster.length} {rosterGroup}
+                {/* Target Section Switcher: Candidates | Trainees | Employees */}
+                <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => handleRosterGroupChange('candidates')}
+                    className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'candidates'
+                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                  >
+                    <Briefcase size={14} />
+                    <span>Candidates ({studioCandidates.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRosterGroupChange('trainees')}
+                    className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'trainees'
+                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                  >
+                    <UserCheck size={14} />
+                    <span>Trainees ({studioTrainees.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRosterGroupChange('employees')}
+                    className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'employees'
+                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                  >
+                    <Users size={14} />
+                    <span>Employees ({studioEmployees.length})</span>
+                  </button>
                 </div>
               </div>
 
-              {/* 4. Enterprise Data Table */}
+              {/* 2. Clickable Metric Filter Headers */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRosterAgreementFilter('all');
+                    setRosterBranchFilter('all');
+                    setRosterDeptFilter('all');
+                  }}
+                  aria-pressed={rosterAgreementFilter === 'all'}
+                  className={`text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border shadow-sm flex items-center justify-between transition cursor-pointer ${
+                    rosterAgreementFilter === 'all'
+                      ? 'border-slate-900 dark:border-white ring-1 ring-slate-900/20 dark:ring-white/20'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                      Total {rosterGroup === 'candidates' ? 'Candidates' : rosterGroup === 'trainees' ? 'Trainees' : 'Employees'}
+                    </span>
+                    <span className="text-2xl font-black text-slate-900 dark:text-white">{rosterStats.total}</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400">
+                    <Users size={20} />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRosterAgreementFilter('with_agreements')}
+                  aria-pressed={rosterAgreementFilter === 'with_agreements'}
+                  className={`text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border shadow-sm flex items-center justify-between transition cursor-pointer ${
+                    rosterAgreementFilter === 'with_agreements'
+                      ? 'border-blue-500 ring-1 ring-blue-500/30'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                  }`}
+                >
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                      Agreements Generated
+                    </span>
+                    <span className="text-2xl font-black text-blue-600 dark:text-blue-400">{rosterStats.totalWithAgreements}</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400">
+                    <FileSignature size={20} />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRosterAgreementFilter('signed')}
+                  aria-pressed={rosterAgreementFilter === 'signed'}
+                  className={`text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border shadow-sm flex items-center justify-between transition cursor-pointer ${
+                    rosterAgreementFilter === 'signed'
+                      ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-emerald-300'
+                  }`}
+                >
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                      Verified / Signed
+                    </span>
+                    <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{rosterStats.totalSigned}</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400">
+                    <ShieldCheck size={20} />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRosterAgreementFilter('none')}
+                  aria-pressed={rosterAgreementFilter === 'none'}
+                  className={`text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border shadow-sm flex items-center justify-between transition cursor-pointer ${
+                    rosterAgreementFilter === 'none'
+                      ? 'border-amber-500 ring-1 ring-amber-500/30'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-amber-300'
+                  }`}
+                >
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                      No Agreement Yet
+                    </span>
+                    <span className="text-2xl font-black text-slate-500 dark:text-slate-400">{rosterStats.totalNone}</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400">
+                    <FileText size={20} />
+                  </div>
+                </button>
+              </div>
+
+              {/* 3. Enterprise Data Table */}
               <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto min-h-[240px]">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider text-[11px]">
-                        <th className="px-5 py-3.5">
-                          {rosterGroup === 'candidates'
-                            ? 'Candidate & Contact'
-                            : rosterGroup === 'trainees'
-                              ? 'Trainee & Contact'
-                              : 'Employee & Contact'}
-                        </th>
-                        <th className="px-5 py-3.5">Role / Designation</th>
-                        <th className="px-5 py-3.5">Department & Branch</th>
-                        <th className="px-5 py-3.5">Agreement Status</th>
-                        <th className="px-5 py-3.5">Documents Progress</th>
+                      <tr className={TABLE_HEAD_ROW_CLASS}>
+                        <SortableHeader
+                          label={
+                            rosterGroup === 'candidates'
+                              ? 'Candidate & Contact'
+                              : rosterGroup === 'trainees'
+                                ? 'Trainee & Contact'
+                                : 'Employee & Contact'
+                          }
+                          sortKey="person"
+                          sortConfig={studioSort}
+                          onSort={onStudioSort}
+                          className="px-5 py-3.5"
+                        />
+                        <SortableHeader
+                          label="Role / Designation"
+                          sortKey="role"
+                          sortConfig={studioSort}
+                          onSort={onStudioSort}
+                          className="px-5 py-3.5"
+                        />
+                        <SortableHeader
+                          label="Department & Branch"
+                          sortKey="deptBranch"
+                          sortConfig={studioSort}
+                          onSort={onStudioSort}
+                          filterValue={
+                            rosterDeptFilter !== 'all'
+                              ? `dept:${rosterDeptFilter}`
+                              : rosterBranchFilter !== 'all'
+                              ? `branch:${rosterBranchFilter}`
+                              : 'all'
+                          }
+                          onFilterChange={(val) => {
+                            if (val === 'all') {
+                              setRosterBranchFilter('all');
+                              setRosterDeptFilter('all');
+                            } else if (val.startsWith('branch:')) {
+                              setRosterBranchFilter(val.slice(7));
+                              setRosterDeptFilter('all');
+                            } else if (val.startsWith('dept:')) {
+                              setRosterDeptFilter(val.slice(5));
+                              setRosterBranchFilter('all');
+                            }
+                          }}
+                          filterOptions={[
+                            { value: 'all', label: 'All Branches & Depts' },
+                            ...availableBranches.map((b) => ({ value: `branch:${b}`, label: `Branch: ${b}` })),
+                            ...availableDepts.map((d) => ({ value: `dept:${d}`, label: `Dept: ${d}` })),
+                          ]}
+                          className="px-5 py-3.5"
+                        />
+                        <SortableHeader
+                          label="Agreement Status"
+                          sortKey="status"
+                          sortConfig={studioSort}
+                          onSort={onStudioSort}
+                          filterValue={rosterAgreementFilter}
+                          onFilterChange={setRosterAgreementFilter}
+                          filterOptions={[
+                            { value: 'all', label: 'All Status' },
+                            { value: 'signed', label: 'Signed / Verified' },
+                            { value: 'pending', label: 'In Progress / Draft' },
+                            { value: 'with_agreements', label: 'Agreements Generated' },
+                            { value: 'none', label: 'No Agreement' },
+                          ]}
+                          className="px-5 py-3.5"
+                        />
+                        <SortableHeader
+                          label="Documents Progress"
+                          sortKey="progress"
+                          sortConfig={studioSort}
+                          onSort={onStudioSort}
+                          className="px-5 py-3.5"
+                        />
                         <th className="px-5 py-3.5 text-right">Action</th>
                       </tr>
                     </thead>
@@ -5134,39 +5199,44 @@ export default function AgreementModule({
 
       {/* VIEW 2: SIGNED VAULT */}
       {currentTab === 'vault' && (
-        <div className="space-y-6">
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <SearchInput
-                value={vaultSearch}
-                onChange={setVaultSearch}
-                placeholder="Search by name, code, email, or agreement title..."
-              />
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[240px]">
+              <div className="w-full sm:max-w-sm">
+                <SearchInput
+                  value={vaultSearch}
+                  onChange={setVaultSearch}
+                  placeholder="Search by name, code, email, or agreement title..."
+                />
+              </div>
 
-              <select
-                value={vaultTypeFilter}
-                onChange={(e) => setVaultTypeFilter(e.target.value)}
-                className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white"
-              >
-                <option value="all">All Recipient Types</option>
-                <option value="candidate">Candidates</option>
-                <option value="trainee">Trainees</option>
-                <option value="employee">Employees</option>
-              </select>
-
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 text-xs font-semibold">
-                <CheckCircle2 size={13} /> Signed &amp; Verified Only ({filteredVaultAgreements.length})
-              </span>
+              {(vaultSearch || vaultTypeFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVaultSearch('');
+                    setVaultTypeFilter('all');
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer transition"
+                >
+                  Reset
+                </button>
+              )}
             </div>
 
-            <button
-              type="button"
-              onClick={fetchAllAgreements}
-              className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-              title="Refresh Vault Records"
-            >
-              <RefreshCw size={16} />
-            </button>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 text-xs font-semibold">
+                <CheckCircle2 size={13} /> Signed &amp; Verified ({filteredVaultAgreements.length})
+              </span>
+              <button
+                type="button"
+                onClick={fetchAllAgreements}
+                className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                title="Refresh Vault Records"
+              >
+                <RefreshCw size={16} />
+              </button>
+            </div>
           </div>
 
           <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
@@ -5176,16 +5246,31 @@ export default function AgreementModule({
                 <p>No agreement records match your current filter.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto min-h-[240px]">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase tracking-wider font-bold">
-                    <tr>
-                      <th className="px-5 py-3.5">Recipient</th>
-                      <th className="px-5 py-3.5">Type</th>
-                      <th className="px-5 py-3.5">Document Title</th>
-                      <th className="px-5 py-3.5">Status</th>
-                      <th className="px-5 py-3.5">Issued On</th>
-                      <th className="px-5 py-3.5">Signed At</th>
+                  <thead>
+                    <tr className={TABLE_HEAD_ROW_CLASS}>
+                      <SortableHeader label="Recipient" sortKey="recipient" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
+                      <SortableHeader
+                        label="Type"
+                        sortKey="type"
+                        sortConfig={vaultSort}
+                        onSort={onVaultSort}
+                        filterValue={vaultTypeFilter}
+                        onFilterChange={setVaultTypeFilter}
+                        filterOptions={[
+                          { value: 'all', label: 'All Types' },
+                          { value: 'trainee', label: 'Trainees' },
+                          { value: 'probation', label: 'Probation' },
+                          { value: 'employee', label: 'Official Employees' },
+                          { value: 'candidate', label: 'Selected Candidates' },
+                        ]}
+                        className="px-5 py-3.5"
+                      />
+                      <SortableHeader label="Document Title" sortKey="title" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
+                      <SortableHeader label="Status" sortKey="status" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
+                      <SortableHeader label="Issued On" sortKey="issuedOn" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
+                      <SortableHeader label="Signed At" sortKey="signedAt" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
                       <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -5336,17 +5421,36 @@ export default function AgreementModule({
 
       {/* VIEW 4: PRE-JOINING ONBOARDING & DOSSIER */}
       {currentTab === 'pre-joining' && (
-        <div className="space-y-6">
-          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="p-3 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-2xl border border-blue-200 dark:border-blue-900 shadow-xs">
-                <ClipboardCheck size={22} />
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-slate-800 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
+              <div className="w-full sm:max-w-sm">
+                <SearchInput
+                  value={preJoiningSearch}
+                  onChange={setPreJoiningSearch}
+                  placeholder="Search by name, code, email, phone, role..."
+                />
               </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  Pre-Joining Candidate Roster &amp; Submitted Forms
-                </h3>
-              </div>
+
+              {(preJoiningSearch || preJoiningTypeFilter !== 'all' || preJoiningBranchFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreJoiningSearch('');
+                    setPreJoiningTypeFilter('all');
+                    setPreJoiningBranchFilter('');
+                  }}
+                  className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer transition shrink-0"
+                >
+                  Reset
+                </button>
+              )}
+
+              {preJoiningViewMode === 'submitted' && (
+                <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hidden md:inline">
+                  {submittedPreJoiningCandidates.length} submitted dossier{submittedPreJoiningCandidates.length === 1 ? '' : 's'}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
@@ -5388,7 +5492,7 @@ export default function AgreementModule({
             </div>
           </div>
 
-          {/* Quick Metrics Bar (Clickable to Filter / Switch Mode) */}
+          {/* Quick Metrics Bar (Filter Headers) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <button
               type="button"
@@ -5397,7 +5501,12 @@ export default function AgreementModule({
                 setPreJoiningStatusFilter('all');
                 setPreJoiningTypeFilter('all');
               }}
-              className="text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs hover:border-blue-300 transition cursor-pointer"
+              aria-pressed={preJoiningViewMode === 'roster' && preJoiningStatusFilter === 'all'}
+              className={`text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border shadow-xs transition cursor-pointer ${
+                preJoiningViewMode === 'roster' && preJoiningStatusFilter === 'all'
+                  ? 'border-slate-900 dark:border-white ring-1 ring-slate-900/20 dark:ring-white/20'
+                  : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
+              }`}
             >
               <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Candidates</div>
               <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{preJoiningEligibleCandidates.length}</div>
@@ -5407,7 +5516,12 @@ export default function AgreementModule({
               onClick={() => {
                 setPreJoiningViewMode('submitted');
               }}
-              className="text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/60 shadow-xs hover:ring-1 hover:ring-emerald-400 transition cursor-pointer"
+              aria-pressed={preJoiningViewMode === 'submitted'}
+              className={`text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border shadow-xs transition cursor-pointer ${
+                preJoiningViewMode === 'submitted'
+                  ? 'border-emerald-500 ring-1 ring-emerald-500/30'
+                  : 'border-emerald-200 dark:border-emerald-800/60 hover:border-emerald-400'
+              }`}
             >
               <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Form Submitted (View All)</div>
               <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
@@ -5420,7 +5534,12 @@ export default function AgreementModule({
                 setPreJoiningViewMode('roster');
                 setPreJoiningStatusFilter('mail_sent');
               }}
-              className="text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs hover:border-blue-300 transition cursor-pointer"
+              aria-pressed={preJoiningViewMode === 'roster' && preJoiningStatusFilter === 'mail_sent'}
+              className={`text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border shadow-xs transition cursor-pointer ${
+                preJoiningViewMode === 'roster' && preJoiningStatusFilter === 'mail_sent'
+                  ? 'border-blue-500 ring-1 ring-blue-500/30'
+                  : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
+              }`}
             >
               <div className="text-[11px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Email Sent</div>
               <div className="text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
@@ -5433,66 +5552,18 @@ export default function AgreementModule({
                 setPreJoiningViewMode('roster');
                 setPreJoiningStatusFilter('pending');
               }}
-              className="text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs hover:border-amber-300 transition cursor-pointer"
+              aria-pressed={preJoiningViewMode === 'roster' && preJoiningStatusFilter === 'pending'}
+              className={`text-left bg-white dark:bg-slate-800 p-4 rounded-2xl border shadow-xs transition cursor-pointer ${
+                preJoiningViewMode === 'roster' && preJoiningStatusFilter === 'pending'
+                  ? 'border-amber-500 ring-1 ring-amber-500/30'
+                  : 'border-slate-200 dark:border-slate-700 hover:border-amber-300'
+              }`}
             >
               <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Pending Dispatch</div>
               <div className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">
                 {preJoiningEligibleCandidates.filter((c) => !c.preJoiningStatus || c.preJoiningStatus === 'pending').length}
               </div>
             </button>
-          </div>
-
-          {/* Search & Filter Toolbar */}
-          <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="w-full sm:max-w-md">
-              <SearchInput
-                value={preJoiningSearch}
-                onChange={setPreJoiningSearch}
-                placeholder="Search by name, code, email, phone, role..."
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <select
-                value={preJoiningSortOrder}
-                onChange={(e) => setPreJoiningSortOrder(e.target.value)}
-                aria-label="Sort by date and time"
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none"
-              >
-                <option value="desc">Newest First (Date &amp; Time)</option>
-                <option value="asc">Oldest First (Date &amp; Time)</option>
-              </select>
-
-              <select
-                value={preJoiningTypeFilter}
-                onChange={(e) => setPreJoiningTypeFilter(e.target.value)}
-                aria-label="Filter by stage or type"
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none"
-              >
-                <option value="all">All Types</option>
-                <option value="trainee">Trainees</option>
-                <option value="candidate">Selected / Candidates</option>
-                <option value="probation">Probation</option>
-                <option value="employee">Official Employees</option>
-              </select>
-
-              {preJoiningViewMode === 'roster' ? (
-                <select
-                  value={preJoiningStatusFilter}
-                  onChange={(e) => setPreJoiningStatusFilter(e.target.value)}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none"
-                >
-                  <option value="all">All Pre-Joining Status</option>
-                  <option value="completed">Form Submitted</option>
-                  <option value="mail_sent">Email Sent</option>
-                  <option value="pending">Pending Dispatch</option>
-                </select>
-              ) : (
-                <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                  Showing {submittedPreJoiningCandidates.length} submitted candidate dossiers
-                </div>
-              )}
-            </div>
           </div>
 
           {preJoiningViewMode === 'submitted' ? (
@@ -5518,6 +5589,7 @@ export default function AgreementModule({
                     [d.firstName, d.lastName].filter(Boolean).join(' ').trim() ||
                     cand.candidateName;
                   const docs = [
+                    { label: 'Resume / CV', doc: d.resumeDoc },
                     { label: 'Aadhaar Front', doc: d.aadhaarFrontDoc },
                     { label: 'Aadhaar Back', doc: d.aadhaarBackDoc },
                     { label: 'PAN Card', doc: d.panDoc },
@@ -5568,19 +5640,6 @@ export default function AgreementModule({
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            disabled={sendingPreJoiningId === cand._id}
-                            onClick={() => handleSendPreJoiningEmail(cand)}
-                            className="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50"
-                          >
-                            {sendingPreJoiningId === cand._id ? (
-                              <div className="w-3 h-3 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-                            ) : (
-                              <Send size={13} />
-                            )}
-                            <span>Resend Mail</span>
-                          </button>
-                          <button
-                            type="button"
                             onClick={() => handleOpenViewPreJoining(cand)}
                             className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
                           >
@@ -5627,9 +5686,17 @@ export default function AgreementModule({
                               <span className="font-semibold text-slate-800 dark:text-slate-200">{d.citizenship || 'India'}</span>
                             </div>
                             <div>
+                              <span className="text-slate-400 block">PAN Number:</span>
+                              <span className="font-semibold font-mono text-slate-800 dark:text-slate-200">{d.panNumber || '—'}</span>
+                            </div>
+                            <div>
                               <span className="text-slate-400 block">Medical / Care:</span>
                               <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                {d.hasMedicalCondition || 'No'} / {d.requiresEmergencyTreatment || 'No'}
+                                {d.hasMedicalCondition || 'No'}
+                                {d.hasMedicalCondition === 'Yes' && d.medicalConditionDetails ? ` (${d.medicalConditionDetails})` : ''}
+                                {' / '}
+                                {d.requiresEmergencyTreatment || 'No'}
+                                {d.requiresEmergencyTreatment === 'Yes' && d.emergencyTreatmentDetails ? ` (${d.emergencyTreatmentDetails})` : ''}
                               </span>
                             </div>
                           </div>
@@ -5748,14 +5815,54 @@ export default function AgreementModule({
                   <p>No candidates found matching the selected filter.</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto min-h-[240px]">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase tracking-wider font-bold">
-                      <tr>
-                        <th className="px-5 py-3.5">Candidate</th>
-                        <th className="px-5 py-3.5">Designation &amp; Branch</th>
-                        <th className="px-5 py-3.5">Pre-Joining Status</th>
-                        <th className="px-5 py-3.5">Timeline</th>
+                    <thead>
+                      <tr className={TABLE_HEAD_ROW_CLASS}>
+                        <SortableHeader
+                          label="Candidate"
+                          sortKey="candidate"
+                          sortConfig={preJoiningSort}
+                          onSort={onPreJoiningSort}
+                          filterValue={preJoiningTypeFilter}
+                          onFilterChange={setPreJoiningTypeFilter}
+                          filterOptions={[
+                            { value: 'all', label: 'All Types' },
+                            { value: 'trainee', label: 'Trainees' },
+                            { value: 'candidate', label: 'Selected / Candidates' },
+                            { value: 'probation', label: 'Probation' },
+                            { value: 'employee', label: 'Official Employees' },
+                          ]}
+                          className="px-5 py-3.5"
+                        />
+                        <SortableHeader
+                          label="Designation & Branch"
+                          sortKey="designation"
+                          sortConfig={preJoiningSort}
+                          onSort={onPreJoiningSort}
+                          filterValue={preJoiningBranchFilter}
+                          onFilterChange={setPreJoiningBranchFilter}
+                          filterOptions={[
+                            { value: '', label: 'All Branches' },
+                            { value: 'Ahmedabad', label: 'Ahmedabad' },
+                            { value: 'Vadodara', label: 'Vadodara' },
+                          ]}
+                          className="px-5 py-3.5"
+                        />
+                        <SortableHeader
+                          label="Pre-Joining Status"
+                          sortKey="status"
+                          sortConfig={preJoiningSort}
+                          onSort={onPreJoiningSort}
+                          className="px-5 py-3.5"
+                        />
+                        <SortableHeader
+                          label="Timeline"
+                          sortKey="timeline"
+                          sortConfig={preJoiningSort}
+                          onSort={onPreJoiningSort}
+                          className="px-5 py-3.5"
+                        />
                         <th className="px-5 py-3.5 text-right">Actions</th>
                       </tr>
                     </thead>
@@ -5860,7 +5967,7 @@ export default function AgreementModule({
                                   ) : (
                                     <Send size={13} />
                                   )}
-                                  <span>{isMailSent ? 'Resend' : 'Send Mail'}</span>
+                                  <span>{isMailSent ? 'Resend' : 'Mail'}</span>
                                 </button>
 
                                 {/* 2. Copy Direct Link */}
@@ -5888,53 +5995,7 @@ export default function AgreementModule({
                                   <KeyRound size={13} />
                                   <span>Reset Pass</span>
                                 </button>
-
-                                {/* 3. View Submitted Details (Gated until Pre-Joining Form is Submitted) */}
-                                <button
-                                  type="button"
-                                  disabled={!isCompleted}
-                                  onClick={() => handleOpenViewPreJoining(cand)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition border ${
-                                    isCompleted
-                                      ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700 cursor-pointer'
-                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 cursor-not-allowed opacity-60'
-                                  }`}
-                                  title={
-                                    isCompleted
-                                      ? 'View Submitted Pre-Joining Dossier & Documents'
-                                      : 'Locked until candidate submits the Pre-Joining form'
-                                  }
-                                >
-                                  {isCompleted ? <Eye size={13} /> : <Lock size={12} />}
-                                  <span>View</span>
-                                </button>
-
-                                {/* 4. Proceed to Agreements (Gated on Pre-Joining Completion) */}
-                                {isCompleted ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (selectCandidate(cand)) {
-                                        handleTabSelect('studio');
-                                      }
-                                    }}
-                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                                    title="Pre-joining complete! Open in Agreement Studio & Editor"
-                                  >
-                                    <FileSignature size={13} />
-                                    <span>Agreement Studio &rarr;</span>
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled
-                                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-xs font-semibold flex items-center gap-1 border border-slate-200 dark:border-slate-700 cursor-not-allowed opacity-75"
-                                    title="Candidate must complete Pre-Joining verification before moving to Agreement Studio & Editor"
-                                  >
-                                    <Lock size={12} />
-                                    <span>Awaiting Pre-Joining</span>
-                                  </button>
-                                )}
+                                
                               </div>
                             </td>
                           </tr>
@@ -6278,6 +6339,7 @@ export default function AgreementModule({
                 d.submittedAt ||
                 viewPreJoiningModal.preJoiningStatus === 'completed' ||
                 d.firstName ||
+                d.resumeDoc?.fileUrl ||
                 d.aadhaarFrontDoc?.fileUrl ||
                 d.panDoc?.fileUrl
               );
@@ -6344,9 +6406,24 @@ export default function AgreementModule({
                         <span className="font-semibold text-slate-900 dark:text-white">{d.bloodGroup || '—'}</span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block">Medical Conditions:</span>
-                        <span className="font-semibold text-slate-900 dark:text-white">{d.hasMedicalCondition || 'No'}</span>
+                        <span className="text-slate-400 block">PAN Card Number:</span>
+                        <span className="font-semibold font-mono text-slate-900 dark:text-white">{d.panNumber || '—'}</span>
                       </div>
+                      <div>
+                        <span className="text-slate-400 block">Medical Conditions:</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {d.hasMedicalCondition || 'No'}
+                          {d.hasMedicalCondition === 'Yes' && d.medicalConditionDetails ? ` — ${d.medicalConditionDetails}` : ''}
+                        </span>
+                      </div>
+                      {d.requiresEmergencyTreatment === 'Yes' && (
+                        <div className="sm:col-span-2">
+                          <span className="text-slate-400 block">Emergency Medical / Special Care Details:</span>
+                          <span className="font-semibold text-slate-900 dark:text-white">
+                            {d.emergencyTreatmentDetails || 'Yes'}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] pt-1 border-t border-slate-100 dark:border-slate-700/60">
@@ -6429,6 +6506,21 @@ export default function AgreementModule({
                       <FileText size={15} className="text-red-500" /> 3. Documents &amp; Verification
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px]">
+                      <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg space-y-1">
+                        <span className="text-slate-400 block">Updated Resume / CV:</span>
+                        {d.resumeDoc?.fileUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => openProtectedFile(d.resumeDoc.fileUrl, d.resumeDoc.fileName || 'resume.pdf').catch((err) => feedback.error(getApiError(err, 'Unable to open document')))}
+                            className="font-semibold text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <ExternalLink size={12} /> {d.resumeDoc.fileName || 'View Resume / CV'}
+                          </button>
+                        ) : (
+                          <span className="text-slate-400">Not Uploaded</span>
+                        )}
+                      </div>
+
                       <div className="p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg space-y-1">
                         <span className="text-slate-400 block">Aadhaar Card (Front):</span>
                         {d.aadhaarFrontDoc?.fileUrl ? (

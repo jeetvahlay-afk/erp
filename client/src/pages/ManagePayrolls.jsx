@@ -28,9 +28,13 @@ import {
   Modal,
   PageHeader,
   SearchInput,
+  SortableHeader,
+  sortTableRows,
   StatusBadge,
+  TABLE_HEAD_ROW_CLASS,
   TableShell,
   ToolbarButton,
+  useTableSort,
 } from '../components/ui/EnterpriseUI';
 
 const currentYearStr = () => String(new Date().getFullYear());
@@ -44,6 +48,7 @@ const ManagePayrolls = () => {
   const [yearFilter, setYearFilter] = useState(currentYearStr());
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
+  const { sortConfig, onSort } = useTableSort('generated', 'desc');
   const [selected, setSelected] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [slipRecord, setSlipRecord] = useState(null);
@@ -85,7 +90,7 @@ const ManagePayrolls = () => {
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return records.filter((record) => {
+    const base = records.filter((record) => {
       const [recYear, recMonthStr] = String(record.month || '').split('-');
       if (yearFilter.trim() && recYear !== yearFilter.trim()) return false;
       if (monthFilter !== '' && String(Number(recMonthStr) - 1) !== monthFilter) return false;
@@ -94,7 +99,17 @@ const ManagePayrolls = () => {
         String(value || '').toLowerCase().includes(query)
       );
     });
-  }, [records, search, yearFilter, monthFilter]);
+
+    return sortTableRows(base, sortConfig, {
+      employee: (r) => r.user?.name || r.empNameOverride || '',
+      period: (r) => r.month || '',
+      gross: (r) => Number(r.grossSalary || 0),
+      deductions: (r) => Number(r.totalDeductions || 0),
+      netPay: (r) => Number(r.netSalary || 0),
+      payment: (r) => r.paymentStatus || '',
+      generated: (r) => (r.createdAt ? new Date(r.createdAt).getTime() : 0),
+    });
+  }, [records, search, yearFilter, monthFilter, sortConfig]);
 
   const activeRunMonth = useMemo(() => {
     const y = yearFilter.trim() || currentYearStr();
@@ -349,15 +364,15 @@ const ManagePayrolls = () => {
         {filtered.length ? (
           <table className="w-full text-left border-collapse min-w-[920px]">
             <thead>
-              <tr className="border-b border-slate-100 bg-white text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <th className="py-2.5 pl-4 sm:pl-5 pr-2.5">EMPLOYEE</th>
-                <th className="py-2.5 px-2.5">PERIOD</th>
-                <th className="py-2.5 px-2.5">GROSS</th>
-                <th className="py-2.5 px-2.5">DEDUCTIONS</th>
-                <th className="py-2.5 px-2.5">NET PAY</th>
+              <tr className={TABLE_HEAD_ROW_CLASS}>
+                <SortableHeader label="Employee" sortKey="employee" sortConfig={sortConfig} onSort={onSort} className="py-2.5 pl-4 sm:pl-5 pr-2.5" />
+                <SortableHeader label="Period" sortKey="period" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Gross" sortKey="gross" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Deductions" sortKey="deductions" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Net Pay" sortKey="netPay" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
                 <th className="py-2.5 px-2.5">EMAIL</th>
-                <th className="py-2.5 px-2.5">PAYMENT</th>
-                <th className="py-2.5 px-2.5">GENERATED</th>
+                <SortableHeader label="Payment" sortKey="payment" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
+                <SortableHeader label="Generated" sortKey="generated" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2.5" />
                 <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">ACTIONS</th>
               </tr>
             </thead>

@@ -368,8 +368,8 @@ const CandidateDetailsModal = ({
       feedback.success(`Candidate advanced to "${nextStage.nextStatus}"`);
       if (onUpdate) onUpdate(data);
       if (onClose) onClose();
-    } catch {
-      feedback.error('Failed to advance candidate status');
+    } catch (err) {
+      feedback.error(getApiError(err, 'Failed to advance candidate status'));
     } finally {
       setMovingRound(false);
     }

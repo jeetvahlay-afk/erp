@@ -63,22 +63,36 @@ const isProbationOrJoinedStatus = ({ stage, status, trainingStatus } = {}) => {
 };
 
 /**
- * Verifies whether a candidate has signed their pre-joining agreement.
- * Signed if at least one candidate Agreement is signed, OR (when no agreements
- * were issued) the Pre-Joining onboarding dossier was completed.
+ * Returns a human-readable block reason if a candidate cannot enter 8-day training yet,
+ * or null when either a candidate Agreement is signed or Pre-Joining was completed
+ * (when no agreements have been issued yet).
  */
-const hasCandidateSignedPreJoiningAgreement = async (candidate) => {
-  if (!candidate?._id) return false;
+const getTrainingEligibilityBlockReason = async (candidate) => {
+  if (!candidate?._id) {
+    return 'Candidate record not found.';
+  }
   const agreements = await Agreement.find({ candidate: candidate._id })
     .select('status candidateHasSigned')
     .lean();
   const hasSignedAgreement = agreements.some(
     (ag) => ag.status === 'signed' || ag.candidateHasSigned === true
   );
-  if (hasSignedAgreement) return true;
-  if (agreements.length > 0) return false;
-  return candidate.preJoiningStatus === 'completed';
+  if (hasSignedAgreement) return null;
+  if (agreements.length > 0) {
+    return 'Cannot move candidate to Training yet: the issued employment agreement has not been signed by the candidate.';
+  }
+  if (candidate.preJoiningStatus === 'completed') return null;
+  if (candidate.preJoiningStatus === 'mail_sent') {
+    return 'Cannot move candidate to Training yet: pre-joining mail was sent, but the candidate has not submitted the pre-joining form or signed the agreement.';
+  }
+  return 'Cannot move candidate to Training yet: the candidate has not submitted the pre-joining form or signed the pre-joining agreement.';
 };
+
+/**
+ * Verifies whether a candidate has signed their pre-joining agreement.
+ */
+const hasCandidateSignedPreJoiningAgreement = async (candidate) =>
+  (await getTrainingEligibilityBlockReason(candidate)) === null;
 
 const findLinkedAssessmentCandidate = async (candidate) => {
   if (!candidate) return null;
@@ -503,6 +517,7 @@ module.exports = {
   checkProbation3MonthMilestones,
   convertCandidateToProbationEmployee,
   ensureTraineeUserForCandidate,
+  getTrainingEligibilityBlockReason,
   hasCandidateSignedPreJoiningAgreement,
   findLinkedAssessmentCandidate,
   isTrainingStageOrStatus,

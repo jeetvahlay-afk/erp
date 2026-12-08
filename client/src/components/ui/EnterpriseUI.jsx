@@ -1,12 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowDownRight,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
   FileSpreadsheet,
+  Filter,
   Inbox,
   Search,
   Printer,
@@ -586,3 +591,224 @@ export const ToolbarButton = ({ icon: Icon, children, primary = false, danger = 
     {children}
   </button>
 );
+
+export const TABLE_HEAD_ROW_CLASS =
+  'border-b-2 border-slate-200/80 dark:border-slate-700/80 bg-gradient-to-b from-slate-50 to-slate-100/70 dark:from-slate-900/90 dark:to-slate-900/60 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap';
+
+export const useTableSort = (initialKey = '', initialDirection = 'asc') => {
+  const [sortConfig, setSortConfig] = useState({
+    key: initialKey,
+    direction: initialDirection,
+  });
+
+  const onSort = useCallback((key) => {
+    if (!key) return;
+    setSortConfig((prev) => {
+      if (prev.key === key) {
+        return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
+      }
+      return { key, direction: 'asc' };
+    });
+  }, []);
+
+  return { sortConfig, setSortConfig, onSort };
+};
+
+export const sortTableRows = (rows = [], sortConfig = {}, accessors = {}) => {
+  const { key, direction = 'asc' } = sortConfig || {};
+  if (!key || !Array.isArray(rows) || rows.length <= 1) return rows;
+  const getter = accessors[key] || ((row) => row?.[key]);
+  const dir = direction === 'desc' ? -1 : 1;
+
+  return [...rows].sort((a, b) => {
+    const va = getter(a);
+    const vb = getter(b);
+    const emptyA = va === null || va === undefined || va === '';
+    const emptyB = vb === null || vb === undefined || vb === '';
+    if (emptyA && emptyB) return 0;
+    if (emptyA) return 1;
+    if (emptyB) return -1;
+
+    if (va instanceof Date || vb instanceof Date) {
+      const ta = va instanceof Date ? va.getTime() : new Date(va).getTime();
+      const tb = vb instanceof Date ? vb.getTime() : new Date(vb).getTime();
+      return ((Number.isNaN(ta) ? 0 : ta) - (Number.isNaN(tb) ? 0 : tb)) * dir;
+    }
+
+    if (typeof va === 'number' && typeof vb === 'number') {
+      return (va - vb) * dir;
+    }
+
+    return String(va).localeCompare(String(vb), undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    }) * dir;
+  });
+};
+
+export const SortableHeader = ({
+  label,
+  sortKey,
+  sortConfig,
+  onSort,
+  filterValue = '',
+  filterOptions = null,
+  onFilterChange,
+  align = 'left',
+  className = '',
+}) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const handleOutside = (event) => {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleEsc = (event) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [menuOpen]);
+
+  const isSorted = Boolean(sortKey && sortConfig?.key === sortKey);
+  const direction = isSorted ? sortConfig.direction : null;
+  const hasFilters = Array.isArray(filterOptions) && filterOptions.length > 0;
+  const activeOption = hasFilters
+    ? filterOptions.find((opt) => opt.value === filterValue)
+    : null;
+  const defaultFilterVal = hasFilters ? filterOptions[0]?.value : '';
+  const isFiltered = hasFilters && filterValue !== defaultFilterVal && filterValue !== '';
+
+  return (
+    <th
+      ref={containerRef}
+      aria-sort={
+        !sortKey
+          ? undefined
+          : isSorted
+          ? direction === 'asc'
+            ? 'ascending'
+            : 'descending'
+          : 'none'
+      }
+      className={`relative select-none ${align === 'right' ? 'text-right' : 'text-left'} ${className}`.trim()}
+    >
+      <div
+        className={`inline-flex items-center gap-2 ${
+          align === 'right' ? 'justify-end' : 'justify-start'
+        }`}
+      >
+        {sortKey && onSort ? (
+          <button
+            type="button"
+            onClick={() => onSort(sortKey)}
+            className={`group inline-flex items-center gap-1.5 px-2 py-1 -mx-2 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
+              isSorted
+                ? 'bg-blue-50/90 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-800/70'
+            }`}
+            style={
+              isSorted
+                ? {
+                    color: 'var(--erp-primary, #2563eb)',
+                    backgroundColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 10%, transparent)',
+                  }
+                : undefined
+            }
+          >
+            <span>{label}</span>
+            {isSorted ? (
+              direction === 'asc' ? (
+                <ArrowUp size={12} className="shrink-0" />
+              ) : (
+                <ArrowDown size={12} className="shrink-0" />
+              )
+            ) : (
+              <ArrowUpDown
+                size={11}
+                className="shrink-0 text-slate-400 opacity-60 group-hover:opacity-100 transition-opacity"
+              />
+            )}
+          </button>
+        ) : (
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+            {label}
+          </span>
+        )}
+
+        {hasFilters && onFilterChange && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenuOpen((prev) => !prev);
+            }}
+            title={
+              isFiltered
+                ? `Filtered: ${activeOption?.label || filterValue}`
+                : `Filter ${label}`
+            }
+            className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-[11px] font-semibold normal-case tracking-normal transition cursor-pointer shadow-2xs shrink-0 ${
+              isFiltered || menuOpen
+                ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+            style={
+              isFiltered || menuOpen
+                ? {
+                    color: 'var(--erp-primary, #2563eb)',
+                    borderColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 40%, transparent)',
+                    backgroundColor: 'color-mix(in srgb, var(--erp-primary, #2563eb) 10%, white)',
+                  }
+                : undefined
+            }
+          >
+            <Filter size={12} className="shrink-0" />
+            <span className="max-w-[95px] truncate">
+              {isFiltered ? (activeOption?.label || filterValue) : 'All'}
+            </span>
+            <ChevronDown size={11} className={`shrink-0 transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
+          </button>
+        )}
+      </div>
+
+      {hasFilters && menuOpen && (
+        <div
+          className={`absolute top-full mt-1 z-50 min-w-[200px] max-w-[280px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] shadow-lg py-1.5 text-left ${
+            align === 'right' ? 'right-0' : 'left-2'
+          }`}
+        >
+          {filterOptions.map((opt) => {
+            const active = filterValue === opt.value;
+            return (
+              <button
+                key={String(opt.value)}
+                type="button"
+                onClick={() => {
+                  onFilterChange(opt.value);
+                  setMenuOpen(false);
+                }}
+                className={`w-full px-3.5 py-2 text-xs text-left flex items-center justify-between gap-2 transition cursor-pointer ${
+                  active
+                    ? 'font-bold bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                    : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {active && <span className="w-1.5 h-1.5 rounded-full bg-current" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </th>
+  );
+};

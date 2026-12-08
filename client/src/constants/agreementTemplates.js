@@ -4,13 +4,13 @@
  */
 
 export const DOC_TYPES = [
-  { key: "offer", label: "Official Employment Offer Letter", shortLabel: "Offer Letter", category: "onboarding" },
-  { key: "appointment", label: "Formal Employment Appointment Letter", shortLabel: "Appointment Letter", category: "onboarding" },
   { key: "policy", label: "Training & Company Policy", shortLabel: "Policy & Undertaking", category: "onboarding" },
   { key: "assessment", label: "Training Completion Assessment", shortLabel: "Assessment & Approval", category: "onboarding" },
   { key: "salary", label: "Salary, Target & Responsibilities", shortLabel: "Salary & Targets", category: "onboarding" },
-  { key: "revision", label: "Salary & Role Revision Letter", shortLabel: "Revision Letter", category: "onboarding" },
+  { key: "offer", label: "Official Employment Offer Letter", shortLabel: "Offer Letter", category: "onboarding" },
   { key: "nda", label: "Non-Disclosure Agreement (NDA)", shortLabel: "NDA Agreement", category: "compliance", isCompliance: true },
+  { key: "revision", label: "Salary & Role Revision Letter", shortLabel: "Revision Letter", category: "onboarding" },
+  { key: "appointment", label: "Formal Employment Appointment Letter", shortLabel: "Appointment Letter", category: "onboarding" },
   { key: "relieving", label: "Formal Resignation Acceptance & Relieving Letter", shortLabel: "Resignation & Relieving", category: "compliance", isCompliance: true },
   { key: "fnf", label: "Full & Final Settlement (FNF)", shortLabel: "FNF Settlement", category: "compliance", isCompliance: true },
   {

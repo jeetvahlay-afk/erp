@@ -6,7 +6,6 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
-  ChevronDown,
   Clock,
   Download,
   Edit3,
@@ -34,8 +33,12 @@ import {
   Modal,
   PageHeader,
   SearchInput,
+  SortableHeader,
+  sortTableRows,
   StatusBadge,
+  TABLE_HEAD_ROW_CLASS,
   ToolbarButton,
+  useTableSort,
 } from '../components/ui/EnterpriseUI';
 import { getStageKeyForStatus } from '../components/CandidateDetailsModal';
 import PhoneInputField from '../components/PhoneInputField';
@@ -533,6 +536,7 @@ const ManageInterviews = () => {
 
   const [records, setRecords] = useState([]);
   const [joiningSchedules, setJoiningSchedules] = useState([]);
+  const { sortConfig, onSort } = useTableSort('', 'asc');
   const [newSchedule, setNewSchedule] = useState({ date: '', time: '' });
   const [editingScheduleId, setEditingScheduleId] = useState(null);
   const [editingScheduleForm, setEditingScheduleForm] = useState({ date: '', time: '' });
@@ -846,7 +850,7 @@ const ManageInterviews = () => {
 
   // Filter records by current section, active sub-tab, search, and branch
   const filtered = useMemo(() => {
-    return records.filter((record) => {
+    const base = records.filter((record) => {
       const sec = getSectionForRecord(record);
       if (sec !== activeSectionKey) return false;
 
@@ -911,7 +915,21 @@ const ManageInterviews = () => {
         record.remarks,
       ].some((value) => String(value || '').toLowerCase().includes(query));
     });
-  }, [records, activeSectionKey, activeSubTab, branchFilter, search]);
+
+    return sortTableRows(base, sortConfig, {
+      candidate: (r) => r.candidateName || '',
+      phone: (r) => r.phoneNumber || '',
+      postBranch: (r) => `${r.candidatePost || ''} ${r.branch || ''}`,
+      status: (r) => r.status || '',
+      metric: (r) => {
+        if (activeSectionKey === 'assessment') return Number(r.assessmentScore) || 0;
+        if (activeSectionKey === 'training') {
+          return r.trainingStartDate ? new Date(r.trainingStartDate).getTime() : 0;
+        }
+        return r.interviewDate ? new Date(r.interviewDate).getTime() : 0;
+      },
+    });
+  }, [records, activeSectionKey, activeSubTab, branchFilter, search, sortConfig]);
 
   const openCreate = () => {
     setSelected('new');
@@ -1516,8 +1534,8 @@ const ManageInterviews = () => {
       ) : (
         <section className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
 
-        {/* Integrated Filter Toolbar */}
-        <div className="p-3.5 sm:p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+        {/* Integrated Search Toolbar (Branch filter lives in Post & Branch table header) */}
+        <div className="p-3 sm:px-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="w-full sm:max-w-md">
             <SearchInput
               value={search}
@@ -1526,59 +1544,56 @@ const ManageInterviews = () => {
             />
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto self-end sm:self-auto">
-            <div className="relative w-full sm:w-auto">
-              <select
-                className="appearance-none w-full sm:w-auto bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-750 transition focus:outline-none cursor-pointer"
-                value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
-              >
-                <option value="">All Branches</option>
-                {BRANCH_OPTIONS.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                size={13}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-              />
-            </div>
-
-            {(search || branchFilter) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('');
-                  setBranchFilter('');
-                }}
-                className="border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-600 dark:text-slate-300 rounded-xl px-3 py-2 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                title="Reset Filters"
-              >
-                <RotateCcw size={13} className="text-slate-400" />
-                <span>Reset</span>
-              </button>
-            )}
-          </div>
+          {(search || branchFilter) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setBranchFilter('');
+              }}
+              className="border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-600 dark:text-slate-300 rounded-xl px-3 py-2 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer shrink-0"
+              title="Reset Filters"
+            >
+              <RotateCcw size={13} className="text-slate-400" />
+              <span>Reset</span>
+            </button>
+          )}
         </div>
 
         {/* Content Area: Candidates Pipeline Table */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto min-h-[240px]">
           <table className="w-full table-auto text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 text-[10.5px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                <th className="py-2.5 pl-4 pr-2">CANDIDATE</th>
-                <th className="py-2.5 px-2">PHONE</th>
-                <th className="py-2.5 px-2">POST &amp; BRANCH</th>
-                <th className="py-2.5 px-2">STATUS</th>
-                <th className="py-2.5 px-2">
-                  {activeSectionKey === 'training'
-                    ? 'STAGE PROGRESS'
-                    : activeSectionKey === 'assessment'
-                    ? 'SCORE'
-                    : 'SCHEDULE'}
-                </th>
+              <tr className={TABLE_HEAD_ROW_CLASS}>
+                <SortableHeader label="Candidate" sortKey="candidate" sortConfig={sortConfig} onSort={onSort} className="py-2.5 pl-4 pr-2" />
+                <SortableHeader label="Phone" sortKey="phone" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2" />
+                <SortableHeader
+                  label="Post & Branch"
+                  sortKey="postBranch"
+                  sortConfig={sortConfig}
+                  onSort={onSort}
+                  filterValue={branchFilter}
+                  onFilterChange={setBranchFilter}
+                  filterOptions={[
+                    { value: '', label: 'All Branches' },
+                    ...BRANCH_OPTIONS.map((b) => ({ value: b, label: b })),
+                  ]}
+                  className="py-2.5 px-2"
+                />
+                <SortableHeader label="Status" sortKey="status" sortConfig={sortConfig} onSort={onSort} className="py-2.5 px-2" />
+                <SortableHeader
+                  label={
+                    activeSectionKey === 'training'
+                      ? 'Stage Progress'
+                      : activeSectionKey === 'assessment'
+                      ? 'Score'
+                      : 'Schedule'
+                  }
+                  sortKey="metric"
+                  sortConfig={sortConfig}
+                  onSort={onSort}
+                  className="py-2.5 px-2"
+                />
                 <th className="py-2.5 px-2">NOTES</th>
                 <th className="py-2.5 pr-4 pl-2 text-right w-[1%] whitespace-nowrap">ACTIONS</th>
               </tr>

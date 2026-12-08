@@ -11,7 +11,7 @@ const {
   convertCandidateToProbationEmployee,
   checkTrainingDay8Milestones,
   ensureTraineeUserForCandidate,
-  hasCandidateSignedPreJoiningAgreement,
+  getTrainingEligibilityBlockReason,
   isTrainingStageOrStatus,
   isProbationOrJoinedStatus,
 } = require('../services/trainingMilestoneService');
@@ -332,10 +332,10 @@ const updateInterview = asyncHandler(async (req, res) => {
   if (targetIsTraining) {
     const alreadyInTrainingOrBeyond = isTrainingStageOrStatus(existing) || isProbationOrJoinedStatus(existing);
     if (!alreadyInTrainingOrBeyond) {
-      const hasSigned = await hasCandidateSignedPreJoiningAgreement(existing);
-      if (!hasSigned) {
+      const blockReason = await getTrainingEligibilityBlockReason(existing);
+      if (blockReason) {
         throw new AppError(
-          'Candidate must sign the pre-joining agreement before entering 8-day training.',
+          blockReason,
           400,
           'PRE_JOINING_AGREEMENT_REQUIRED',
         );

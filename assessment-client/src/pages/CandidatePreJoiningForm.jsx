@@ -36,6 +36,8 @@ import {
 import apiClient from '../api/client';
 import vahlayLogo from '../assets/vahlay-logo.jpg';
 import { AssessmentWatermark } from './AssessmentPortalHeader';
+import PhoneInputField from '../components/PhoneInputField';
+import { parsePhoneNumber, validatePhoneNumber } from '../constants/countryCodes';
 
 const getApiError = (err, fallback = 'An unexpected error occurred') => {
   return err?.response?.data?.message || err?.response?.data?.error || err?.message || fallback;
@@ -366,8 +368,10 @@ export default function CandidatePreJoiningForm() {
     firstName: '',
     lastName: '',
     email: '',
+    countryCode: '+91',
     phoneNumber: '',
     candidateDOB: '',
+    panNumber: '',
     currentAddress: '',
     sameAsCurrent: false,
     permanentAddress: '',
@@ -375,9 +379,12 @@ export default function CandidatePreJoiningForm() {
     religion: '',
     bloodGroup: 'O+',
     hasMedicalCondition: '',
+    medicalConditionDetails: '',
     requiresEmergencyTreatment: '',
+    emergencyTreatmentDetails: '',
     emergencyContactName: '',
     emergencyContactRelation: '',
+    emergencyCountryCode: '+91',
     emergencyContactPhone: '',
 
     // Step 2: Job Details
@@ -401,6 +408,7 @@ export default function CandidatePreJoiningForm() {
     aadhaarFrontDoc: null,
     aadhaarBackDoc: null,
     panDoc: null,
+    resumeDoc: null,
     termsAccepted: false,
     policiesAccepted: false,
     acceptedPoliciesCount: 0,
@@ -410,12 +418,20 @@ export default function CandidatePreJoiningForm() {
 
   const populateCandidateState = (data) => {
     setCandidate(data);
+    const pre = data.preJoiningData || {};
+    const parsedPersonalPhone = parsePhoneNumber(pre.phoneNumber || data.phoneNumber || '');
+    const parsedEmergencyPhone = parsePhoneNumber(pre.emergencyContactPhone || '');
+
     if (data.preJoiningStatus === 'completed' && data.preJoiningData) {
       setIsSuccess(true);
       setFormData((prev) => ({
         ...prev,
         ...data.preJoiningData,
         email: data.email || prev.email,
+        countryCode: parsedPersonalPhone.countryCode,
+        phoneNumber: parsedPersonalPhone.phoneNumber,
+        emergencyCountryCode: parsedEmergencyPhone.countryCode,
+        emergencyContactPhone: parsedEmergencyPhone.phoneNumber,
       }));
     } else {
       const rawName = String(data.candidateName || '').trim();
@@ -423,19 +439,21 @@ export default function CandidatePreJoiningForm() {
       const fName = parts[0] || '';
       const lName = parts.slice(1).join(' ') || '';
 
-      const pre = data.preJoiningData || {};
       setFormData((prev) => ({
         ...prev,
+        ...pre,
         firstName: pre.firstName || fName,
         lastName: pre.lastName || lName,
         email: data.email || '',
-        phoneNumber: pre.phoneNumber || data.phoneNumber || '',
+        countryCode: parsedPersonalPhone.countryCode,
+        phoneNumber: parsedPersonalPhone.phoneNumber,
+        emergencyCountryCode: parsedEmergencyPhone.countryCode,
+        emergencyContactPhone: parsedEmergencyPhone.phoneNumber,
         candidateDOB: pre.candidateDOB || (data.candidateDOB ? new Date(data.candidateDOB).toISOString().slice(0, 10) : ''),
         currentAddress: pre.currentAddress || data.address || '',
         permanentAddress: pre.permanentAddress || data.address || '',
         positionApplyingFor: pre.positionApplyingFor || data.candidatePost || data.positionAppliedFor || 'Data Analyst',
         branch: pre.branch || data.branch || 'Ahmedabad',
-        ...pre,
       }));
     }
   };
@@ -530,6 +548,12 @@ export default function CandidatePreJoiningForm() {
         const next = { ...prev, [name]: value };
         if (name === 'currentAddress' && prev.sameAsCurrent) {
           next.permanentAddress = value;
+        }
+        if (name === 'hasMedicalCondition' && value === 'No') {
+          next.medicalConditionDetails = '';
+        }
+        if (name === 'requiresEmergencyTreatment' && value === 'No') {
+          next.emergencyTreatmentDetails = '';
         }
         if (name === 'isFirstJob') {
           if (value === 'Yes') {
@@ -626,9 +650,14 @@ export default function CandidatePreJoiningForm() {
       if (!candidateId && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
         errs.email = 'Please enter a valid Email Address.';
       }
-      const phoneDigits = formData.phoneNumber.replace(/\D/g, '');
-      if (phoneDigits.length < 10 || phoneDigits.length > 15) {
-        errs.phoneNumber = 'Please enter a valid 10–15 digit phone number.';
+      const phoneError = validatePhoneNumber(formData.countryCode, formData.phoneNumber);
+      if (phoneError) {
+        errs.phoneNumber = phoneError;
+      }
+      const phoneDigits = String(formData.phoneNumber || '').replace(/\D/g, '');
+      const cleanPan = String(formData.panNumber || '').trim().toUpperCase();
+      if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
+        errs.panNumber = 'Please enter a valid 10-character PAN number (e.g. ABCDE1234F).';
       }
       if (!formData.candidateDOB) {
         errs.candidateDOB = 'Date of Birth is required.';
@@ -647,16 +676,30 @@ export default function CandidatePreJoiningForm() {
       if (!formData.bloodGroup) errs.bloodGroup = 'Blood Group is required.';
       if (!['Yes', 'No'].includes(formData.hasMedicalCondition)) {
         errs.hasMedicalCondition = 'Please select Yes or No for medical conditions.';
+      } else if (formData.hasMedicalCondition === 'Yes' && !String(formData.medicalConditionDetails || '').trim()) {
+        errs.medicalConditionDetails = 'Please mention the medical condition or disease.';
       }
       if (!['Yes', 'No'].includes(formData.requiresEmergencyTreatment)) {
         errs.requiresEmergencyTreatment = 'Please select Yes or No for emergency medical treatment.';
+      } else if (
+        formData.requiresEmergencyTreatment === 'Yes' &&
+        !String(formData.emergencyTreatmentDetails || '').trim()
+      ) {
+        errs.emergencyTreatmentDetails = 'Please provide details of regular medication, precautions, or emergency care required.';
       }
       if (!formData.emergencyContactName.trim()) errs.emergencyContactName = 'Emergency contact name is required.';
       if (!formData.emergencyContactRelation) errs.emergencyContactRelation = 'Please select a relation.';
-      const emDigits = formData.emergencyContactPhone.replace(/\D/g, '');
-      if (emDigits.length < 10 || emDigits.length > 15) {
-        errs.emergencyContactPhone = 'Please enter a valid 10–15 digit emergency contact number.';
-      } else if (phoneDigits && emDigits === phoneDigits) {
+      const emPhoneError = validatePhoneNumber(
+        formData.emergencyCountryCode,
+        formData.emergencyContactPhone
+      );
+      const emDigits = String(formData.emergencyContactPhone || '').replace(/\D/g, '');
+      if (emPhoneError) {
+        errs.emergencyContactPhone = emPhoneError;
+      } else if (
+        phoneDigits &&
+        `${formData.countryCode}${phoneDigits}` === `${formData.emergencyCountryCode}${emDigits}`
+      ) {
         errs.emergencyContactPhone = 'Emergency contact number cannot be the same as your personal phone.';
       }
     }
@@ -708,6 +751,7 @@ export default function CandidatePreJoiningForm() {
         }
         if (!formData.reasonForExit.trim()) errs.reasonForExit = 'Please state your reason for exit.';
       }
+      if (!formData.resumeDoc) errs.resumeDoc = 'Updated Resume / CV document is required.';
       if (!formData.aadhaarFrontDoc) errs.aadhaarFrontDoc = 'Aadhaar front document is required.';
       if (!formData.aadhaarBackDoc) errs.aadhaarBackDoc = 'Aadhaar back document is required.';
       if (!formData.panDoc) errs.panDoc = 'PAN card document is required.';
@@ -746,6 +790,9 @@ export default function CandidatePreJoiningForm() {
         endpoint,
         {
           ...formData,
+          phoneNumber: `${formData.countryCode || '+91'} ${String(formData.phoneNumber || '').replace(/\D/g, '')}`.trim(),
+          emergencyContactPhone: `${formData.emergencyCountryCode || '+91'} ${String(formData.emergencyContactPhone || '').replace(/\D/g, '')}`.trim(),
+          panNumber: String(formData.panNumber || '').trim().toUpperCase(),
           candidateName: `${formData.firstName} ${formData.lastName}`.trim(),
         },
         {
@@ -1149,22 +1196,19 @@ export default function CandidatePreJoiningForm() {
                     )}
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Phone Number *
-                    </label>
-                    <input
-                      type="tel"
-                      name="phoneNumber"
-                      value={formData.phoneNumber}
-                      onChange={handleChange}
-                      placeholder="+91 98765 43210"
-                      className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-slate-900 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
-                    />
-                    {validationErrors.phoneNumber && (
-                      <p className="text-[11px] text-red-600 mt-1">{validationErrors.phoneNumber}</p>
-                    )}
-                  </div>
+                  <PhoneInputField
+                    label="Phone Number"
+                    required
+                    countryCode={formData.countryCode}
+                    phoneNumber={formData.phoneNumber}
+                    onCountryCodeChange={(code) =>
+                      setFormData((prev) => ({ ...prev, countryCode: code }))
+                    }
+                    onPhoneNumberChange={(digits) =>
+                      setFormData((prev) => ({ ...prev, phoneNumber: digits }))
+                    }
+                    error={validationErrors.phoneNumber}
+                  />
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
@@ -1182,7 +1226,7 @@ export default function CandidatePreJoiningForm() {
                     )}
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div>
                     <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                       Email Address *
                     </label>
@@ -1201,6 +1245,29 @@ export default function CandidatePreJoiningForm() {
                     />
                     {validationErrors.email && (
                       <p className="text-[11px] text-red-600 mt-1">{validationErrors.email}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      PAN Card Number *
+                    </label>
+                    <input
+                      type="text"
+                      name="panNumber"
+                      value={formData.panNumber}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          panNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10),
+                        }))
+                      }
+                      maxLength={10}
+                      placeholder="e.g. ABCDE1234F"
+                      className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-slate-900 uppercase font-mono tracking-wider focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
+                    />
+                    {validationErrors.panNumber && (
+                      <p className="text-[11px] text-red-600 mt-1">{validationErrors.panNumber}</p>
                     )}
                   </div>
 
@@ -1350,6 +1417,25 @@ export default function CandidatePreJoiningForm() {
                       {validationErrors.hasMedicalCondition && (
                         <p className="text-[11px] text-red-600 mt-1">{validationErrors.hasMedicalCondition}</p>
                       )}
+                      {formData.hasMedicalCondition === 'Yes' && (
+                        <div className="mt-2.5">
+                          <label className="block text-slate-700 font-medium mb-1">
+                            If yes, please mention the condition <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            name="medicalConditionDetails"
+                            value={formData.medicalConditionDetails}
+                            onChange={handleChange}
+                            placeholder="e.g. Blood Pressure, Diabetes, Asthma, etc."
+                            maxLength={1000}
+                            className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
+                          />
+                          {validationErrors.medicalConditionDetails && (
+                            <p className="text-[11px] text-red-600 mt-1">{validationErrors.medicalConditionDetails}</p>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div>
@@ -1380,6 +1466,25 @@ export default function CandidatePreJoiningForm() {
                       </div>
                       {validationErrors.requiresEmergencyTreatment && (
                         <p className="text-[11px] text-red-600 mt-1">{validationErrors.requiresEmergencyTreatment}</p>
+                      )}
+                      {formData.requiresEmergencyTreatment === 'Yes' && (
+                        <div className="mt-2.5">
+                          <label className="block text-slate-700 font-medium mb-1">
+                            If yes, please provide details <span className="text-red-500">*</span>
+                          </label>
+                          <textarea
+                            name="emergencyTreatmentDetails"
+                            value={formData.emergencyTreatmentDetails}
+                            onChange={handleChange}
+                            rows={2}
+                            maxLength={1000}
+                            placeholder="Please provide details of any regular medication, precautions, or emergency care required..."
+                            className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 resize-y"
+                          />
+                          {validationErrors.emergencyTreatmentDetails && (
+                            <p className="text-[11px] text-red-600 mt-1">{validationErrors.emergencyTreatmentDetails}</p>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1441,20 +1546,19 @@ export default function CandidatePreJoiningForm() {
                       )}
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Contact Number *</label>
-                      <input
-                        type="tel"
-                        name="emergencyContactPhone"
-                        value={formData.emergencyContactPhone}
-                        onChange={handleChange}
-                        placeholder="e.g. +91 98765 43210"
-                        className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-500 transition"
-                      />
-                      {validationErrors.emergencyContactPhone && (
-                        <p className="text-[11px] text-red-600 mt-1">{validationErrors.emergencyContactPhone}</p>
-                      )}
-                    </div>
+                    <PhoneInputField
+                      label="Contact Number"
+                      required
+                      countryCode={formData.emergencyCountryCode}
+                      phoneNumber={formData.emergencyContactPhone}
+                      onCountryCodeChange={(code) =>
+                        setFormData((prev) => ({ ...prev, emergencyCountryCode: code }))
+                      }
+                      onPhoneNumberChange={(digits) =>
+                        setFormData((prev) => ({ ...prev, emergencyContactPhone: digits }))
+                      }
+                      error={validationErrors.emergencyContactPhone}
+                    />
                   </div>
                 </div>
 
@@ -1929,6 +2033,35 @@ export default function CandidatePreJoiningForm() {
                   </h4>
 
                   <div className="space-y-3 text-xs">
+                    {/* Updated Resume / CV */}
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                        Upload Your Updated Resume / CV *
+                      </label>
+                      <div className="border border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-lg p-4 text-center cursor-pointer transition relative">
+                        <input
+                          type="file"
+                          accept={DOCUMENT_FILE_ACCEPT}
+                          onChange={(e) => handleFileUpload('resumeDoc', e.target.files?.[0])}
+                          className="absolute inset-0 opacity-0 cursor-pointer"
+                        />
+                        <div className="flex items-center justify-center gap-3">
+                          <Upload className="text-blue-500" size={18} />
+                          <div className="text-left">
+                            <p className="font-semibold text-slate-800 text-xs">
+                              {formData.resumeDoc
+                                ? formData.resumeDoc.fileName
+                                : 'Click to upload PDF, DOC, or image'}
+                            </p>
+                            <p className="text-[10px] text-slate-400">Updated copy of your latest resume / CV</p>
+                          </div>
+                        </div>
+                      </div>
+                      {validationErrors.resumeDoc && (
+                        <p className="text-[11px] text-red-600 mt-1">{validationErrors.resumeDoc}</p>
+                      )}
+                    </div>
+
                     {/* Aadhaar Front */}
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
