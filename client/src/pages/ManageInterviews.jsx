@@ -47,6 +47,7 @@ import {
   getCandidateRosterBadge,
   isPreJoiningEligible,
 } from '../lib/recruitmentLifecycle';
+import { getAssessmentPortalUrl } from '../lib/portalUrls';
 
 const BRANCH_OPTIONS = [
   'Ahmedabad',
@@ -1054,11 +1055,7 @@ const ManageInterviews = () => {
               <ToolbarButton
                 icon={Link2}
                 onClick={() => {
-                  const base = (
-                    import.meta.env.VITE_ASSESSMENT_PORTAL_URL ||
-                    `${window.location.protocol}//${window.location.hostname}:5174`
-                  ).replace(/\/$/, '');
-                  const url = `${base}/register`;
+                  const url = getAssessmentPortalUrl('/register');
                   navigator.clipboard.writeText(url);
                   feedback.success(`Assessment link copied: ${url}`);
                 }}

@@ -1,6 +1,7 @@
 import { useLocation } from 'react-router-dom';
 import { CheckCircle2, FileCheck2, Mail, MapPin, Briefcase, ShieldCheck, Clock } from 'lucide-react';
 import { AssessmentWatermark } from './AssessmentPortalHeader';
+import vahlayLogo from '../assets/vahlay-logo.jpg';
 
 export default function PreJoiningThankYou() {
   const { state } = useLocation();
@@ -22,7 +23,7 @@ export default function PreJoiningThankYou() {
         <div className="bg-white rounded-[var(--erp-radius,10px)] shadow-xs border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <img
-              src="/vahlay-logo.jpg"
+              src={vahlayLogo || '/vahlay-logo.jpg'}
               alt="Vahlay Consulting"
               className="w-11 h-11 object-contain rounded-lg shadow-xs ring-2 ring-slate-200 bg-white shrink-0"
               onError={(e) => {

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
@@ -48,26 +48,37 @@ import WorkReportDetails from './pages/WorkReportDetails';
 import Forbidden from './pages/errors/Forbidden';
 import NotFound from './pages/errors/NotFound';
 import { ADMIN_ROLES, HR_ROLES, RECRUITMENT_ROLES } from './lib/access';
+import { getCandidatePortalRedirectUrl } from './lib/portalUrls';
 
-const CandidatePortalRedirect = ({ stripAssessmentPrefix = false, label = 'Candidate Portal' }) => {
+const CandidatePortalRedirect = ({ label = 'Candidate Portal' }) => {
+  const [unavailable, setUnavailable] = useState(false);
+
   useEffect(() => {
-    const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-    const configuredUrl = String(import.meta.env.VITE_ASSESSMENT_PORTAL_URL || '').trim();
-    const useConfigured = Boolean(configuredUrl && (isLocalHost || !/localhost|127\.0\.0\.1/i.test(configuredUrl)));
-    const portalUrl = (
-      useConfigured
-        ? configuredUrl
-        : isLocalHost
-          ? `${window.location.protocol}//${window.location.hostname}:5174`
-          : window.location.origin
-    ).replace(/\/$/, '');
-    const rawPath = window.location.pathname;
-    const isSameOrigin = portalUrl === window.location.origin;
-    const path = isSameOrigin
-      ? (rawPath === '/assessment' ? '/assessment/register' : rawPath)
-      : (stripAssessmentPrefix ? rawPath.replace(/^\/assessment/, '') || '/register' : rawPath);
-    window.location.href = `${portalUrl}${path}${window.location.search}`;
-  }, [stripAssessmentPrefix]);
+    const { targetUrl, shouldRedirect } = getCandidatePortalRedirectUrl(
+      window.location.pathname,
+      window.location.search
+    );
+    if (shouldRedirect) {
+      window.location.replace(targetUrl);
+    } else {
+      setUnavailable(true);
+    }
+  }, []);
+
+  if (unavailable) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900 p-4">
+        <div className="text-center space-y-2 max-w-sm">
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+            {label} is unavailable on this route
+          </p>
+          <p className="text-xs text-slate-500">
+            Please contact HR for an updated portal link.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900">
@@ -90,8 +101,8 @@ const App = () => (
     <Route path="/pre-joining" element={<CandidatePortalRedirect label="Pre-Joining Portal" />} />
     <Route path="/multistepform/*" element={<CandidatePortalRedirect label="Pre-Joining Portal" />} />
     <Route path="/multistepform" element={<CandidatePortalRedirect label="Pre-Joining Portal" />} />
-    <Route path="/assessment/*" element={<CandidatePortalRedirect stripAssessmentPrefix label="Candidate Assessment Portal" />} />
-    <Route path="/assessment" element={<CandidatePortalRedirect stripAssessmentPrefix label="Candidate Assessment Portal" />} />
+    <Route path="/assessment/*" element={<CandidatePortalRedirect label="Candidate Assessment Portal" />} />
+    <Route path="/assessment" element={<CandidatePortalRedirect label="Candidate Assessment Portal" />} />
 
     <Route element={<ProtectedRoute />}>
       <Route element={<Layout />}>

@@ -44,6 +44,11 @@ if (cookieSameSite === 'none' && !cookieSecure) {
   throw new Error('COOKIE_SECURE must be true when COOKIE_SAME_SITE is none');
 }
 
+const trustProxy =
+  process.env.TRUST_PROXY !== undefined
+    ? process.env.TRUST_PROXY === 'true'
+    : nodeEnv === 'production';
+
 const env = Object.freeze({
   nodeEnv,
   isProduction: nodeEnv === 'production',
@@ -56,7 +61,8 @@ const env = Object.freeze({
   bcryptRounds: Math.min(Math.max(asNumber(process.env.BCRYPT_ROUNDS, 12), 10), 14),
   corsOrigins,
   appBaseUrl: process.env.APP_BASE_URL || corsOrigins[0],
-  trustProxy: process.env.TRUST_PROXY === 'true',
+  assessmentPortalUrl: process.env.ASSESSMENT_PORTAL_URL || '',
+  trustProxy,
   requestBodyLimit: process.env.REQUEST_BODY_LIMIT || '1mb',
   uploadMaxBytes: asNumber(process.env.UPLOAD_MAX_BYTES, 5 * 1024 * 1024),
   shiftDayCutoffHour: Math.min(Math.max(asNumber(process.env.SHIFT_DAY_CUTOFF_HOUR, 10), 0), 23),

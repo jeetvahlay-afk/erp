@@ -19,9 +19,11 @@ COPY assessment-client ./assessment-client
 ARG VITE_API_URL=""
 ARG VITE_API_BASE_URL=""
 ARG VITE_ASSESSMENT_API_KEY=""
+ARG VITE_ASSESSMENT_PORTAL_URL=""
 ENV VITE_API_URL=$VITE_API_URL \
     VITE_API_BASE_URL=$VITE_API_BASE_URL \
-    VITE_ASSESSMENT_API_KEY=$VITE_ASSESSMENT_API_KEY
+    VITE_ASSESSMENT_API_KEY=$VITE_ASSESSMENT_API_KEY \
+    VITE_ASSESSMENT_PORTAL_URL=$VITE_ASSESSMENT_PORTAL_URL
 
 RUN npm --prefix client run build \
   && npm --prefix assessment-client run build \
@@ -33,6 +35,7 @@ RUN mkdir -p server/uploads/leaves server/uploads/avatars server/uploads/chat \
 USER node
 
 ENV NODE_ENV=production
+ENV TRUST_PROXY=true
 ENV PORT=5173
 
 EXPOSE 5173

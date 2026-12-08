@@ -72,6 +72,7 @@ import {
   getUserRosterBadge,
   isPreJoiningEligible,
 } from '../lib/recruitmentLifecycle';
+import { getPreJoiningPortalUrl } from '../lib/portalUrls';
 
 const DEFAULT_ORGANIZATION = 'Vahlay Consulting Inc.';
 
@@ -2315,7 +2316,7 @@ export default function AgreementModule({
   };
 
   const handleCopyPreJoiningLink = (candId) => {
-    const url = `${window.location.origin}/pre-joining/${candId}`;
+    const url = getPreJoiningPortalUrl(candId);
     navigator.clipboard.writeText(url);
     setCopiedPreJoiningId(candId);
     feedback.success('Pre-joining link copied to clipboard!');

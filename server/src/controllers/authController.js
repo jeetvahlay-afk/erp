@@ -11,6 +11,7 @@ const AppError = require('../utils/AppError');
 const pick = require('../utils/pick');
 const validators = require('../validation/validators');
 const { writeAuditLog } = require('../services/auditService');
+const { resolvePublicAppBaseUrl } = require('../utils/publicUrl');
 const { permissionsForRoutes, sanitizeRoutes } = require('../utils/routePermissions');
 const { sendSystemEmail } = require('../services/mailService');
 const {
@@ -335,7 +336,7 @@ const forgotPassword = asyncHandler(async (req, res) => {
     const token = crypto.randomBytes(32).toString('base64url');
     await User.updateOne({ _id: user._id }, { $set: { passwordResetTokenHash: crypto.createHash('sha256').update(token).digest('hex'), passwordResetExpiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
     try {
-      const link = new URL('/reset-password', env.appBaseUrl); link.searchParams.set('token', token);
+      const link = new URL('/reset-password', resolvePublicAppBaseUrl(req)); link.searchParams.set('token', token);
       await sendSystemEmail({ to: user.email, routeKey: 'system', subject: '[TeamHub ERP] Reset your password', text: `A password reset was requested for your TeamHub ERP account.\n\nReset your password within 30 minutes: ${link}\n\nIf you did not request this, ignore this email.` });
     } catch (error) {
       logger.error('Password reset email delivery failed', { userId: user._id, error: error.message });

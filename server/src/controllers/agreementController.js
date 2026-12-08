@@ -14,6 +14,10 @@ const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
 const { sendStoredFile } = require('../models/shared/storedFileSchema');
 const { writeAuditLog } = require('../services/auditService');
+const {
+  resolvePreJoiningUrl,
+  resolveAgreementSigningUrl,
+} = require('../utils/publicUrl');
 const { dispatchNotifications, dispatchToActiveRoles } = require('../services/notificationService');
 const { addEmailJob } = require('../queues/emailQueue');
 const {
@@ -475,8 +479,7 @@ const createOrUpdateAgreement = asyncHandler(async (req, res) => {
     candidateName: cleanName,
   });
 
-  const appBase = process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`;
-  const signingUrl = `${appBase}/candidate-agreement/${agreement._id}`;
+  const signingUrl = resolveAgreementSigningUrl(req, agreement._id);
 
   let emailSent = false;
   let emailError = '';
@@ -657,8 +660,7 @@ const resendAgreementEmail = asyncHandler(async (req, res) => {
     throw new AppError('Candidate email address is missing for this agreement.', 400, 'EMAIL_REQUIRED');
   }
 
-  const appBase = process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`;
-  const signingUrl = `${appBase}/candidate-agreement/${agreement._id}`;
+  const signingUrl = resolveAgreementSigningUrl(req, agreement._id);
 
   const mailResult = await sendAgreementDispatchEmail({
     agreement,
@@ -1280,8 +1282,7 @@ const sendPreJoiningEmailHandler = asyncHandler(async (req, res) => {
     throw new AppError('Candidate email address is missing or invalid.', 400, 'EMAIL_REQUIRED');
   }
 
-  const appBase = process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`;
-  const formUrl = `${appBase}/pre-joining/${candidate._id}`;
+  const formUrl = resolvePreJoiningUrl(req, candidate._id);
 
   const mailResult = await sendPreJoiningDispatchEmail({
     candidate,
