@@ -1116,13 +1116,13 @@ const ManageInterviews = () => {
                   icon={Upload}
                   onClick={() => setImportModalState({ open: true, mode: 'csv' })}
                 >
-                  Import CSV
+                CSV
                 </ToolbarButton>
                 <ToolbarButton
                   icon={FileSpreadsheet}
                   onClick={() => setImportModalState({ open: true, mode: 'excel' })}
                 >
-                  Import Excel
+               Excel
                 </ToolbarButton>
               </>
             )}
@@ -1133,7 +1133,7 @@ const ManageInterviews = () => {
                   downloadCsv(`recruitment-${activeSectionKey}-candidates.csv`, filtered)
                 }
               >
-                Export CSV
+              CSV
               </ToolbarButton>
             )}
             {activeSectionKey !== 'agreements' && activeSectionKey !== 'training' && activeSectionKey !== 'joining-schedule' && (
