@@ -95,7 +95,7 @@ const SECTIONS = {
     tabs: [
       { id: 'pre-joining', label: 'Pre-Joining' },
       { id: 'studio', label: 'Agreements Studio' },
-      { id: 'vault', label: 'Signed Vault' },
+      { id: 'reporting-policy', label: 'Reporting & Policy' },
     ],
   },
   training: {
@@ -543,6 +543,7 @@ const ManageInterviews = () => {
   const [savingSchedules, setSavingSchedules] = useState(false);
   const [agreementsVaultCount, setAgreementsVaultCount] = useState(0);
   const [staffUsersCount, setStaffUsersCount] = useState(0);
+  const [reportingPolicyContext, setReportingPolicyContext] = useState(null);
   const [search, setSearch] = useState('');
   const [branchFilter, setBranchFilter] = useState('');
   const [selected, setSelected] = useState(null);
@@ -692,13 +693,17 @@ const ManageInterviews = () => {
 
   const loadAgreementsCount = async () => {
     try {
-      const [agRes, usersRes] = await Promise.all([
-        api.get('/api/agreements'),
+      const [agRes, usersRes, policyRes] = await Promise.all([
+        api.get('/api/agreements').catch(() => ({ data: [] })),
         api.get('/api/users').catch(() => ({ data: [] })),
+        api.get('/api/agreements/reporting-policy/context').catch(() => ({ data: null })),
       ]);
       const list = asArray(agRes.data);
       setAgreementsVaultCount(list.filter((a) => a.status === 'signed' || a.candidateHasSigned).length);
       setStaffUsersCount(asArray(usersRes.data).length);
+      if (policyRes?.data) {
+        setReportingPolicyContext(policyRes.data);
+      }
     } catch {
       // ignore
     }
@@ -786,14 +791,19 @@ const ManageInterviews = () => {
       Discontinued: 0,
       // Agreements
       'pre-joining': 0,
-      studio:
-        staffUsersCount +
-        records.filter(
-          (r) =>
-            r.preJoiningStatus === 'completed' &&
-            !r.convertedUserId &&
-            getCandidateRosterBadge(r).key !== 'employee'
-        ).length,
+      studio: reportingPolicyContext?.isReportingManagerScoped
+        ? (reportingPolicyContext.assignedUsers?.length || 0) +
+          (reportingPolicyContext.assignedCandidates?.filter(
+            (c) => !reportingPolicyContext.assignedUsers?.some((u) => String(u._id) === String(c.convertedUserId))
+          ).length || 0)
+        : staffUsersCount +
+          records.filter(
+            (r) =>
+              r.preJoiningStatus === 'completed' &&
+              !r.convertedUserId &&
+              getCandidateRosterBadge(r).key !== 'employee'
+          ).length,
+      'reporting-policy': reportingPolicyContext?.trainees?.length || 0,
       vault: agreementsVaultCount,
     };
 
@@ -846,7 +856,25 @@ const ManageInterviews = () => {
     });
 
     return result;
-  }, [records, agreementsVaultCount, staffUsersCount]);
+  }, [records, agreementsVaultCount, staffUsersCount, reportingPolicyContext]);
+
+  const visibleSectionTabs = useMemo(() => {
+    const baseTabs = currentSection.tabs || [];
+    if (activeSectionKey !== 'agreements') return baseTabs;
+    if (reportingPolicyContext?.isReportingManagerScoped) {
+      return baseTabs.filter((t) => t.id === 'studio');
+    }
+    if (reportingPolicyContext && !reportingPolicyContext.canManageReportingPolicy) {
+      return baseTabs.filter((t) => t.id !== 'reporting-policy');
+    }
+    return baseTabs;
+  }, [currentSection, activeSectionKey, reportingPolicyContext]);
+
+  useEffect(() => {
+    if (visibleSectionTabs.length && !visibleSectionTabs.some((t) => t.id === activeSubTab)) {
+      setActiveSubTab(visibleSectionTabs[0].id);
+    }
+  }, [visibleSectionTabs, activeSubTab]);
 
   // Filter records by current section, active sub-tab, search, and branch
   const filtered = useMemo(() => {
@@ -1081,7 +1109,8 @@ const ManageInterviews = () => {
                 Copy Assessment Link
               </ToolbarButton>
             )}
-            {['daily', 'assessment', 'agreements', 'interview'].includes(activeSectionKey) && (
+            {['daily', 'assessment', 'agreements', 'interview'].includes(activeSectionKey) &&
+              !(activeSectionKey === 'agreements' && reportingPolicyContext?.isReportingManagerScoped) && (
               <>
                 <ToolbarButton
                   icon={Upload}
@@ -1124,9 +1153,9 @@ const ManageInterviews = () => {
       </PageHeader>
 
       {/* 2. Pipeline Subtabs with Clean Underline Indicator */}
-      {currentSection.tabs.length > 0 && (
+      {visibleSectionTabs.length > 0 && (
         <div className="flex items-center flex-wrap gap-x-6 gap-y-2 border-b border-slate-200 dark:border-slate-800 pt-1">
-        {currentSection.tabs.map((tab) => {
+        {visibleSectionTabs.map((tab) => {
           const isActive = activeSubTab === tab.id;
           const count = counts[tab.id] ?? 0;
           return (

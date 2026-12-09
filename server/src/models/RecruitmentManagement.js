@@ -235,6 +235,7 @@ const recruitmentManagementSchema = new mongoose.Schema(
     probation3MonthNotifiedAt: { type: Date },
     probation3MonthDecision: { type: String, enum: ['Pending', 'Official', 'Extended', 'Terminated'], default: 'Pending' },
     convertedUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
+    reportingManager: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     reference: { type: String, trim: true, maxlength: 150 },
     salaryStructure: { type: String, trim: true, maxlength: 500 },
     incentiveStructure: { type: String, trim: true, maxlength: 500 },

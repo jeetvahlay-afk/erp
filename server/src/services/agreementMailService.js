@@ -2,6 +2,14 @@ const env = require('../config/env');
 const { sendSystemEmail } = require('./mailService');
 const logger = require('../utils/logger');
 
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 /**
  * Builds standard header for Vahlay Consulting branded emails
  */
@@ -521,9 +529,263 @@ Vahlay Consulting Inc. · Human Resources & Corporate Governance
   }
 };
 
+/**
+ * SEND WAY: Dispatches an automatic onboarding welcome & confirmation email when a candidate submits their pre-joining dossier
+ */
+const sendPreJoiningWelcomeEmail = async ({ candidate, formUrl }) => {
+  const recipientEmail = String(candidate?.email || '').trim().toLowerCase();
+  if (!recipientEmail || !recipientEmail.includes('@')) {
+    logger.warn('Skipping pre-joining welcome email: no valid recipient email provided', {
+      candidateId: candidate?._id,
+      recipientEmail,
+    });
+    return { ok: false, error: 'Recipient email is missing or invalid' };
+  }
+
+  const candidateName = String(candidate?.candidateName || 'Valued Candidate').trim();
+  const jobTitle = String(
+    candidate?.candidatePost ||
+      candidate?.positionAppliedFor ||
+      candidate?.preJoiningData?.positionApplyingFor ||
+      'Associate'
+  ).trim();
+  const rawPreferredJoining =
+    candidate?.preJoiningData?.preferredJoiningDate || candidate?.joiningDateProvided || '';
+  const preferredJoining = rawPreferredJoining
+    ? String(rawPreferredJoining).slice(0, 10)
+    : 'To Be Confirmed';
+  const rawSubmittedAt = candidate?.preJoiningCompletedAt || candidate?.preJoiningData?.submittedAt || new Date();
+  const submissionDate = new Date(rawSubmittedAt).toISOString().slice(0, 10);
+  const targetUrl = formUrl || `${env.appBaseUrl}/pre-joining/${candidate._id}`;
+
+  const safeName = escapeHtml(candidateName);
+  const safeEmail = escapeHtml(recipientEmail);
+  const safePosition = escapeHtml(jobTitle);
+  const safePreferredJoining = escapeHtml(preferredJoining);
+  const safeSubmissionDate = escapeHtml(submissionDate);
+  const safeTargetUrl = escapeHtml(targetUrl);
+
+  const subject = `Welcome to Vahlay Consulting Inc. — Onboarding Formalities Received (${candidateName})`;
+
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9; padding: 28px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; background-color: #ffffff; border-radius: 14px; border: 1px solid #e2e8f0; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06); overflow: hidden;">
+          <!-- Crimson Header -->
+          <tr>
+            <td style="background: linear-gradient(135deg, #991b1b 0%, #b91c1c 100%); background-color: #991b1b; padding: 28px 32px; text-align: center;">
+              <div style="display: inline-block; padding: 5px 14px; background-color: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 999px; color: #ffffff; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.4px; margin-bottom: 12px;">
+                OFFICIAL ONBOARDING CONFIRMATION
+              </div>
+              <h1 style="color: #ffffff; font-size: 22px; font-weight: 800; margin: 0 0 6px 0; letter-spacing: 0.2px;">
+                Vahlay Consulting Inc.
+              </h1>
+              <p style="color: #fecaca; font-size: 12px; margin: 0; font-weight: 500;">
+                Global Consulting &amp; Technology Solutions
+              </p>
+            </td>
+          </tr>
+
+          <!-- Main Body -->
+          <tr>
+            <td style="padding: 30px 32px 24px 32px;">
+              <h2 style="color: #0f172a; font-size: 18px; font-weight: 700; margin: 0 0 14px 0;">
+                Dear ${safeName},
+              </h2>
+
+              <p style="color: #334155; font-size: 14px; line-height: 1.65; margin: 0 0 14px 0;">
+                We are thrilled to welcome you to the <strong>Vahlay Consulting</strong> family! Thank you for taking the time to complete your candidate onboarding and registration process.
+              </p>
+
+              <p style="color: #334155; font-size: 14px; line-height: 1.65; margin: 0 0 22px 0;">
+                This email confirms that your <strong>joining formalities, profile registration, and documents have been received successfully</strong> by our Human Resources department.
+              </p>
+
+              <!-- Application Overview Box -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fff5f5; border: 1px solid #fecaca; border-radius: 10px; margin: 0 0 24px 0;">
+                <tr>
+                  <td style="padding: 18px 20px;">
+                    <div style="color: #991b1b; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px;">
+                      APPLICATION OVERVIEW
+                    </div>
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 13px;">
+                      <tr>
+                        <td style="padding: 5px 0; color: #64748b; width: 155px; font-weight: 500;">Candidate Name:</td>
+                        <td style="padding: 5px 0; color: #0f172a; font-weight: 700;">${safeName}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 5px 0; color: #64748b; font-weight: 500;">Registered Email:</td>
+                        <td style="padding: 5px 0; color: #0f172a; font-weight: 600;">${safeEmail}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 5px 0; color: #64748b; font-weight: 500;">Position Applied:</td>
+                        <td style="padding: 5px 0; color: #b91c1c; font-weight: 700;">${safePosition}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 5px 0; color: #64748b; font-weight: 500;">Preferred Joining:</td>
+                        <td style="padding: 5px 0; color: #0f172a; font-weight: 600;">${safePreferredJoining}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 5px 0; color: #64748b; font-weight: 500;">Submission Date:</td>
+                        <td style="padding: 5px 0; color: #0f172a; font-weight: 600;">${safeSubmissionDate}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 6px 0 2px 0; color: #64748b; font-weight: 500;">Submission Status:</td>
+                        <td style="padding: 6px 0 2px 0;">
+                          <span style="display: inline-block; padding: 3px 10px; background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0; border-radius: 999px; font-size: 11px; font-weight: 700;">
+                            &#10003; Formalities Received &amp; Logged
+                          </span>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- What Happens Next -->
+              <div style="color: #0f172a; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; margin: 0 0 14px 0;">
+                WHAT HAPPENS NEXT?
+              </div>
+
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 20px 0;">
+                <tr>
+                  <td valign="top" style="width: 30px; padding-bottom: 14px;">
+                    <div style="width: 22px; height: 22px; border-radius: 50%; background-color: #991b1b; color: #ffffff; font-size: 11px; font-weight: 700; text-align: center; line-height: 22px;">1</div>
+                  </td>
+                  <td valign="top" style="padding-bottom: 14px;">
+                    <div style="color: #0f172a; font-size: 13px; font-weight: 700; margin-bottom: 2px;">Document Verification</div>
+                    <div style="color: #475569; font-size: 12px; line-height: 1.5;">Our compliance and onboarding team will review your submitted credentials and verification details.</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td valign="top" style="width: 30px; padding-bottom: 14px;">
+                    <div style="width: 22px; height: 22px; border-radius: 50%; background-color: #991b1b; color: #ffffff; font-size: 11px; font-weight: 700; text-align: center; line-height: 22px;">2</div>
+                  </td>
+                  <td valign="top" style="padding-bottom: 14px;">
+                    <div style="color: #0f172a; font-size: 13px; font-weight: 700; margin-bottom: 2px;">HR Introduction &amp; Briefing</div>
+                    <div style="color: #475569; font-size: 12px; line-height: 1.5;">A representative from our HR team will reach out directly with your schedule, orientation guidelines, and next steps.</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td valign="top" style="width: 30px;">
+                    <div style="width: 22px; height: 22px; border-radius: 50%; background-color: #991b1b; color: #ffffff; font-size: 11px; font-weight: 700; text-align: center; line-height: 22px;">3</div>
+                  </td>
+                  <td valign="top">
+                    <div style="color: #0f172a; font-size: 13px; font-weight: 700; margin-bottom: 2px;">Training &amp; Program Onboarding</div>
+                    <div style="color: #475569; font-size: 12px; line-height: 1.5;">You will receive all instructions regarding your 8-day structured training and performance evaluation program.</div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Policy Reminder Box -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; border-radius: 8px; margin: 0 0 24px 0;">
+                <tr>
+                  <td style="padding: 14px 16px;">
+                    <div style="color: #92400e; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 4px;">
+                      IMPORTANT COMPANY POLICY REMINDER
+                    </div>
+                    <p style="color: #78350f; font-size: 12px; line-height: 1.55; margin: 0;">
+                      Total Shift Duration is 9.5 hours (8.5 working hours with 1 hour break). In accordance with company policy, personal mobile phones are strictly restricted during active work hours on office premises.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- CTA Button -->
+              <div style="text-align: center; margin: 24px 0 8px 0;">
+                <a href="${safeTargetUrl}" target="_blank" style="display: inline-block; background-color: #991b1b; color: #ffffff; font-size: 13px; font-weight: 700; text-decoration: none; padding: 13px 26px; border-radius: 8px; box-shadow: 0 2px 6px rgba(153, 27, 27, 0.25);">
+                  View Your Candidate Profile &amp; Onboarding Dossier
+                </a>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Support Footer -->
+          <tr>
+            <td style="background-color: #f8fafc; padding: 20px 32px; border-top: 1px solid #e2e8f0;">
+              <div style="color: #0f172a; font-size: 12px; font-weight: 700; margin-bottom: 4px;">
+                Need Assistance or Have Questions?
+              </div>
+              <p style="color: #64748b; font-size: 11px; line-height: 1.5; margin: 0 0 6px 0;">
+                Our HR support team is here to help you throughout your onboarding journey.
+              </p>
+              <p style="color: #334155; font-size: 11px; line-height: 1.5; margin: 0;">
+                <strong>Email:</strong> info@vahlayconsulting.com<br/>
+                <strong>Phone:</strong> +91-79-4848-2542
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+`;
+
+  const text = `
+OFFICIAL ONBOARDING CONFIRMATION — VAHLAY CONSULTING INC.
+Welcome to Vahlay Consulting Inc., ${candidateName}!
+
+This email confirms that your joining formalities, profile registration, and documents have been received successfully by our Human Resources department.
+
+APPLICATION OVERVIEW:
+- Candidate Name: ${candidateName}
+- Registered Email: ${recipientEmail}
+- Position Applied: ${jobTitle}
+- Preferred Joining: ${preferredJoining}
+- Submission Date: ${submissionDate}
+- Submission Status: Formalities Received & Logged
+
+WHAT HAPPENS NEXT:
+1. Document Verification: Our compliance and onboarding team will review your submitted credentials and verification details.
+2. HR Introduction & Briefing: A representative from our HR team will reach out directly with your schedule, orientation guidelines, and next steps.
+3. Training & Program Onboarding: You will receive all instructions regarding your 8-day structured training and performance evaluation program.
+
+IMPORTANT COMPANY POLICY REMINDER:
+Total Shift Duration is 9.5 hours (8.5 working hours with 1 hour break). In accordance with company policy, personal mobile phones are strictly restricted during active work hours on office premises.
+
+View Your Candidate Profile & Onboarding Dossier:
+${targetUrl}
+
+Need Assistance? Email info@vahlayconsulting.com | Phone: +91-79-4848-2542
+`;
+
+  try {
+    const result = await sendSystemEmail({
+      to: recipientEmail,
+      routeKey: 'agreements',
+      subject,
+      text,
+      html,
+    });
+    logger.info(`Pre-joining welcome email sent via SMTP to ${recipientEmail}`, {
+      candidateId: candidate._id,
+      messageId: result?.messageId,
+    });
+    return { ok: true, messageId: result?.messageId };
+  } catch (err) {
+    logger.error(`Failed to send pre-joining welcome email via SMTP to ${recipientEmail}`, {
+      candidateId: candidate._id,
+      error: err.message,
+    });
+    return { ok: false, error: err.message };
+  }
+};
+
 module.exports = {
   sendAgreementDispatchEmail,
   sendAgreementSignedConfirmationToRecipient,
   sendAgreementSignedAlertToHR,
   sendPreJoiningDispatchEmail,
+  sendPreJoiningWelcomeEmail,
 };

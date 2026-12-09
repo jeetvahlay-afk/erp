@@ -356,7 +356,11 @@ const ManageWorkReports = () => {
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredTasks.map((task) => (
-                  <tr key={task._id} className="hover:bg-slate-50/80 transition-colors">
+                  <tr
+                    key={task._id}
+                    onClick={() => task.assignee?._id && navigate(`/work-reports/${task.assignee._id}`)}
+                    className={`hover:bg-slate-50/80 transition-colors ${task.assignee?._id ? 'cursor-pointer' : ''}`}
+                  >
                     <td className="py-2.5 pl-4 sm:pl-5 pr-2.5">
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -424,7 +428,7 @@ const ManageWorkReports = () => {
                         <span className="text-slate-400">No deadline</span>
                       )}
                     </td>
-                    <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
+                    <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                       {task.assignee?._id && (
                         <button
                           type="button"

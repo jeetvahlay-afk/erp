@@ -25,6 +25,7 @@ const {
   sendAgreementSignedConfirmationToRecipient,
   sendAgreementSignedAlertToHR,
   sendPreJoiningDispatchEmail,
+  sendPreJoiningWelcomeEmail,
 } = require('../services/agreementMailService');
 const {
   ensureTraineeUserForCandidate,
@@ -39,6 +40,40 @@ const {
   isSameDepartment,
   isTargetUserInDepartmentScope,
 } = require('../utils/departmentScope');
+const { getReportingManagerScope } = require('../services/reportingPolicyService');
+
+const buildReportingScopeClause = (scope) => {
+  if (!scope?.isReportingManagerScoped) return null;
+  const orTargets = [];
+  if (scope.assignedTraineeUserIds.length) {
+    orTargets.push({ employee: { $in: scope.assignedTraineeUserIds } });
+  }
+  if (scope.assignedTraineeCandidateIds.length) {
+    orTargets.push({ candidate: { $in: scope.assignedTraineeCandidateIds } });
+  }
+  if (!orTargets.length || !scope.allowedTemplateIds.length) {
+    return { _id: null };
+  }
+  return {
+    $and: [{ $or: orTargets }, { templateId: { $in: scope.allowedTemplateIds } }],
+  };
+};
+
+const assertTargetInReportingScope = (scope, { employeeId, candidateId, templateId } = {}) => {
+  if (!scope?.isReportingManagerScoped) return;
+  const empMatch = employeeId && scope.assignedTraineeUserIds.includes(String(employeeId));
+  const candMatch = candidateId && scope.assignedTraineeCandidateIds.includes(String(candidateId));
+  if (!empMatch && !candMatch) {
+    throw new AppError('You can only access agreements for trainees assigned to you', 403, 'FORBIDDEN');
+  }
+  if (templateId && !scope.allowedTemplateIds.includes(String(templateId))) {
+    throw new AppError(
+      `Your reporting manager policy only permits access to the first ${scope.agreementLimit} agreements`,
+      403,
+      'AGREEMENT_LIMIT_EXCEEDED'
+    );
+  }
+};
 
 const agreementDepartmentFilter = (reqUser) => {
   if (isSelfScopedUser(reqUser)) {
@@ -167,7 +202,11 @@ const getAllAgreements = asyncHandler(async (req, res) => {
     query.templateId = templateId;
   }
 
-  if (isDepartmentScopedUser(req.user) || isSelfScopedUser(req.user)) {
+  const reportingScope = await getReportingManagerScope(req.user);
+  if (reportingScope.isReportingManagerScoped) {
+    const reportingClause = buildReportingScopeClause(reportingScope);
+    if (reportingClause) andClauses.push(reportingClause);
+  } else if (isDepartmentScopedUser(req.user) || isSelfScopedUser(req.user)) {
     andClauses.push(agreementDepartmentFilter(req.user));
   }
 
@@ -206,7 +245,16 @@ const getAgreementById = asyncHandler(async (req, res) => {
   if (!agreement) {
     throw new AppError('Agreement not found', 404, 'AGREEMENT_NOT_FOUND');
   }
-  assertAgreementInDepartmentScope(req.user, agreement);
+  const reportingScope = await getReportingManagerScope(req.user);
+  if (reportingScope.isReportingManagerScoped) {
+    assertTargetInReportingScope(reportingScope, {
+      employeeId: agreement.employee?._id || agreement.employee,
+      candidateId: agreement.candidate?._id || agreement.candidate,
+      templateId: agreement.templateId,
+    });
+  } else {
+    assertAgreementInDepartmentScope(req.user, agreement);
+  }
 
   res.json(agreement);
 });
@@ -340,18 +388,27 @@ const createOrUpdateAgreement = asyncHandler(async (req, res) => {
     resolvedEmployee?.department ||
     (isDepartmentScopedUser(req.user) ? req.user.department : 'General');
 
-  if (isSelfScopedUser(req.user)) {
-    throw new AppError('Employee-scoped roles cannot modify company agreements', 403, 'FORBIDDEN');
-  }
-  if (isDepartmentScopedUser(req.user)) {
-    if (resolvedEmployee && !isTargetUserInDepartmentScope(req.user, resolvedEmployee)) {
-      throw new AppError('You can only manage agreements for employees in your department', 403, 'FORBIDDEN');
+  const reportingScope = await getReportingManagerScope(req.user);
+  if (reportingScope.isReportingManagerScoped) {
+    assertTargetInReportingScope(reportingScope, {
+      employeeId: resolvedEmployee?._id || agreement?.employee,
+      candidateId: resolvedCandidate?._id || agreement?.candidate,
+      templateId: effectiveTemplateId,
+    });
+  } else {
+    if (isSelfScopedUser(req.user)) {
+      throw new AppError('Employee-scoped roles cannot modify company agreements', 403, 'FORBIDDEN');
     }
-    if (resolvedCandidate && resolvedCandidate.department && !isSameDepartment(resolvedCandidate.department, req.user.department)) {
-      throw new AppError('You can only manage agreements for candidates in your department', 403, 'FORBIDDEN');
-    }
-    if (!isSameDepartment(cleanDept, req.user.department)) {
-      throw new AppError('You can only manage agreements in your assigned department', 403, 'FORBIDDEN');
+    if (isDepartmentScopedUser(req.user)) {
+      if (resolvedEmployee && !isTargetUserInDepartmentScope(req.user, resolvedEmployee)) {
+        throw new AppError('You can only manage agreements for employees in your department', 403, 'FORBIDDEN');
+      }
+      if (resolvedCandidate && resolvedCandidate.department && !isSameDepartment(resolvedCandidate.department, req.user.department)) {
+        throw new AppError('You can only manage agreements for candidates in your department', 403, 'FORBIDDEN');
+      }
+      if (!isSameDepartment(cleanDept, req.user.department)) {
+        throw new AppError('You can only manage agreements in your assigned department', 403, 'FORBIDDEN');
+      }
     }
   }
 
@@ -653,7 +710,16 @@ const resendAgreementEmail = asyncHandler(async (req, res) => {
   if (!agreement) {
     throw new AppError('Agreement not found', 404, 'AGREEMENT_NOT_FOUND');
   }
-  assertAgreementInDepartmentScope(req.user, agreement);
+  const reportingScope = await getReportingManagerScope(req.user);
+  if (reportingScope.isReportingManagerScoped) {
+    assertTargetInReportingScope(reportingScope, {
+      employeeId: agreement.employee?._id || agreement.employee,
+      candidateId: agreement.candidate?._id || agreement.candidate,
+      templateId: agreement.templateId,
+    });
+  } else {
+    assertAgreementInDepartmentScope(req.user, agreement);
+  }
 
   const cleanEmail = String(agreement.candidateEmail || '').trim();
   if (!cleanEmail) {
@@ -704,7 +770,16 @@ const deleteAgreement = asyncHandler(async (req, res) => {
   if (!agreement) {
     throw new AppError('Agreement not found', 404, 'AGREEMENT_NOT_FOUND');
   }
-  assertAgreementInDepartmentScope(req.user, agreement);
+  const reportingScope = await getReportingManagerScope(req.user);
+  if (reportingScope.isReportingManagerScoped) {
+    assertTargetInReportingScope(reportingScope, {
+      employeeId: agreement.employee?._id || agreement.employee,
+      candidateId: agreement.candidate?._id || agreement.candidate,
+      templateId: agreement.templateId,
+    });
+  } else {
+    assertAgreementInDepartmentScope(req.user, agreement);
+  }
 
   await agreement.deleteOne();
 
@@ -904,7 +979,10 @@ const downloadPreJoiningDoc = asyncHandler(async (req, res, next) => {
 });
 
 const getAgreementStats = asyncHandler(async (req, res) => {
-  const scopeFilter = agreementDepartmentFilter(req.user);
+  const reportingScope = await getReportingManagerScope(req.user);
+  const scopeFilter = reportingScope.isReportingManagerScoped
+    ? buildReportingScopeClause(reportingScope)
+    : agreementDepartmentFilter(req.user);
   const [total, signed, pending, draft] = await Promise.all([
     Agreement.countDocuments(scopeFilter),
     Agreement.countDocuments({ ...scopeFilter, status: 'signed' }),
@@ -1277,6 +1355,12 @@ const submitPublicPreJoiningForm = asyncHandler(async (req, res) => {
   }
 
   await candidate.save();
+
+  // Send automatic onboarding welcome & confirmation email to the candidate (non-blocking)
+  sendPreJoiningWelcomeEmail({
+    candidate,
+    formUrl: resolvePreJoiningUrl(candidate._id),
+  }).catch(() => {});
 
   // Notify HR of completed pre-joining dossier
   dispatchToActiveRoles(['admin', 'super admin', 'hr', 'recruiter'], {

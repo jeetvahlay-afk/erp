@@ -440,7 +440,8 @@ const ManageProfileRequests = () => {
                   return (
                     <tr
                       key={request._id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                      onClick={() => setDetailModal({ open: true, request })}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
                     >
                       {/* Employee Info */}
                       <td className="py-3 pl-4 sm:pl-5 pr-2.5">
@@ -546,7 +547,7 @@ const ManageProfileRequests = () => {
                       </td>
 
                       {/* Action Column */}
-                      <td className="py-3 pr-4 sm:pr-5 pl-2.5 text-right">
+                      <td className="py-3 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                         {isPending ? (
                           <div className="flex items-center justify-end gap-1.5">
                             <button

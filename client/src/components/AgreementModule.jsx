@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useDebounce from '../hooks/useDebounce';
 import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import ResetCandidatePasswordModal from './ResetCandidatePasswordModal';
+import ReportingPolicyPanel from './recruitment/ReportingPolicyPanel';
 import {
   Archive,
   ArrowLeft,
@@ -27,7 +28,6 @@ import {
   FolderOpen,
   KeyRound,
   Link as LinkIcon,
-  Link2,
   List,
   ListOrdered,
   Lock,
@@ -725,11 +725,14 @@ export default function AgreementModule({
   onCandidateChange,
   hideSubtabs = false,
 }) {
-  // Subtab: 'pre-joining' | 'studio' | 'vault'
-  const [currentTab, setCurrentTab] = useState(activeTab || 'studio');
+  // Subtab: 'pre-joining' | 'studio'
+  const [currentTab, setCurrentTab] = useState(activeTab === 'vault' ? 'studio' : activeTab || 'studio');
 
   useEffect(() => {
-    if (activeTab && activeTab !== currentTab) {
+    if (!activeTab) return;
+    if (activeTab === 'vault') {
+      setCurrentTab('studio');
+    } else if (activeTab !== currentTab) {
       setCurrentTab(activeTab);
     }
   }, [activeTab]);
@@ -772,9 +775,10 @@ export default function AgreementModule({
   const [_loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
-  const [vaultSearch, setVaultSearch] = useState('');
-  const [vaultTypeFilter, setVaultTypeFilter] = useState('all');
-  const { sortConfig: vaultSort, onSort: onVaultSort } = useTableSort('signedAt', 'desc');
+
+  // Reporting Manager Policy Context
+  const [reportingPolicyContext, setReportingPolicyContext] = useState(null);
+  const [reportingPolicyLoading, setReportingPolicyLoading] = useState(false);
 
   // Pre-Joining States
   const [preJoiningViewMode, setPreJoiningViewMode] = useState('roster'); // 'roster' | 'submitted'
@@ -789,7 +793,6 @@ export default function AgreementModule({
   const [viewPreJoiningModal, setViewPreJoiningModal] = useState(null);
 
   // Modals & Notifications
-  const [viewSignedModal, setViewSignedModal] = useState(null);
   const [agreementToDelete, setAgreementToDelete] = useState(null);
   const [signingModalInfo, setSigningModalInfo] = useState(null);
   const [createdAgreementInfo, setCreatedAgreementInfo] = useState(null);
@@ -864,12 +867,43 @@ export default function AgreementModule({
     () => localStorage.getItem('company_sir_signature') || ''
   );
 
-  // Fetch initial candidates, employees, and all agreements
-  useEffect(() => {
-    fetchCandidates();
-    fetchEmployees();
-    fetchAllAgreements();
+  const fetchReportingPolicyContext = useCallback(async () => {
+    setReportingPolicyLoading(true);
+    try {
+      const res = await api.get('/api/agreements/reporting-policy/context');
+      const ctx = res.data || null;
+      setReportingPolicyContext(ctx);
+      return ctx;
+    } catch {
+      return null;
+    } finally {
+      setReportingPolicyLoading(false);
+    }
   }, []);
+
+  // Fetch initial candidates, employees, and all agreements (scoped when Reporting Manager)
+  useEffect(() => {
+    let cancelled = false;
+    const init = async () => {
+      const ctx = await fetchReportingPolicyContext();
+      if (cancelled) return;
+      if (ctx?.isReportingManagerScoped) {
+        setRosterGroup('trainees');
+        setCurrentTab('studio');
+        setEmployees(asArray(ctx.assignedUsers));
+        setCandidates(asArray(ctx.assignedCandidates));
+        setLoading(false);
+      } else {
+        fetchCandidates();
+        fetchEmployees();
+      }
+      fetchAllAgreements();
+    };
+    init();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchReportingPolicyContext]);
 
   // When initialCandidateId changes externally (e.g. from candidate row click)
   useEffect(() => {
@@ -2223,55 +2257,6 @@ export default function AgreementModule({
     feedback.success('Template HTML file downloaded');
   };
 
-  // Download ZIP dossier
-  const handleDownloadDossierZip = async (agreementRecord) => {
-    const docs = agreementRecord?.uploadedDocuments || uploadedDocuments;
-    if (!docs || docs.length === 0) {
-      feedback.error('No attached dossier documents found to package into a ZIP');
-      return;
-    }
-
-    try {
-      feedback.info('Generating ZIP dossier package...');
-      const zip = new JSZip();
-      const candName = agreementRecord?.candidateName || form.candidateFullName || 'Recipient';
-      const safeName = candName.replace(/[^a-zA-Z0-9_-]/g, '_');
-
-      for (let i = 0; i < docs.length; i++) {
-        const d = docs[i];
-        const docUrl = d.fileUrl || d.url || d.downloadUrl;
-        if (docUrl) {
-          try {
-            let blob;
-            if (/^(blob:|data:)/i.test(docUrl)) {
-              const resp = await fetch(docUrl);
-              blob = await resp.blob();
-            } else {
-              const resp = await api.get(docUrl, { responseType: 'blob' });
-              blob = resp.data;
-            }
-            const fileName = d.name || d.fileName || d.title || `Document_${i + 1}.pdf`;
-            zip.file(`Attachment_${i + 1}_${fileName}`, blob);
-          } catch (fetchErr) {
-            console.warn(`Could not fetch attachment ${d.name}:`, fetchErr);
-          }
-        }
-      }
-
-      const zipBlob = await zip.generateAsync({ type: 'blob' });
-      const downloadLink = document.createElement('a');
-      downloadLink.href = URL.createObjectURL(zipBlob);
-      downloadLink.download = `${safeName}_Document_Dossier.zip`;
-      document.body.appendChild(downloadLink);
-      downloadLink.click();
-      document.body.removeChild(downloadLink);
-
-      feedback.success('Dossier ZIP downloaded successfully');
-    } catch (err) {
-      feedback.error('Failed to create ZIP package: ' + (err.message || 'Unknown error'));
-    }
-  };
-
   // Delete agreement
   const handleDeleteAgreement = async () => {
     if (!agreementToDelete) return;
@@ -2450,6 +2435,22 @@ export default function AgreementModule({
     return null;
   };
 
+  const permittedDocTypes = useMemo(() => {
+    if (!reportingPolicyContext?.isReportingManagerScoped) return DOC_TYPES;
+    const allowed = new Set(reportingPolicyContext.allowedTemplateIds || []);
+    return DOC_TYPES.filter((d) => allowed.has(d.key));
+  }, [reportingPolicyContext]);
+
+  useEffect(() => {
+    if (
+      reportingPolicyContext?.isReportingManagerScoped &&
+      permittedDocTypes.length > 0 &&
+      !permittedDocTypes.some((d) => d.key === activeType)
+    ) {
+      setActiveType(permittedDocTypes[0].key);
+    }
+  }, [reportingPolicyContext, permittedDocTypes, activeType]);
+
   // Candidate Summary Stats (100% computational parity with AdminAgreementPage)
   const candidateSummaryStats = useMemo(() => {
     const list = candidateAgreements || [];
@@ -2458,7 +2459,7 @@ export default function AgreementModule({
     const signedCount = signedDocs.length;
     const pendingCount = pendingDocs.length;
     const totalAssigned = list.length;
-    const totalTemplates = DOC_TYPES.length; // Total 10 official agreement types
+    const totalTemplates = permittedDocTypes.length; // Total permitted agreement types
 
     let overallStatus = 'No Agreement';
     if (totalAssigned === 0) {
@@ -2483,18 +2484,18 @@ export default function AgreementModule({
       pendingDocs,
       assignedAgreements: list,
     };
-  }, [candidateAgreements]);
+  }, [candidateAgreements, permittedDocTypes.length]);
 
-  // Filter templates by category: 'all' (10) | 'onboarding' (6) | 'compliance' (4)
+  // Filter templates by category: 'all' | 'onboarding' | 'compliance'
   const filteredDocTypes = useMemo(() => {
     if (templateCategoryFilter === 'onboarding') {
-      return DOC_TYPES.filter((d) => d.category === 'onboarding');
+      return permittedDocTypes.filter((d) => d.category === 'onboarding');
     }
     if (templateCategoryFilter === 'compliance') {
-      return DOC_TYPES.filter((d) => d.category === 'compliance');
+      return permittedDocTypes.filter((d) => d.category === 'compliance');
     }
-    return DOC_TYPES;
-  }, [templateCategoryFilter]);
+    return permittedDocTypes;
+  }, [templateCategoryFilter, permittedDocTypes]);
 
   // Combined signed docs list for complete parity
   const displayedSignedDocs = useMemo(() => {
@@ -2684,72 +2685,6 @@ export default function AgreementModule({
     feedback.info('Signatory signature removed (default stylized name will be displayed)');
   };
 
-  const employeesById = useMemo(
-    () => new Map(employees.map((e) => [String(e._id), e])),
-    [employees]
-  );
-
-  const candidatesById = useMemo(
-    () => new Map(candidates.map((c) => [String(c._id), c])),
-    [candidates]
-  );
-
-  const resolveVaultRecipientMeta = useCallback(
-    (ag) => {
-      const empId = String(ag.employee?._id || ag.employee || '');
-      const candId = String(ag.candidate?._id || ag.candidate || '');
-      const linkedEmp = (empId && employeesById.get(empId)) || (typeof ag.employee === 'object' ? ag.employee : null);
-      const linkedCand = (candId && candidatesById.get(candId)) || (typeof ag.candidate === 'object' ? ag.candidate : null);
-
-      const badge = linkedCand
-        ? getCandidateRosterBadge(linkedCand)
-        : linkedEmp
-        ? getUserRosterBadge(linkedEmp)
-        : {
-            key: ag.recipientType === 'employee' ? 'employee' : 'candidate',
-            label: ag.recipientType === 'employee' ? 'Employee' : 'Candidate',
-            badgeClass: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:border-slate-600',
-          };
-
-      const code = getPersonCode(linkedEmp) || getPersonCode(linkedCand);
-      return { badge, code };
-    },
-    [employeesById, candidatesById]
-  );
-
-  // Filtered vault agreements (strictly signed & executed records)
-  const filteredVaultAgreements = useMemo(() => {
-    const q = vaultSearch.trim().toLowerCase();
-    const base = allAgreements.filter((ag) => {
-      if (!(ag.status === 'signed' || ag.candidateHasSigned)) return false;
-
-      const { badge, code } = resolveVaultRecipientMeta(ag);
-      const matchSearch =
-        !q ||
-        ag.candidateName?.toLowerCase().includes(q) ||
-        ag.candidateEmail?.toLowerCase().includes(q) ||
-        ag.documentTitle?.toLowerCase().includes(q) ||
-        code.toLowerCase().includes(q);
-
-      const matchType =
-        vaultTypeFilter === 'all' ||
-        (vaultTypeFilter === 'trainee'
-          ? badge.key === 'trainee' || badge.key === 'probation'
-          : badge.key === vaultTypeFilter);
-
-      return matchSearch && matchType;
-    });
-
-    return sortTableRows(base, vaultSort, {
-      recipient: (ag) => ag.candidateName || '',
-      type: (ag) => resolveVaultRecipientMeta(ag).badge.label || '',
-      title: (ag) => ag.documentTitle || ag.templateName || '',
-      status: (ag) => (ag.status === 'signed' || ag.candidateHasSigned ? 0 : 1),
-      issuedOn: (ag) => (ag.createdAt ? new Date(ag.createdAt).getTime() : 0),
-      signedAt: (ag) => (ag.signedAt ? new Date(ag.signedAt).getTime() : 0),
-    });
-  }, [allAgreements, vaultSearch, vaultTypeFilter, resolveVaultRecipientMeta, vaultSort]);
-
   // Agreements map by person id
   const personAgreementsMap = useMemo(() => {
     const map = new Map();
@@ -2898,6 +2833,7 @@ export default function AgreementModule({
     });
 
     return sortTableRows(base, studioSort, {
+      personId: (item) => getPersonCode(item) || '',
       person: (item) => item.name || item.candidateName || '',
       role: (item) => item.designation || item.candidatePost || item.role?.name || '',
       deptBranch: (item) => {
@@ -2925,19 +2861,21 @@ export default function AgreementModule({
       {/* Module Navigation & Roster Switcher Bar */}
       {(!hideSubtabs || (currentTab === 'studio' && !showRosterList && selectedPerson)) && (
         <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
-          {/* Subtabs: Pre-Joining | Studio | Vault (hidden when controlled by parent page) */}
+          {/* Subtabs: Pre-Joining | Studio | Reporting & Policy (hidden when controlled by parent page) */}
           {!hideSubtabs && (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleTabSelect('pre-joining')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 ${currentTab === 'pre-joining'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                  }`}
-              >
-                <ClipboardCheck size={15} /> Pre-Joining ({preJoiningEligibleCandidates.length})
-              </button>
+              {!reportingPolicyContext?.isReportingManagerScoped && (
+                <button
+                  type="button"
+                  onClick={() => handleTabSelect('pre-joining')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 ${currentTab === 'pre-joining'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                >
+                  <ClipboardCheck size={15} /> Pre-Joining ({preJoiningEligibleCandidates.length})
+                </button>
+              )}
 
               <button
                 type="button"
@@ -2950,16 +2888,18 @@ export default function AgreementModule({
                 <FileSignature size={15} /> Agreement Studio & Editor
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleTabSelect('vault')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 ${currentTab === 'vault'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                  }`}
-              >
-                <ShieldCheck size={15} /> Signed Vault ({allAgreements.filter((a) => a.status === 'signed' || a.candidateHasSigned).length})
-              </button>
+              {reportingPolicyContext?.canManageReportingPolicy && (
+                <button
+                  type="button"
+                  onClick={() => handleTabSelect('reporting-policy')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 ${currentTab === 'reporting-policy'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                >
+                  <ShieldCheck size={15} /> Reporting &amp; Policy
+                </button>
+              )}
             </div>
           )}
 
@@ -3049,41 +2989,57 @@ export default function AgreementModule({
                 </div>
 
                 {/* Target Section Switcher: Candidates | Trainees | Employees */}
-                <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => handleRosterGroupChange('candidates')}
-                    className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'candidates'
-                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                  >
-                    <Briefcase size={14} />
-                    <span>Candidates ({studioCandidates.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRosterGroupChange('trainees')}
-                    className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'trainees'
-                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                  >
-                    <UserCheck size={14} />
-                    <span>Trainees ({studioTrainees.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRosterGroupChange('employees')}
-                    className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'employees'
-                        ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                  >
-                    <Users size={14} />
-                    <span>Employees ({studioEmployees.length})</span>
-                  </button>
-                </div>
+                {reportingPolicyContext?.isReportingManagerScoped ? (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold">
+                      <UserCheck size={14} />
+                      <span>Assigned Trainees ({studioTrainees.length})</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-bold">
+                      <ShieldCheck size={14} />
+                      <span>
+                        Permitted: First {reportingPolicyContext.agreementLimit || 0}{' '}
+                        {reportingPolicyContext.agreementLimit === 1 ? 'Agreement' : 'Agreements'}
+                      </span>
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => handleRosterGroupChange('candidates')}
+                      className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'candidates'
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                    >
+                      <Briefcase size={14} />
+                      <span>Candidates ({studioCandidates.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRosterGroupChange('trainees')}
+                      className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'trainees'
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                    >
+                      <UserCheck size={14} />
+                      <span>Trainees ({studioTrainees.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRosterGroupChange('employees')}
+                      className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'employees'
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                    >
+                      <Users size={14} />
+                      <span>Employees ({studioEmployees.length})</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* 2. Clickable Metric Filter Headers */}
@@ -3186,10 +3142,23 @@ export default function AgreementModule({
                         <SortableHeader
                           label={
                             rosterGroup === 'candidates'
-                              ? 'Candidate & Contact'
+                              ? 'Candidate ID'
                               : rosterGroup === 'trainees'
-                                ? 'Trainee & Contact'
-                                : 'Employee & Contact'
+                                ? 'Trainee ID'
+                                : 'Emp ID'
+                          }
+                          sortKey="personId"
+                          sortConfig={studioSort}
+                          onSort={onStudioSort}
+                          className="px-5 py-3.5"
+                        />
+                        <SortableHeader
+                          label={
+                            rosterGroup === 'candidates'
+                              ? 'Candidate'
+                              : rosterGroup === 'trainees'
+                                ? 'Trainee'
+                                : 'Employee'
                           }
                           sortKey="person"
                           sortConfig={studioSort}
@@ -3263,7 +3232,7 @@ export default function AgreementModule({
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {filteredRoster.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-slate-400">
+                          <td colSpan={7} className="py-12 text-center text-slate-400">
                             {rosterGroup === 'candidates' && studioCandidates.length === 0 ? (
                               <div className="max-w-md mx-auto space-y-3 py-4">
                                 <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-200 dark:border-amber-800">
@@ -3305,15 +3274,10 @@ export default function AgreementModule({
                           ).length;
                           const totalAssigned = personAgreements.length;
                           const personName = person.name || person.candidateName || 'Unnamed';
-                          const personEmail = person.email || '';
-                          const personPhone = person.phoneNumber || person.phone || '';
                           const personRole = person.designation || person.candidatePost || person.role?.name || 'Associate';
                           const personDept = (typeof person.department === 'string' ? person.department : person.department?.name) || 'General';
                           const personBranch = cleanOfficeLocation(person.branch || person.officeLocation || 'Ahmedabad');
                           const personIdCode = getPersonCode(person);
-                          const rosterBadge = isRecruitmentRecord(person)
-                            ? getCandidateRosterBadge(person)
-                            : getUserRosterBadge(person);
 
                           return (
                             <tr
@@ -3321,27 +3285,18 @@ export default function AgreementModule({
                               onClick={() => handleOpenPersonAgreement(person)}
                               className="hover:bg-blue-50/40 dark:hover:bg-slate-700/40 transition cursor-pointer group"
                             >
-                              {/* 1. Person & Contact */}
+                              {/* 1. ID */}
+                              <td className="px-5 py-3.5 whitespace-nowrap">
+                                <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-600">
+                                  {personIdCode || '—'}
+                                </span>
+                              </td>
+
+                              {/* 2. Name */}
                               <td className="px-5 py-3.5">
-                                <div>
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <p className="font-bold text-slate-900 dark:text-white group-hover:text-blue-600 transition-colors">
-                                      {personName}
-                                    </p>
-                                    {personIdCode && (
-                                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-600">
-                                        {personIdCode}
-                                      </span>
-                                    )}
-                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${rosterBadge.badgeClass}`}>
-                                      {rosterBadge.label}
-                                    </span>
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{personEmail || 'No email'}</p>
-                                  {personPhone && (
-                                    <p className="text-[10px] text-slate-400">{personPhone}</p>
-                                  )}
-                                </div>
+                                <p className="font-bold text-slate-900 dark:text-white group-hover:text-blue-600 transition-colors">
+                                  {personName}
+                                </p>
                               </td>
 
                               {/* 2. Role / Designation */}
@@ -3362,42 +3317,59 @@ export default function AgreementModule({
 
                               {/* 4. Agreement Status */}
                               <td className="px-5 py-3.5">
-                                {signedCount > 0 && signedCount >= 7 ? (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                                    <CheckCircle2 size={13} /> Fully Signed (7/7)
-                                  </span>
-                                ) : signedCount > 0 ? (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                                    <Clock size={13} /> {signedCount} Signed ({totalAssigned} generated)
-                                  </span>
-                                ) : totalAssigned > 0 ? (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                                    <FileText size={13} /> Draft ({totalAssigned} docs)
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                                    ○ No Agreement
-                                  </span>
-                                )}
+                                {(() => {
+                                  const targetDocCount = reportingPolicyContext?.isReportingManagerScoped ? Math.max(1, permittedDocTypes.length) : 7;
+                                  if (signedCount > 0 && signedCount >= targetDocCount) {
+                                    return (
+                                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                        <CheckCircle2 size={13} /> Fully Signed ({signedCount}/{targetDocCount})
+                                      </span>
+                                    );
+                                  }
+                                  if (signedCount > 0) {
+                                    return (
+                                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                        <Clock size={13} /> {signedCount} Signed ({totalAssigned} generated)
+                                      </span>
+                                    );
+                                  }
+                                  if (totalAssigned > 0) {
+                                    return (
+                                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                        <FileText size={13} /> Draft ({totalAssigned} docs)
+                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                      ○ No Agreement
+                                    </span>
+                                  );
+                                })()}
                               </td>
 
                               {/* 5. Documents Progress */}
                               <td className="px-5 py-3.5">
-                                <div className="space-y-1 w-32">
-                                  <div className="flex items-center justify-between text-[11px]">
-                                    <span className="text-slate-500 font-medium">Signed:</span>
-                                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                                      {signedCount} / 7
-                                    </span>
-                                  </div>
-                                  <div className="w-full bg-slate-100 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                                    <div
-                                      className={`h-full rounded-full transition-all ${signedCount > 0 ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
-                                        }`}
-                                      style={{ width: `${Math.round((signedCount / 7) * 100)}%` }}
-                                    />
-                                  </div>
-                                </div>
+                                {(() => {
+                                  const targetDocCount = reportingPolicyContext?.isReportingManagerScoped ? Math.max(1, permittedDocTypes.length) : 7;
+                                  return (
+                                    <div className="space-y-1 w-32">
+                                      <div className="flex items-center justify-between text-[11px]">
+                                        <span className="text-slate-500 font-medium">Signed:</span>
+                                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                                          {signedCount} / {targetDocCount}
+                                        </span>
+                                      </div>
+                                      <div className="w-full bg-slate-100 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                                        <div
+                                          className={`h-full rounded-full transition-all ${signedCount > 0 ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                                            }`}
+                                          style={{ width: `${Math.min(100, Math.round((signedCount / targetDocCount) * 100))}%` }}
+                                        />
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
                               </td>
 
                               {/* 6. Action */}
@@ -3437,6 +3409,11 @@ export default function AgreementModule({
                           <h3 className="text-base font-bold text-slate-900 dark:text-white">
                             {form.candidateFullName}
                           </h3>
+                          {getPersonCode(selectedPerson) && (
+                            <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600">
+                              {getPersonCode(selectedPerson)}
+                            </span>
+                          )}
                           <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                             {form.jobTitle || 'Associate'}
                           </span>
@@ -3854,11 +3831,16 @@ export default function AgreementModule({
                       Document Template Builder
                     </h2>
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                      {DOC_TYPES.length} Templates
+                      {permittedDocTypes.length} Templates
                     </span>
+                    {reportingPolicyContext?.isReportingManagerScoped && (
+                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+                        Reporting Manager Limit: First {reportingPolicyContext.agreementLimit || 0} of {DOC_TYPES.length}
+                      </span>
+                    )}
                   </div>
 
-                  {/* Category Filter Tabs: All (10), Onboarding (6), Compliance & Exit (4) */}
+                  {/* Category Filter Tabs: All, Onboarding, Compliance & Exit */}
                   <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-0.5 rounded-lg text-xs font-semibold self-start sm:self-auto">
                     <button
                       type="button"
@@ -3868,7 +3850,7 @@ export default function AgreementModule({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                     >
-                      All ({DOC_TYPES.length})
+                      All ({permittedDocTypes.length})
                     </button>
                     <button
                       type="button"
@@ -3878,7 +3860,7 @@ export default function AgreementModule({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                     >
-                      Onboarding ({DOC_TYPES.filter((d) => d.category === 'onboarding').length})
+                      Onboarding ({permittedDocTypes.filter((d) => d.category === 'onboarding').length})
                     </button>
                     <button
                       type="button"
@@ -3888,7 +3870,7 @@ export default function AgreementModule({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                     >
-                      Compliance &amp; Exit ({DOC_TYPES.filter((d) => d.category === 'compliance').length})
+                      Compliance &amp; Exit ({permittedDocTypes.filter((d) => d.category === 'compliance').length})
                     </button>
                   </div>
                 </div>
@@ -5197,226 +5179,13 @@ export default function AgreementModule({
         </div>
       )}
 
-      {/* VIEW 2: SIGNED VAULT */}
-      {currentTab === 'vault' && (
-        <div className="space-y-4">
-          <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[240px]">
-              <div className="w-full sm:max-w-sm">
-                <SearchInput
-                  value={vaultSearch}
-                  onChange={setVaultSearch}
-                  placeholder="Search by name, code, email, or agreement title..."
-                />
-              </div>
-
-              {(vaultSearch || vaultTypeFilter !== 'all') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVaultSearch('');
-                    setVaultTypeFilter('all');
-                  }}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer transition"
-                >
-                  Reset
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 text-xs font-semibold">
-                <CheckCircle2 size={13} /> Signed &amp; Verified ({filteredVaultAgreements.length})
-              </span>
-              <button
-                type="button"
-                onClick={fetchAllAgreements}
-                className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                title="Refresh Vault Records"
-              >
-                <RefreshCw size={16} />
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-            {filteredVaultAgreements.length === 0 ? (
-              <div className="p-12 text-center text-xs text-slate-500 space-y-2">
-                <Shield className="mx-auto text-slate-400" size={32} />
-                <p>No agreement records match your current filter.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto min-h-[240px]">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className={TABLE_HEAD_ROW_CLASS}>
-                      <SortableHeader label="Recipient" sortKey="recipient" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
-                      <SortableHeader
-                        label="Type"
-                        sortKey="type"
-                        sortConfig={vaultSort}
-                        onSort={onVaultSort}
-                        filterValue={vaultTypeFilter}
-                        onFilterChange={setVaultTypeFilter}
-                        filterOptions={[
-                          { value: 'all', label: 'All Types' },
-                          { value: 'trainee', label: 'Trainees' },
-                          { value: 'probation', label: 'Probation' },
-                          { value: 'employee', label: 'Official Employees' },
-                          { value: 'candidate', label: 'Selected Candidates' },
-                        ]}
-                        className="px-5 py-3.5"
-                      />
-                      <SortableHeader label="Document Title" sortKey="title" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
-                      <SortableHeader label="Status" sortKey="status" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
-                      <SortableHeader label="Issued On" sortKey="issuedOn" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
-                      <SortableHeader label="Signed At" sortKey="signedAt" sortConfig={vaultSort} onSort={onVaultSort} className="px-5 py-3.5" />
-                      <th className="px-5 py-3.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
-                    {filteredVaultAgreements.map((ag) => {
-                      const isSigned = ag.status === 'signed' || ag.candidateHasSigned;
-                      const signingUrl = `${window.location.origin}/candidate-agreement/${ag._id || ag.signingToken}`;
-                      const { badge: vaultBadge, code: vaultCode } = resolveVaultRecipientMeta(ag);
-
-                      return (
-                        <tr
-                          key={ag._id}
-                          className="hover:bg-slate-50/80 dark:hover:bg-slate-700/30 transition-colors"
-                        >
-                          <td className="px-5 py-3.5">
-                            <div>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <p className="font-bold text-slate-900 dark:text-white">
-                                  {ag.candidateName}
-                                </p>
-                                {vaultCode && (
-                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-600">
-                                    {vaultCode}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-[11px] text-slate-500">{ag.candidateEmail || 'Recipient'}</p>
-                            </div>
-                          </td>
-
-                          <td className="px-5 py-3.5">
-                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${vaultBadge.badgeClass}`}>
-                              {vaultBadge.label}
-                            </span>
-                          </td>
-
-                          <td className="px-5 py-3.5">
-                            <span className="font-semibold text-slate-800 dark:text-slate-200">
-                              {ag.documentTitle || ag.templateName}
-                            </span>
-                            <p className="text-[11px] text-slate-500 capitalize">{ag.templateId}</p>
-                          </td>
-
-                          <td className="px-5 py-3.5">
-                            {isSigned ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                <CheckCircle2 size={12} /> Signed
-                              </span>
-                            ) : ag.status === 'pending' ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                <Clock size={12} /> Pending
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300">
-                                Draft
-                              </span>
-                            )}
-                          </td>
-
-                          <td className="px-5 py-3.5 text-slate-600 dark:text-slate-400">
-                            {ag.assignedAt ? formatDate(ag.assignedAt) : formatDate(ag.createdAt)}
-                          </td>
-
-                          <td className="px-5 py-3.5 text-slate-600 dark:text-slate-400">
-                            {ag.signedAt ? (
-                              <span className="text-emerald-600 font-semibold">
-                                {new Date(ag.signedAt).toLocaleDateString()}
-                              </span>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-
-                          <td className="px-5 py-3.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setViewSignedModal(ag)}
-                                className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                                title="View Agreement & Signature"
-                              >
-                                <Eye size={15} />
-                              </button>
-
-                              {!isSigned && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopySigningUrl(signingUrl)}
-                                  className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                                  title="Copy Signing Link"
-                                >
-                                  <Link2 size={15} />
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                disabled={saving}
-                                onClick={() => handleResendAgreementEmail(ag._id)}
-                                className="p-1.5 text-slate-500 hover:text-indigo-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
-                                title={isSigned ? 'Resend Signed Agreement Email' : 'Send Signing Link Email via SMTP'}
-                              >
-                                <Send size={15} />
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  downloadAgreementPdf(ag, ag.candidateSignatureImage, ag.questionAnswers)
-                                }
-                                className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                                title="Download Executed PDF"
-                              >
-                                <Download size={15} />
-                              </button>
-
-                              {ag.uploadedDocuments && ag.uploadedDocuments.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadDossierZip(ag)}
-                                  className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                                  title="Download Dossier ZIP"
-                                >
-                                  <Archive size={15} />
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => setAgreementToDelete(ag)}
-                                className="p-1.5 text-slate-500 hover:text-rose-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                                title="Delete Agreement"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
+      {/* VIEW 3: REPORTING & POLICY (HR Department Head Control) */}
+      {currentTab === 'reporting-policy' && (
+        <ReportingPolicyPanel
+          context={reportingPolicyContext}
+          loading={reportingPolicyLoading}
+          onRefresh={fetchReportingPolicyContext}
+        />
       )}
 
       {/* VIEW 4: PRE-JOINING ONBOARDING & DOSSIER */}
@@ -5873,7 +5642,6 @@ export default function AgreementModule({
                         const isSending = sendingPreJoiningId === cand._id;
                         const isCopied = copiedPreJoiningId === cand._id;
                         const rosterBadge = getCandidateRosterBadge(cand);
-                        const candCode = getPersonCode(cand);
 
                         return (
                           <tr
@@ -5886,11 +5654,6 @@ export default function AgreementModule({
                                   <p className="font-bold text-slate-900 dark:text-white">
                                     {cand.candidateName}
                                   </p>
-                                  {candCode && (
-                                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-600">
-                                      {candCode}
-                                    </span>
-                                  )}
                                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${rosterBadge.badgeClass}`}>
                                     {rosterBadge.label}
                                   </span>
@@ -6008,131 +5771,6 @@ export default function AgreementModule({
             </div>
           )}
         </div>
-      )}
-
-      {/* MODAL: View Signed Agreement & Audit */}
-      {viewSignedModal && (
-        <Modal
-          title={`Executed Agreement: ${viewSignedModal.documentTitle || viewSignedModal.templateName}`}
-          onClose={() => setViewSignedModal(null)}
-          maxWidth="max-w-3xl"
-        >
-          <div className="space-y-6 text-xs">
-            <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <p className="font-bold text-slate-900 dark:text-white text-sm">
-                  {viewSignedModal.candidateName}
-                </p>
-                <p className="text-slate-500">{viewSignedModal.candidateEmail}</p>
-                <p className="text-slate-500 font-medium mt-0.5">
-                  {viewSignedModal.jobTitle} &bull; {viewSignedModal.officeLocation}
-                </p>
-              </div>
-
-              <div>
-                {viewSignedModal.candidateHasSigned || viewSignedModal.status === 'signed' ? (
-                  <div className="text-right">
-                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      <CheckCircle2 size={13} /> Verified Digital Signature
-                    </span>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      {new Date(viewSignedModal.signedAt).toLocaleString()}
-                    </p>
-                  </div>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-                    <Clock size={13} /> Pending Execution
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700">
-                <span className="font-bold uppercase tracking-wider text-slate-500 text-[10px] block mb-2">
-                  Management Authorization
-                </span>
-                <div className="h-16 flex items-center justify-center bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-2">
-                  {(viewSignedModal.managerSignatureImage || sirSignatureImage) ? (
-                    <img
-                      src={viewSignedModal.managerSignatureImage || sirSignatureImage}
-                      alt="Authorized Signatory Signature"
-                      className="max-h-full max-w-[180px] object-contain"
-                    />
-                  ) : (
-                    <span className="italic text-slate-700 dark:text-slate-200 font-serif font-bold">
-                      {viewSignedModal.managerName ? viewSignedModal.managerName.split('(')[0].trim() : 'Harshad Prajapati'}
-                    </span>
-                  )}
-                </div>
-                <p className="font-semibold text-slate-800 dark:text-slate-200 mt-2">
-                  {viewSignedModal.managerName || 'Harshad Prajapati (HR/Manager)'}
-                </p>
-              </div>
-
-              <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700">
-                <span className="font-bold uppercase tracking-wider text-slate-500 text-[10px] block mb-2">
-                  Recipient Digital Signature
-                </span>
-                <div className="h-16 flex items-center justify-center bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-2">
-                  {viewSignedModal.candidateSignatureImage ? (
-                    <img
-                      src={viewSignedModal.candidateSignatureImage}
-                      alt="Signature"
-                      className="max-h-full object-contain"
-                    />
-                  ) : (
-                    <span className="text-slate-400 italic">Signature Not Recorded</span>
-                  )}
-                </div>
-                <p className="font-semibold text-slate-800 dark:text-slate-200 mt-2">
-                  {viewSignedModal.candidateName}
-                </p>
-              </div>
-            </div>
-
-            {viewSignedModal.questionAnswers &&
-              Object.keys(viewSignedModal.questionAnswers).length > 0 && (
-                <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2">
-                  <span className="font-bold uppercase tracking-wider text-slate-500 text-[10px] block mb-1">
-                    Clause Undertakings &amp; Confirmations
-                  </span>
-                  <div className="space-y-1.5">
-                    {Object.entries(viewSignedModal.questionAnswers).map(([k, v]) => (
-                      <div
-                        key={k}
-                        className="flex items-center justify-between p-2 bg-white dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700 text-xs"
-                      >
-                        <span className="font-semibold text-slate-700 dark:text-slate-300 capitalize">
-                          {k.replace('_', ' ')}
-                        </span>
-                        <span className="font-bold text-emerald-600">Confirmed: [ {v} ]</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() =>
-                  downloadAgreementPdf(
-                    {
-                      ...viewSignedModal,
-                      managerSignatureImage: viewSignedModal.managerSignatureImage || sirSignatureImage || null,
-                    },
-                    viewSignedModal.candidateSignatureImage,
-                    viewSignedModal.questionAnswers
-                  )
-                }
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors"
-              >
-                <Download size={14} /> Download PDF
-              </button>
-            </div>
-          </div>
-        </Modal>
       )}
 
       {/* SUCCESS MODAL AFTER CREATING & SENDING FOR SIGNATURE */}

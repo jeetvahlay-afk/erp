@@ -54,6 +54,7 @@ const userSchema = new mongoose.Schema({
   profileImage: { type: String, trim: true, maxlength: 500 },
   bio: { type: String, trim: true, maxlength: 2000 },
   reportingManager: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  autoGrantedAgreementsRoute: { type: Boolean, default: false },
   bankInformation: { type: mongoose.Schema.Types.Mixed, default: {} },
   familyInformation: { type: [mongoose.Schema.Types.Mixed], default: [] },
   education: { type: [mongoose.Schema.Types.Mixed], default: [] },

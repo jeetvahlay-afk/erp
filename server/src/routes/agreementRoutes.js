@@ -18,6 +18,12 @@ const {
   submitPublicPreJoiningForm,
   sendPreJoiningEmailHandler,
 } = require('../controllers/agreementController');
+const {
+  getReportingPolicyContext,
+  assignTraineeReportingManager,
+  upsertReportingManagerPolicy,
+  removeReportingManagerPolicy,
+} = require('../controllers/reportingPolicyController');
 const { protect, authorizeAccess } = require('../middleware/authMiddleware');
 const { createDocumentUpload } = require('../middleware/documentUploadMiddleware');
 
@@ -43,6 +49,30 @@ router.post(
   '/pre-joining/:candidateId/send-email',
   authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.write', 'recruitment.create'] }),
   sendPreJoiningEmailHandler
+);
+
+router.get(
+  '/reporting-policy/context',
+  authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.read'] }),
+  getReportingPolicyContext
+);
+
+router.put(
+  '/reporting-policy/trainee/:traineeType/:traineeId/manager',
+  authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.write'] }),
+  assignTraineeReportingManager
+);
+
+router.put(
+  '/reporting-policy/manager/:managerId',
+  authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.write'] }),
+  upsertReportingManagerPolicy
+);
+
+router.delete(
+  '/reporting-policy/manager/:managerId',
+  authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.write'] }),
+  removeReportingManagerPolicy
 );
 
 router.get(

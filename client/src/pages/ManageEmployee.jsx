@@ -464,12 +464,13 @@ const ManageEmployee = () => {
                 return (
                   <tr
                     key={emp._id}
-                    className={`hover:bg-slate-50/80 transition-colors ${
+                    onClick={() => navigate(`/employee/${emp._id}`)}
+                    className={`hover:bg-slate-50/80 transition-colors cursor-pointer ${
                       isSelected ? 'bg-blue-50/30' : ''
                     }`}
                   >
                     {/* Checkbox */}
-                    <td className="py-2.5 pl-4 sm:pl-5 pr-2.5">
+                    <td className="py-2.5 pl-4 sm:pl-5 pr-2.5" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
                         checked={isSelected}
@@ -593,7 +594,7 @@ const ManageEmployee = () => {
                     </td>
 
                     {/* Actions: View, Edit, Delete */}
-                    <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
+                    <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
                         {/* View Button */}
                         <button

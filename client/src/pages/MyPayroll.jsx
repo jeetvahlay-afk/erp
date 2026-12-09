@@ -260,7 +260,10 @@ const MyPayroll = () => {
                 const isPaid = record.paymentStatus === 'paid';
                 return (
                   <Fragment key={record._id}>
-                    <tr className="hover:bg-slate-50/80 transition-colors">
+                    <tr
+                      onClick={() => setExpandedId(isExpanded ? null : record._id)}
+                      className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                    >
                       <td className="py-2.5 pl-4 sm:pl-5 pr-2.5 font-bold text-slate-900">
                         <div className="flex items-center gap-1.5">
                           <span>{record.month}</span>
@@ -304,7 +307,7 @@ const MyPayroll = () => {
                         {formatDate(record.paymentDate)}
                       </td>
                       <td className="py-2.5 px-2.5 text-slate-600 font-mono text-[11px]">{record.referenceNumber || '—'}</td>
-                      <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
+                      <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           {isPaid && (
                             <button

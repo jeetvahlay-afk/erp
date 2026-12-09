@@ -1428,11 +1428,12 @@ const ManageAttendance = () => {
                     return (
                       <tr
                         key={rec._id}
-                        className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors ${isSelected ? 'bg-blue-50/30 dark:bg-blue-950/20' : ''
+                        onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}?date=${rec.dateKey || selectedDateKey}`)}
+                        className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors ${rec.userId ? 'cursor-pointer' : ''} ${isSelected ? 'bg-blue-50/30 dark:bg-blue-950/20' : ''
                           }`}
                       >
                         {/* Checkbox */}
-                        <td className="py-2.5 pl-4 sm:pl-5 pr-2.5">
+                        <td className="py-2.5 pl-4 sm:pl-5 pr-2.5" onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
                             checked={isSelected}
@@ -1595,7 +1596,7 @@ const ManageAttendance = () => {
                         </td>
 
                         {/* Actions */}
-                        <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
+                        <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
