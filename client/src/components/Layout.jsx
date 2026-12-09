@@ -1756,7 +1756,7 @@ const Layout = () => {
                               }
                             >
                               <FileCheck2 size={16} />
-                              <span>Candidate Assessment</span>
+                              <span>Assessment</span>
                             </NavLink>
                           )}
 
