@@ -80,7 +80,7 @@ const SECTIONS = {
   },
   assessment: {
     id: 'assessment',
-    title: 'Candidate Assessment',
+    title: 'Assessment',
     tabs: [
       { id: 'Pending', label: 'Pending Assessment' },
       { id: 'Running', label: 'Running Assessment' },
