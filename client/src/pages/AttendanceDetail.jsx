@@ -341,28 +341,28 @@ const AttendanceDetail = () => {
         <MetricCard
           label="Recorded Days"
           value={metrics.recorded}
-          helper="Attendance days recorded"
+          
           icon={CalendarDays}
           tone="navy"
         />
         <MetricCard
           label="7+ Hour Days"
           value={metrics.completed}
-          helper="Completed target hours"
+          
           icon={CheckCircle2}
           tone="green"
         />
         <MetricCard
           label="Total Work Hours"
           value={`${metrics.totalHours} h`}
-          helper="Recorded this month"
+          
           icon={Timer}
           tone="blue"
         />
         <MetricCard
           label="Total Break Time"
           value={durationLabel(metrics.breakMinutes)}
-          helper="Completed breaks taken"
+          
           icon={Coffee}
           tone="orange"
         />

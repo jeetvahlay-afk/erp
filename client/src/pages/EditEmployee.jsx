@@ -830,7 +830,7 @@ const EditEmployee = () => {
                 <h3 className="text-sm font-bold text-slate-900">Family Members</h3>
               </div>
               <ToolbarButton primary icon={Plus} onClick={addFamilyMember}>
-                Add Member
+                Add
               </ToolbarButton>
             </div>
 
@@ -920,7 +920,7 @@ const EditEmployee = () => {
                 <h3 className="text-sm font-bold text-slate-900">Education Details</h3>
               </div>
               <ToolbarButton primary icon={Plus} onClick={addEducation}>
-                Add Education
+                Add
               </ToolbarButton>
             </div>
 
@@ -1024,7 +1024,7 @@ const EditEmployee = () => {
                 <h3 className="text-sm font-bold text-slate-900">Work Experience</h3>
               </div>
               <ToolbarButton primary icon={Plus} onClick={addExperience}>
-                Add Experience
+                Add
               </ToolbarButton>
             </div>
 

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Cake, CalendarDays, Download, Eye, FileCheck2, FileText, Forward, Megaphone,
-  MessageCircle, MessagesSquare, Paperclip, Plus, Reply, Send, ShieldCheck, SmilePlus, Trash2, Upload, X,
+  Cake, CalendarDays, Download, Eye, FileText, Forward, Megaphone,
+  MessageCircle, MessagesSquare, Paperclip, Plus, Reply, Send, SmilePlus, Trash2, Upload, X,
 } from 'lucide-react';
 import api, { asArray, downloadProtectedFile, getApiError } from '../lib/api';
 import { CHAT_FILE_ACCEPT, DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import { useAuth } from '../context/AuthContext';
 import { feedback } from '../lib/feedback';
 import {
-  Avatar, EmptyState, ErrorState, LoadingState, MetricCard, Modal, PageHeader, Panel,
+  Avatar, EmptyState, ErrorState, LoadingState, Modal, PageHeader, Panel,
   ToolbarButton, formatDate, formatTime,
 } from '../components/ui/EnterpriseUI';
 
@@ -825,36 +825,11 @@ const EmployeeWorkspacePage = ({ type }) => {
             </>
           ) : (type === 'announcements' || type === 'events') && isPrivileged ? (
             <ToolbarButton primary icon={Plus} onClick={() => { setForm({ title: '', body: '', startsAt: '', endsAt: '' }); setComposerOpen(true); }}>
-              {type === 'announcements' ? 'New Announcement' : 'New Event'}
+              Add
             </ToolbarButton>
           ) : undefined
         }
       />
-      {type === 'documents' && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-3.5">
-          <MetricCard
-            label="Total Documents"
-            value={state.items.length}
-            helper="Employment & HR records"
-            icon={FileText}
-            tone="blue"
-          />
-          <MetricCard
-            label="Supported Formats"
-            value="PDF, Docs, Images"
-            helper="Converted to PDF (up to 10MB)"
-            icon={FileCheck2}
-            tone="green"
-          />
-          <MetricCard
-            label="Storage Status"
-            value="Secure Cloud"
-            helper="Encrypted workplace storage"
-            icon={ShieldCheck}
-            tone="purple"
-          />
-        </div>
-      )}
       <Panel title={config.title} subtitle={config.message}>
         {state.items.length ? (
           type === 'announcements' ? (

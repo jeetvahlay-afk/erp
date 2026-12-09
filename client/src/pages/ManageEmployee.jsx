@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useDebounce from '../hooks/useDebounce';
 import {
-  ArrowUpRight,
   Calendar,
   ChevronDown,
   ChevronLeft,
@@ -25,6 +24,7 @@ import { feedback } from '../lib/feedback';
 import {
   LoadingState,
   ErrorState,
+  RowActionMenu,
   SortableHeader,
   sortTableRows,
   TABLE_HEAD_ROW_CLASS,
@@ -246,7 +246,7 @@ const ManageEmployee = () => {
             className="bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-xs px-3.5 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs transition-colors cursor-pointer"
           >
             <Plus size={15} />
-            <span>Add Employee</span>
+            <span>Add </span>
           </button>
 
           <button
@@ -272,10 +272,6 @@ const ManageEmployee = () => {
             <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight leading-none my-1">
               {totalEmployees}
             </div>
-            <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-              <ArrowUpRight size={13} />
-              <span>+5.2% from last month</span>
-            </div>
           </div>
         </div>
 
@@ -289,9 +285,6 @@ const ManageEmployee = () => {
             <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight leading-none my-1">
               {activeEmployees}
             </div>
-            <span className="text-[11px] font-medium text-slate-500 block">
-              93.0% of total staff
-            </span>
           </div>
         </div>
 
@@ -305,9 +298,6 @@ const ManageEmployee = () => {
             <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight leading-none my-1">
               {newJoiners}
             </div>
-            <span className="text-[11px] font-medium text-slate-500 block">
-              This Month
-            </span>
           </div>
         </div>
 
@@ -321,9 +311,6 @@ const ManageEmployee = () => {
             <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight leading-none my-1">
               {inactiveEmployees}
             </div>
-            <span className="text-[11px] font-medium text-slate-500 block">
-              7.0% of total staff
-            </span>
           </div>
         </div>
       </div>
@@ -484,7 +471,7 @@ const ManageEmployee = () => {
                       {emp.employeeId}
                     </td>
 
-                    {/* Employee Name + Email */}
+                    {/* Employee Name */}
                     <td className="py-2.5 px-2.5">
                       <div className="min-w-0">
                         <button
@@ -494,9 +481,6 @@ const ManageEmployee = () => {
                         >
                           {emp.name}
                         </button>
-                        <span className="text-[11px] text-slate-400 font-normal block leading-tight mt-0.5">
-                          {emp.email}
-                        </span>
                       </div>
                     </td>
 
@@ -593,39 +577,30 @@ const ManageEmployee = () => {
                       )}
                     </td>
 
-                    {/* Actions: View, Edit, Delete */}
+                    {/* Actions: Triple-dots menu */}
                     <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-end gap-1.5">
-                        {/* View Button */}
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/employee/${emp._id}`)}
-                          className="w-8 h-8 rounded-lg text-blue-600 hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
-                          title="View Details"
-                        >
-                          <Eye size={15} />
-                        </button>
-
-                        {/* Edit Button */}
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/edit-employee/${emp._id}`)}
-                          className="w-8 h-8 rounded-lg text-blue-600 hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
-                          title="Edit"
-                        >
-                          <Edit3 size={15} />
-                        </button>
-
-                        {/* Delete Button */}
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(emp)}
-                          className="w-8 h-8 rounded-lg text-rose-500 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
-                          title="Delete"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
+                      <RowActionMenu
+                        items={[
+                          {
+                            label: 'View Details',
+                            icon: Eye,
+                            tone: 'primary',
+                            onClick: () => navigate(`/employee/${emp._id}`),
+                          },
+                          {
+                            label: 'Edit',
+                            icon: Edit3,
+                            tone: 'primary',
+                            onClick: () => navigate(`/edit-employee/${emp._id}`),
+                          },
+                          {
+                            label: 'Delete',
+                            icon: Trash2,
+                            tone: 'danger',
+                            onClick: () => handleDelete(emp),
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 );

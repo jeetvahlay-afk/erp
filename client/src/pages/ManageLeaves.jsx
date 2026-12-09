@@ -27,6 +27,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  RowActionMenu,
   SearchInput,
   SortableHeader,
   sortTableRows,
@@ -221,7 +222,6 @@ const ManageLeaves = () => {
         <MetricCard
           label="Pending Requests"
           value={counts.Pending || 0}
-          helper="Awaiting your approval or rejection"
           icon={CalendarClock}
           tone="amber"
           onClick={() => {
@@ -233,7 +233,6 @@ const ManageLeaves = () => {
         <MetricCard
           label="Approved Requests"
           value={counts.Approved || 0}
-          helper="Successfully approved leaves"
           icon={BadgeCheck}
           tone="green"
           onClick={() => {
@@ -245,7 +244,6 @@ const ManageLeaves = () => {
         <MetricCard
           label="Rejected Requests"
           value={counts.Rejected || 0}
-          helper="Declined leave applications"
           icon={CircleX}
           tone="red"
           onClick={() => {
@@ -257,7 +255,6 @@ const ManageLeaves = () => {
         <MetricCard
           label="Leave History Records"
           value={historyCount}
-          helper="All decided leave applications"
           icon={History}
           tone="blue"
           onClick={() => {
@@ -437,9 +434,6 @@ const ManageLeaves = () => {
                         <strong className="text-slate-900 block font-semibold leading-tight">
                           {leave.user?.name}
                         </strong>
-                        <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
-                          {leave.user?.department || leave.user?.employeeId}
-                        </span>
                       </div>
                     </td>
 
@@ -513,24 +507,22 @@ const ManageLeaves = () => {
                     {/* Action or Processed indicator */}
                     <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
                       {isPending ? (
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openDecision(leave, 'Approved')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors cursor-pointer text-xs font-semibold"
-                            title="Approve leave"
-                          >
-                            <Check size={13} /> Approve
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openDecision(leave, 'Rejected')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer text-xs font-semibold"
-                            title="Reject leave"
-                          >
-                            <X size={13} /> Reject
-                          </button>
-                        </div>
+                        <RowActionMenu
+                          items={[
+                            {
+                              label: 'Approve Leave',
+                              icon: Check,
+                              tone: 'success',
+                              onClick: () => openDecision(leave, 'Approved'),
+                            },
+                            {
+                              label: 'Reject Leave',
+                              icon: X,
+                              tone: 'danger',
+                              onClick: () => openDecision(leave, 'Rejected'),
+                            },
+                          ]}
+                        />
                       ) : (
                         <span className="text-[11px] text-slate-400 font-medium whitespace-nowrap">
                           {formatDate(leave.updatedAt || leave.createdAt)}

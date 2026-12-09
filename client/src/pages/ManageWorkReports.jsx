@@ -23,6 +23,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  RowActionMenu,
   SearchInput,
   StatusBadge,
   TableShell,
@@ -180,28 +181,24 @@ const ManageWorkReports = () => {
         <MetricCard
           label="Total Employees"
           value={formatNumber(employees.length)}
-          helper="Tracked team members"
           icon={Users}
           tone="blue"
         />
         <MetricCard
           label="Total Logged Reports"
           value={formatNumber(totalReportsCount)}
-          helper="All submitted entries"
           icon={FileCheck2}
           tone="green"
         />
         <MetricCard
           label="Assigned Daily Tasks"
           value={formatNumber(tasks.length)}
-          helper="Company-wide active tasks"
           icon={ListTodo}
           tone="teal"
         />
         <MetricCard
           label="Completed Daily Tasks"
           value={formatNumber(completedTasksCount)}
-          helper={`${tasks.length ? Math.round((completedTasksCount / tasks.length) * 100) : 0}% completion rate`}
           icon={CheckCircle2}
           tone="purple"
         />
@@ -276,9 +273,6 @@ const ManageWorkReports = () => {
                         <strong className="block text-slate-900 font-bold group-hover:text-blue-600 transition-colors leading-tight">
                           {employee.name}
                         </strong>
-                        <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
-                          {employee.employeeId || '—'} · {employee.designation || 'Staff'}
-                        </span>
                       </div>
                     </td>
                     <td className="py-2.5 px-2.5 font-medium text-slate-700">
@@ -315,20 +309,23 @@ const ManageWorkReports = () => {
                         <span className="text-slate-400">No reports yet</span>
                       )}
                     </td>
-                    <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openAssignModal(employee._id);
-                          }}
-                          className="px-2.5 py-1 text-[11px] font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
-                        >
-                          + Assign Task
-                        </button>
-                        <ChevronRight size={16} className="inline-block text-slate-400 group-hover:text-blue-600 transition-colors" />
-                      </div>
+                    <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                      <RowActionMenu
+                        items={[
+                          {
+                            label: 'View Reports',
+                            icon: ChevronRight,
+                            tone: 'primary',
+                            onClick: () => navigate(`/work-reports/${employee._id}`),
+                          },
+                          {
+                            label: 'Assign Task',
+                            icon: Plus,
+                            tone: 'primary',
+                            onClick: () => openAssignModal(employee._id),
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -373,11 +370,6 @@ const ManageWorkReports = () => {
                             </span>
                           )}
                         </div>
-                        {task.description && (
-                          <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
-                            {task.description}
-                          </p>
-                        )}
                       </div>
                     </td>
                     <td className="py-2.5 px-2.5">
@@ -430,13 +422,16 @@ const ManageWorkReports = () => {
                     </td>
                     <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                       {task.assignee?._id && (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/work-reports/${task.assignee._id}`)}
-                          className="px-2.5 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
-                        >
-                          View Reports
-                        </button>
+                        <RowActionMenu
+                          items={[
+                            {
+                              label: 'View Reports',
+                              icon: ChevronRight,
+                              tone: 'primary',
+                              onClick: () => navigate(`/work-reports/${task.assignee._id}`),
+                            },
+                          ]}
+                        />
                       )}
                     </td>
                   </tr>

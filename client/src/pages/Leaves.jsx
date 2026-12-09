@@ -176,9 +176,6 @@ const Leaves = () => {
               key={balance.type}
               label={balance.type}
               value={String(balance.entitlement).padStart(2, '0')}
-              helper={`Remaining: ${
-                balance.remaining === null ? 'Unlimited' : String(balance.remaining).padStart(2, '0')
-              }`}
               icon={BalanceIcon}
               tone={tones[index % tones.length]}
             />

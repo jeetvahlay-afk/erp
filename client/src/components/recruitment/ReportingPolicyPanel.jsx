@@ -214,7 +214,7 @@ const ReportingPolicyPanel = ({ context, onRefresh }) => {
               onClick={handleAddManagerPolicy}
               className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition"
             >
-              Add Policy
+              Add
             </button>
           </div>
         </div>

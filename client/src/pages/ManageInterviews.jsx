@@ -1209,8 +1209,6 @@ const ManageInterviews = () => {
             `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`)
           );
           const upcomingCount = sortedSchedules.filter((s) => (s.date || '') >= todayKey).length;
-          const pastCount = sortedSchedules.length - upcomingCount;
-          const nextSlot = sortedSchedules.find((s) => (s.date || '') >= todayKey) || null;
           const primaryTintBg = 'color-mix(in srgb, var(--erp-primary, #2563eb) 12%, transparent)';
           const primaryTintBorder = 'color-mix(in srgb, var(--erp-primary, #2563eb) 28%, transparent)';
 
@@ -1238,81 +1236,12 @@ const ManageInterviews = () => {
 
           return (
             <div className="space-y-5">
-              {/* Top KPI Summary Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
-                <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs flex items-center gap-3.5">
-                  <div
-                    className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: primaryTintBg, color: 'var(--erp-primary, #2563eb)' }}
-                  >
-                    <CalendarDays size={20} />
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
-                      Total Joining Slots
-                    </span>
-                    <span className="text-xl font-extrabold text-slate-900 dark:text-white leading-tight">
-                      {sortedSchedules.length}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs flex items-center gap-3.5">
-                  <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                    <CheckCircle2 size={20} />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
-                      Upcoming / Today
-                    </span>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xl font-extrabold text-slate-900 dark:text-white leading-tight">
-                        {upcomingCount}
-                      </span>
-                      {nextSlot && (
-                        <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 truncate">
-                          Next: {formatDate(nextSlot.date)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs flex items-center gap-3.5">
-                  <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0">
-                    <Clock size={20} />
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
-                      Past Schedules
-                    </span>
-                    <span className="text-xl font-extrabold text-slate-900 dark:text-white leading-tight">
-                      {pastCount}
-                    </span>
-                  </div>
-                </div>
-              </div>
 
               {/* Add New Joining Schedule Card */}
               <form
                 onSubmit={handleAddSchedule}
                 className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-2xs space-y-4"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: primaryTintBg, color: 'var(--erp-primary, #2563eb)' }}
-                    >
-                      <Plus size={18} />
-                    </div>
-                    <div>
-                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                        Schedule New Joining Date &amp; Time
-                      </h2>
-                    </div>
-                  </div>
-                </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end text-xs">
                   <div className="md:col-span-4">
@@ -1360,7 +1289,7 @@ const ManageInterviews = () => {
                       className="w-full px-4 py-2.5 rounded-xl text-white font-semibold text-xs shadow-xs flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-45 cursor-pointer transition"
                     >
                       <Plus size={15} />
-                      <span>{savingSchedules ? 'Saving…' : 'Add Joining Slot'}</span>
+                      <span>{savingSchedules ? 'Saving…' : 'Add'}</span>
                     </button>
                   </div>
                 </div>
@@ -1670,18 +1599,6 @@ const ManageInterviews = () => {
                           >
                             {record.candidateName}
                           </strong>
-                          <small
-                            className="block text-slate-400 font-normal truncate"
-                            title={
-                              record.candidateReference
-                                ? `Ref: ${record.candidateReference}`
-                                : record.email || 'Direct'
-                            }
-                          >
-                            {record.candidateReference
-                              ? `Ref: ${record.candidateReference}`
-                              : record.email || 'Direct'}
-                          </small>
                         </div>
                       </button>
                     </td>

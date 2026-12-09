@@ -50,6 +50,7 @@ import {
   LoadingState,
   MetricCard,
   PageHeader,
+  RowActionMenu,
   StatusBadge,
   TableShell,
   ToolbarButton,
@@ -1185,25 +1186,18 @@ const SalaryConfiguration = () => {
                   <MetricCard
                     label={liveCalc.prorateFactor < 1 ? 'Prorated Gross Salary' : 'Total Gross Salary'}
                     value={formatCurrency(liveCalc.totalGross)}
-                    helper={
-                      liveCalc.prorateFactor < 1
-                        ? `Baseline ${formatCurrency(liveCalc.baseline.gross)} × ${(liveCalc.prorateFactor * 100).toFixed(1)}%`
-                        : 'Sum of 6 core components (100%)'
-                    }
                     icon={WalletCards}
                     tone="blue"
                   />
                   <MetricCard
                     label="Displayed Total Deductions"
                     value={formatCurrency(liveCalc.displayedTotalDeductions)}
-                    helper={`Statutory ${formatCurrency(liveCalc.totalDed)} + Advance ${formatCurrency(liveCalc.advance)}`}
                     icon={ReceiptText}
                     tone="red"
                   />
                   <MetricCard
                     label="Net Salary Payable"
                     value={formatCurrency(liveCalc.netPay)}
-                    helper={`After statutory ded: ${formatCurrency(liveCalc.salaryAfterDed)}`}
                     icon={CircleDollarSign}
                     tone="green"
                   />
@@ -1765,49 +1759,40 @@ const SalaryConfiguration = () => {
                             {formatDate(record.updatedAt || record.createdAt)}
                           </td>
                           <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setHistoryModal({ record, tab: 'slip' })}
-                                title="View / Print Slip"
-                                className="p-1.5 rounded-lg border border-slate-200 text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                              >
-                                <Printer size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setHistoryModal({ record, tab: 'cheque' })}
-                                title="Print Cheque"
-                                className="p-1.5 rounded-lg border border-slate-200 text-purple-600 hover:bg-purple-50 transition-colors cursor-pointer"
-                              >
-                                <CreditCard size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={historyEmailingId === record._id}
-                                onClick={() => handleHistoryEmail(record)}
-                                title="Email Slip"
-                                className="p-1.5 rounded-lg border border-slate-200 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer disabled:opacity-40"
-                              >
-                                <Mail size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setHistoryExpandedId(isExpanded ? null : record._id)}
-                                title="Toggle Breakdown"
-                                className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors cursor-pointer"
-                              >
-                                {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleHistoryDelete(record)}
-                                title="Delete Slip"
-                                className="p-1.5 rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
+                            <RowActionMenu
+                              items={[
+                                {
+                                  label: 'View / Print Slip',
+                                  icon: Printer,
+                                  tone: 'primary',
+                                  onClick: () => setHistoryModal({ record, tab: 'slip' }),
+                                },
+                                {
+                                  label: 'Print Cheque',
+                                  icon: CreditCard,
+                                  tone: 'primary',
+                                  onClick: () => setHistoryModal({ record, tab: 'cheque' }),
+                                },
+                                {
+                                  label: historyEmailingId === record._id ? 'Sending Email...' : 'Email Slip',
+                                  icon: Mail,
+                                  tone: 'success',
+                                  disabled: historyEmailingId === record._id,
+                                  onClick: () => handleHistoryEmail(record),
+                                },
+                                {
+                                  label: isExpanded ? 'Hide Breakdown' : 'Toggle Breakdown',
+                                  icon: isExpanded ? ChevronUp : ChevronDown,
+                                  onClick: () => setHistoryExpandedId(isExpanded ? null : record._id),
+                                },
+                                {
+                                  label: 'Delete Slip',
+                                  icon: Trash2,
+                                  tone: 'danger',
+                                  onClick: () => handleHistoryDelete(record),
+                                },
+                              ]}
+                            />
                           </td>
                         </tr>
                         {isExpanded && (

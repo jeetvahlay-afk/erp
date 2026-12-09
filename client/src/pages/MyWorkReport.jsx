@@ -117,28 +117,24 @@ const MyWorkReport = () => {
         <MetricCard
           label="This Month Reports"
           value={currentMonthReports.length}
-          helper="Reports logged this month"
           icon={CalendarCheck}
           tone="blue"
         />
         <MetricCard
           label="Today's Status"
           value={todayReport ? 'Submitted' : 'Pending'}
-          helper={todayReport ? 'Work notes recorded' : 'Due by end of day'}
           icon={todayReport ? CheckCircle2 : Clock}
           tone={todayReport ? 'green' : 'amber'}
         />
         <MetricCard
           label="All-Time Submitted"
           value={reports.length}
-          helper="Total recorded daily entries"
           icon={CalendarDays}
           tone="purple"
         />
         <MetricCard
           label="Submission Rate"
           value={currentMonthReports.length ? 'Good' : 'Needs Entry'}
-          helper="Monthly reporting consistency"
           icon={Sparkles}
           tone="teal"
         />

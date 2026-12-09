@@ -25,6 +25,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  RowActionMenu,
   SearchInput,
   ToolbarButton,
 } from '../components/ui/EnterpriseUI';
@@ -210,7 +211,7 @@ const ManageProfileRequests = () => {
     <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-4.5 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-10">
       {/* 1. Page Header */}
       <PageHeader
-        title="Profile Change Requests & History"
+        title="Profile Requests"
         breadcrumbs={['HR Management', 'Profile Requests']}
         actions={
           <div className="flex items-center gap-2">
@@ -230,7 +231,6 @@ const ManageProfileRequests = () => {
         <MetricCard
           label="Pending Review"
           value={counts.pending || 0}
-          helper="Awaiting HR approval"
           icon={Clock}
           tone="amber"
           onClick={() => {
@@ -242,7 +242,6 @@ const ManageProfileRequests = () => {
         <MetricCard
           label="Approved Changes"
           value={counts.approved || 0}
-          helper="Saved to profile history"
           icon={CheckCircle2}
           tone="green"
           onClick={() => {
@@ -254,7 +253,6 @@ const ManageProfileRequests = () => {
         <MetricCard
           label="Rejected Changes"
           value={counts.rejected || 0}
-          helper="Declined change requests"
           icon={XCircle}
           tone="red"
           onClick={() => {
@@ -266,7 +264,6 @@ const ManageProfileRequests = () => {
         <MetricCard
           label="Change History Records"
           value={historyCount}
-          helper="Total saved history logs"
           icon={History}
           tone="blue"
           onClick={() => {
@@ -449,9 +446,6 @@ const ManageProfileRequests = () => {
                           <strong className="block text-slate-900 dark:text-white font-bold leading-tight">
                             {request.user?.name || 'Staff Member'}
                           </strong>
-                          <span className="text-[11px] text-slate-400 dark:text-slate-500 block leading-tight mt-0.5">
-                            {request.user?.employeeId || 'No ID'} • {request.user?.department || 'General'}
-                          </span>
                         </div>
                       </td>
 
@@ -549,36 +543,39 @@ const ManageProfileRequests = () => {
                       {/* Action Column */}
                       <td className="py-3 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                         {isPending ? (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openDecisionModal(request, 'approved')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer border border-emerald-200 dark:border-emerald-800"
-                              title="Approve this change"
-                            >
-                              <Check size={13} />
-                              <span>Approve</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openDecisionModal(request, 'rejected')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 dark:text-rose-300 text-xs font-semibold transition-colors cursor-pointer border border-rose-200 dark:border-rose-800"
-                              title="Reject this change"
-                            >
-                              <X size={13} />
-                              <span>Reject</span>
-                            </button>
-                          </div>
+                          <RowActionMenu
+                            items={[
+                              {
+                                label: 'Approve Change',
+                                icon: Check,
+                                tone: 'success',
+                                onClick: () => openDecisionModal(request, 'approved'),
+                              },
+                              {
+                                label: 'Reject Change',
+                                icon: X,
+                                tone: 'danger',
+                                onClick: () => openDecisionModal(request, 'rejected'),
+                              },
+                              {
+                                label: 'View Details',
+                                icon: Eye,
+                                tone: 'primary',
+                                onClick: () => setDetailModal({ open: true, request }),
+                              },
+                            ]}
+                          />
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => setDetailModal({ open: true, request })}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium transition-colors cursor-pointer"
-                            title="Inspect history log"
-                          >
-                            <Eye size={12} />
-                            <span>View History</span>
-                          </button>
+                          <RowActionMenu
+                            items={[
+                              {
+                                label: 'View History',
+                                icon: Eye,
+                                tone: 'primary',
+                                onClick: () => setDetailModal({ open: true, request }),
+                              },
+                            ]}
+                          />
                         )}
                       </td>
                     </tr>

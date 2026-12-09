@@ -23,6 +23,7 @@ import {
   formatDate,
   LoadingState,
   Modal,
+  RowActionMenu,
   PageHeader,
   StatusBadge,
   TableShell,
@@ -168,7 +169,7 @@ const ManageDailyBreaks = () => {
   };
 
   const revert = async () => {
-    const accepted = await feedback.confirm(`Use the global break plan for ${selectedDate}?`, {
+    const accepted = await feedback.confirm(`Use the break for ${selectedDate}?`, {
       title: 'Revert schedule',
       confirmLabel: 'Revert',
     });
@@ -283,10 +284,10 @@ const ManageDailyBreaks = () => {
               <ToolbarButton onClick={() => selectDate(today)}>Today</ToolbarButton>
             )}
             <ToolbarButton icon={RefreshCw} disabled={!isCustom || state.saving} onClick={revert}>
-              Use Global Plan
+              Reset
             </ToolbarButton>
             <ToolbarButton primary icon={Plus} onClick={() => setEditing(emptyBreak())}>
-              Add Break
+              Add
             </ToolbarButton>
           </div>
         }
@@ -303,7 +304,7 @@ const ManageDailyBreaks = () => {
               <div>
                 <h2 className="text-base font-semibold text-slate-900">Break Schedule</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {formatDate(selectedDate)} · {isCustom ? 'Custom Daily Override' : 'Inherited Global Policy'}
+                  {formatDate(selectedDate)}
                 </p>
               </div>
             </div>
@@ -513,10 +514,6 @@ const ManageDailyBreaks = () => {
                         <strong className="block text-slate-900 font-semibold">
                           {req.user?.name || 'Staff Member'}
                         </strong>
-                        <span className="text-[11px] text-slate-400">
-                          {req.user?.employeeId || 'ID Pending'}
-                          {req.user?.department ? ` · ${req.user.department}` : ''}
-                        </span>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-slate-700 font-medium">{req.reason || req.breakType || 'Break'}</td>
@@ -543,24 +540,24 @@ const ManageDailyBreaks = () => {
                     </td>
                     <td className="py-3 px-4 text-right">
                       {String(req.status).toLowerCase() === 'pending' ? (
-                        <div className="inline-flex items-center gap-1.5 justify-end">
-                          <button
-                            type="button"
-                            disabled={state.processing === req._id}
-                            onClick={() => decide(req, 'Approved')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors cursor-pointer"
-                          >
-                            <Check size={12} /> Approve
-                          </button>
-                          <button
-                            type="button"
-                            disabled={state.processing === req._id}
-                            onClick={() => decide(req, 'Rejected')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
-                          >
-                            <X size={12} /> Reject
-                          </button>
-                        </div>
+                        <RowActionMenu
+                          items={[
+                            {
+                              label: 'Approve Break',
+                              icon: Check,
+                              tone: 'success',
+                              disabled: state.processing === req._id,
+                              onClick: () => decide(req, 'Approved'),
+                            },
+                            {
+                              label: 'Reject Break',
+                              icon: X,
+                              tone: 'danger',
+                              disabled: state.processing === req._id,
+                              onClick: () => decide(req, 'Rejected'),
+                            },
+                          ]}
+                        />
                       ) : (
                         <span className="text-slate-400 text-xs font-medium">Decided</span>
                       )}

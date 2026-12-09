@@ -23,6 +23,7 @@ import {
   LoadingState,
   MetricCard,
   PageHeader,
+  RowActionMenu,
   StatusBadge,
   TableShell,
   ToolbarButton,
@@ -157,28 +158,24 @@ const MyPayroll = () => {
         <MetricCard
           label="Latest Net Salary"
           value={formatCurrency(totals.latest)}
-          helper="Most recent disbursement"
           icon={WalletCards}
           tone="blue"
         />
         <MetricCard
           label="Total Paid"
           value={formatCurrency(totals.paid)}
-          helper="Across paid statements"
           icon={Banknote}
           tone="green"
         />
         <MetricCard
           label="Total Deductions"
           value={formatCurrency(totals.deductions)}
-          helper="Across all statements"
           icon={ReceiptText}
           tone="amber"
         />
         <MetricCard
           label="Disbursed Statements"
           value={totals.statements}
-          helper="Payroll months available"
           icon={ReceiptText}
           tone="purple"
         />
@@ -189,14 +186,12 @@ const MyPayroll = () => {
         <MetricCard
           label="Unused Paid Leaves"
           value={unusedPaidLeaves !== null ? `${unusedPaidLeaves} Days` : 'Unlimited'}
-          helper="Remaining paid leave balance"
           icon={Umbrella}
           tone="green"
         />
         <MetricCard
           label="Unused Birthday Leaves"
           value={unusedBirthdayLeaves !== null ? `${unusedBirthdayLeaves} Days` : 'Unlimited'}
-          helper="Remaining birthday leave balance"
           icon={CalendarDays}
           tone="amber"
         />
@@ -308,27 +303,22 @@ const MyPayroll = () => {
                       </td>
                       <td className="py-2.5 px-2.5 text-slate-600 font-mono text-[11px]">{record.referenceNumber || '—'}</td>
                       <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1.5">
-                          {isPaid && (
-                            <button
-                              type="button"
-                              onClick={() => setSlipRecord(record)}
-                              title="Generate Salary Slip"
-                              className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50/80 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shadow-2xs"
-                            >
-                              <Printer size={12} className="text-blue-600" />
-                              <span className="hidden sm:inline">Salary Slip</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setExpandedId(isExpanded ? null : record._id)}
-                            className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                          >
-                            <span>{isExpanded ? 'Hide' : 'View'}</span>
-                            {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                          </button>
-                        </div>
+                        <RowActionMenu
+                          items={[
+                            {
+                              label: 'Salary Slip',
+                              icon: Printer,
+                              tone: 'primary',
+                              hidden: !isPaid,
+                              onClick: () => setSlipRecord(record),
+                            },
+                            {
+                              label: isExpanded ? 'Hide Breakdown' : 'View Breakdown',
+                              icon: isExpanded ? ChevronUp : ChevronDown,
+                              onClick: () => setExpandedId(isExpanded ? null : record._id),
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                     {isExpanded && (

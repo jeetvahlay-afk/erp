@@ -30,6 +30,7 @@ import {
   ErrorState,
   LoadingState,
   MetricCard,
+  RowActionMenu,
   PageHeader,
   StatusBadge,
   TableShell,
@@ -1036,7 +1037,7 @@ const ManageRoles = () => {
         breadcrumbs={['System & Config', 'Roles & Permissions']}
         actions={
           <ToolbarButton primary icon={Plus} onClick={openCreate}>
-            Create Role
+            Add
           </ToolbarButton>
         }
       />
@@ -1046,21 +1047,18 @@ const ManageRoles = () => {
         <MetricCard
           label="Total Roles"
           value={roles.length}
-          helper="Access levels defined"
           icon={Shield}
           tone="blue"
         />
         <MetricCard
           label="System Core Roles"
           value={systemRoles}
-          helper="Protected core system roles"
           icon={ShieldCheck}
           tone="green"
         />
         <MetricCard
           label="Custom Roles"
           value={customRoles}
-          helper="User-defined privilege profiles"
           icon={Users}
           tone="purple"
         />
@@ -1103,8 +1101,7 @@ const ManageRoles = () => {
                           <Shield size={16} />
                         </div>
                         <div>
-                          <strong className="text-slate-900 dark:text-white font-bold block">{role.name}</strong>
-                          <span className="text-[11px] text-slate-400">Authorization role</span>
+                          <strong className="text-slate-900 dark:text-white font-bold block whitespace-nowrap">{role.name}</strong>
                         </div>
                       </div>
                     </td>
@@ -1156,26 +1153,24 @@ const ManageRoles = () => {
                       <StatusBadge>{role.isActive === false ? 'Inactive' : 'Active'}</StatusBadge>
                     </td>
                     <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          disabled={isSuperOrAdmin}
-                          onClick={() => openEdit(role)}
-                          className="w-8 h-8 rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
-                          title="Configure Role, Data Scope & Routes"
-                        >
-                          <Edit3 size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={role.isSystem}
-                          onClick={() => remove(role)}
-                          className="w-8 h-8 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
-                          title="Delete Role"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
+                      <RowActionMenu
+                        items={[
+                          {
+                            label: 'Configure Role',
+                            icon: Edit3,
+                            tone: 'primary',
+                            disabled: isSuperOrAdmin,
+                            onClick: () => openEdit(role),
+                          },
+                          {
+                            label: 'Delete Role',
+                            icon: Trash2,
+                            tone: 'danger',
+                            disabled: role.isSystem,
+                            onClick: () => remove(role),
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 );

@@ -12,6 +12,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  RowActionMenu,
   SearchInput,
   StatusBadge,
   TableShell,
@@ -157,7 +158,7 @@ const ManageDepartments = () => {
               Export
             </ToolbarButton>
             <ToolbarButton primary icon={Plus} onClick={openCreate}>
-              Add Department
+              Add
             </ToolbarButton>
           </>
         }
@@ -168,28 +169,24 @@ const ManageDepartments = () => {
         <MetricCard
           label="Total Departments"
           value={formatNumber(departments.length)}
-          helper="All organizational divisions"
           icon={Building2}
           tone="blue"
         />
         <MetricCard
           label="Active Divisions"
           value={formatNumber(activeCount)}
-          helper="Available for assignment"
           icon={Building2}
           tone="green"
         />
         <MetricCard
           label="Assigned Staff"
           value={formatNumber(employeeCount)}
-          helper="Current workforce headcount"
           icon={Users}
           tone="teal"
         />
         <MetricCard
           label="Inactive Divisions"
           value={formatNumber(departments.length - activeCount)}
-          helper="Decommissioned or archived"
           icon={Building2}
           tone="red"
         />
@@ -243,24 +240,22 @@ const ManageDepartments = () => {
                     </button>
                   </td>
                   <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        className="w-8 h-8 rounded-lg text-blue-600 hover:bg-blue-50 flex items-center justify-center transition-colors cursor-pointer"
-                        type="button"
-                        onClick={() => openEdit(dept)}
-                        title="Edit Department"
-                      >
-                        <Edit3 size={15} />
-                      </button>
-                      <button
-                        className="w-8 h-8 rounded-lg text-rose-500 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
-                        type="button"
-                        onClick={() => remove(dept)}
-                        title="Delete Department"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
+                    <RowActionMenu
+                      items={[
+                        {
+                          label: 'Edit Department',
+                          icon: Edit3,
+                          tone: 'primary',
+                          onClick: () => openEdit(dept),
+                        },
+                        {
+                          label: 'Delete Department',
+                          icon: Trash2,
+                          tone: 'danger',
+                          onClick: () => remove(dept),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))}

@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   Filter,
   Inbox,
+  MoreVertical,
   Search,
   Printer,
   Rows3,
@@ -84,7 +85,7 @@ const TONE_CLASSES = {
   teal: { bg: 'bg-[#f0fdfa] dark:bg-teal-950/50', text: 'text-[#0d9488] dark:text-teal-400' },
 };
 
-export const MetricCard = ({ label, value, helper, icon: Icon, tone = 'blue', trend, onClick, className = '' }) => {
+export const MetricCard = ({ label, value, icon: Icon, tone = 'blue', trend, onClick, className = '' }) => {
   const toneStyle = TONE_CLASSES[tone] || TONE_CLASSES.blue;
   const Wrapper = onClick ? 'button' : 'article';
   return (
@@ -105,15 +106,14 @@ export const MetricCard = ({ label, value, helper, icon: Icon, tone = 'blue', tr
         <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight leading-none my-0.5">
           {value}
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-          {trend !== undefined && trend !== null && (
+        {trend !== undefined && trend !== null && (
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
             <span className={`inline-flex items-center font-semibold text-[11px] ${Number(trend) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
               {Number(trend) >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
               {Math.abs(Number(trend))}%
             </span>
-          )}
-          {helper && <span className="truncate">{helper}</span>}
-        </div>
+          </div>
+        )}
       </div>
     </Wrapper>
   );
@@ -414,7 +414,7 @@ export const SearchInput = ({
 };
 
 export const TableShell = ({
-  title, summary, toolbar, children, footer, className = '', tools = false,
+  title, summary: _summary, toolbar, children, footer, className = '', tools = false,
 }) => {
   const shellRef = useRef(null);
   const [density, setDensity] = useState('comfortable');
@@ -451,13 +451,9 @@ export const TableShell = ({
 
   return (
     <section ref={shellRef} data-table-density={density} className={`bg-white dark:bg-[#111827] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden ${className}`.trim()}>
-      {(title || summary || toolbar || tools) && (
-        <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="min-w-0">
-            {title && <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">{title}</h2>}
-            {summary && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-normal">{summary}</p>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+      {(toolbar || tools) && (
+        <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 w-full">
             {toolbar}
             {tools && (
               <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:ml-auto sm:border-l sm:border-slate-200 dark:sm:border-slate-800 sm:pl-2.5 text-xs">
@@ -810,5 +806,134 @@ export const SortableHeader = ({
         </div>
       )}
     </th>
+  );
+};
+
+export const RowActionMenu = ({ items = [], align = 'right' }) => {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState({ top: 0, left: 0, openUp: false });
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const visibleItems = items.filter((item) => item && !item.hidden);
+
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const handleOutside = (event) => {
+      if (
+        triggerRef.current?.contains(event.target) ||
+        menuRef.current?.contains(event.target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+
+    const handleScrollOrResize = () => setOpen(false);
+
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, [open]);
+
+  if (visibleItems.length === 0) {
+    return <span className="text-slate-300 dark:text-slate-600">—</span>;
+  }
+
+  const handleToggle = (e) => {
+    e.stopPropagation();
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) {
+      const openUp = window.innerHeight - rect.bottom < 220 && rect.top > 180;
+      setCoords({
+        top: openUp ? rect.top - 6 : rect.bottom + 6,
+        left: align === 'left' ? rect.left : rect.right,
+        openUp,
+      });
+    }
+    setOpen(true);
+  };
+
+  const toneClass = (tone) => {
+    if (tone === 'danger') {
+      return 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50';
+    }
+    if (tone === 'primary') {
+      return 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50';
+    }
+    if (tone === 'success') {
+      return 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50';
+    }
+    if (tone === 'warning') {
+      return 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50';
+    }
+    return 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800';
+  };
+
+  return (
+    <div className="inline-flex justify-end" onClick={(e) => e.stopPropagation()}>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={handleToggle}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Actions"
+        className="w-8 h-8 rounded-lg border border-slate-200/80 dark:border-slate-700/80 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+      >
+        <MoreVertical size={15} />
+      </button>
+
+      {open && (
+        <div
+          ref={menuRef}
+          role="menu"
+          style={{
+            position: 'fixed',
+            top: coords.top,
+            left: coords.left,
+            transform: `${align === 'left' ? 'translateX(0)' : 'translateX(-100%)'} ${coords.openUp ? 'translateY(-100%)' : ''}`,
+          }}
+          className="z-[9999] min-w-[170px] py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl text-left"
+        >
+          {visibleItems.map((item, idx) => {
+            const ItemIcon = item.icon;
+            return (
+              <button
+                key={`${item.label}-${idx}`}
+                type="button"
+                role="menuitem"
+                disabled={item.disabled}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpen(false);
+                  item.onClick?.(e);
+                }}
+                className={`w-full px-3.5 py-2 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${toneClass(item.tone)}`}
+              >
+                {ItemIcon && <ItemIcon size={14} className="shrink-0" />}
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 };

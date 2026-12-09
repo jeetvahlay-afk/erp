@@ -149,20 +149,17 @@ const ManageRoutes = () => {
         <MetricCard
           label="Total Employees"
           value={users.length}
-          helper="Workforce members under management"
           icon={Users}
         />
         <MetricCard
           label="Custom Route Access"
           value={customCount}
-          helper="Employees with custom sidebar menus"
           tone="emerald"
           icon={UserCheck}
         />
         <MetricCard
           label="Full Administrators"
           value={adminCount}
-          helper="System super admins and admins"
           tone="blue"
           icon={ShieldCheck}
         />

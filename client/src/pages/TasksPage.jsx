@@ -208,7 +208,7 @@ const TasksPage = ({ view = 'my' }) => {
         breadcrumbs={['Workspace', title]}
         actions={
           <ToolbarButton primary icon={Plus} onClick={() => setModalOpen(true)}>
-            New Task
+            Add
           </ToolbarButton>
         }
       />
@@ -218,28 +218,24 @@ const TasksPage = ({ view = 'my' }) => {
         <MetricCard
           label="Total Tasks"
           value={state.items.length}
-          helper="Across all workspace boards"
           icon={ListTodo}
           tone="blue"
         />
         <MetricCard
           label="To Do / Pending"
           value={pendingCount}
-          helper="Waiting for execution"
           icon={Clock}
           tone="amber"
         />
         <MetricCard
           label="In Progress"
           value={progressCount}
-          helper="Currently being worked on"
           icon={Sparkles}
           tone="purple"
         />
         <MetricCard
           label="Completed"
           value={completedCount}
-          helper="Successfully delivered"
           icon={CheckCircle2}
           tone="green"
         />

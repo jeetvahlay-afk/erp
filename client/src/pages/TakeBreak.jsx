@@ -254,7 +254,7 @@ const TakeBreak = () => {
               setRequestOpen(true);
             }}
           >
-            Request Custom Break
+            Request Break
           </ToolbarButton>
         }
       />
@@ -390,7 +390,7 @@ const TakeBreak = () => {
                         {item.reason}
                       </strong>
                       <span className="text-[11px] text-slate-500 block truncate mt-0.5">
-                        Approved custom break
+                        Approved break
                       </span>
                     </div>
                   </div>
@@ -453,9 +453,9 @@ const TakeBreak = () => {
           )}
         </div>
 
-        {/* Custom Request History */}
+        {/* Request History */}
         <div className="lg:col-span-5 bg-white dark:bg-slate-800 rounded-xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
-          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white mb-3">Custom Request History</h2>
+          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white mb-3">Request History</h2>
 
           {data.requests.length ? (
             <div className="divide-y divide-slate-100">
@@ -518,8 +518,7 @@ const TakeBreak = () => {
       {/* Custom Break Request Modal */}
       <Modal
         open={requestOpen}
-        title="Request Custom Break"
-        subtitle="Administrator approval is required before this break can be taken."
+        title="Request Break"
         onClose={() => setRequestOpen(false)}
         size="sm"
         footer={
@@ -537,7 +536,7 @@ const TakeBreak = () => {
             <textarea
               value={request.reason}
               onChange={(event) => setRequest({ ...request, reason: event.target.value })}
-              placeholder="Provide specific reason for custom break (e.g. Doctor appointment, urgent call, personal wellness)..."
+              placeholder="Eneter the reason"
               rows={3}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-800 focus:outline-none focus:border-blue-500 transition-colors"
             />
@@ -557,7 +556,7 @@ const TakeBreak = () => {
               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-blue-500 transition-colors"
             />
           </div>
-          {renderPinField('Break PIN / Password', 'break-request-pin', 'Enter break PIN (default: 000000) or password...')}
+          {renderPinField('Break PIN / Password', 'break-request-pin', 'Enter PIN')}
         </div>
       </Modal>
     </div>

@@ -18,6 +18,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  RowActionMenu,
   SearchInput,
   StatusBadge,
   TableShell,
@@ -198,7 +199,7 @@ const ManageShift = () => {
         breadcrumbs={['System & Config', 'Shift Management']}
         actions={
           <ToolbarButton primary icon={Plus} onClick={() => setEditing(emptyShift())}>
-            Create Shift
+            Add
           </ToolbarButton>
         }
       />
@@ -208,21 +209,18 @@ const ManageShift = () => {
         <MetricCard
           label="Configured Shifts"
           value={shifts.length}
-          helper="Active operational shift slots"
           icon={Clock}
           tone="blue"
         />
         <MetricCard
           label="Staff Assigned"
           value={totalAssignedStaff}
-          helper={`${employees.length} total team members`}
           icon={Users}
           tone="green"
         />
         <MetricCard
           label="Roster Engine"
           value="Automated"
-          helper="Automatic punch boundary sync"
           icon={CalendarCheck}
           tone="purple"
         />
@@ -300,24 +298,22 @@ const ManageShift = () => {
                       </button>
                     </td>
                     <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditing({ ...shift })}
-                          className="p-1.5 rounded-lg border border-slate-200/80 text-slate-600 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/50 transition-colors cursor-pointer"
-                          title="Edit Shift"
-                        >
-                          <Edit3 size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeShift(shift)}
-                          className="p-1.5 rounded-lg border border-slate-200/80 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/50 transition-colors cursor-pointer"
-                          title="Delete Shift"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
+                      <RowActionMenu
+                        items={[
+                          {
+                            label: 'Edit Shift',
+                            icon: Edit3,
+                            tone: 'primary',
+                            onClick: () => setEditing({ ...shift }),
+                          },
+                          {
+                            label: 'Delete Shift',
+                            icon: Trash2,
+                            tone: 'danger',
+                            onClick: () => removeShift(shift),
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 );

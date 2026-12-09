@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
-  CheckCircle2,
   Coffee,
-  Cpu,
   Paintbrush,
   Route,
   Shield,
-  SlidersHorizontal,
   WalletCards,
   Wrench,
 } from 'lucide-react';
@@ -15,9 +12,7 @@ import api, { asArray, getApiError } from '../lib/api';
 import {
   ErrorState,
   LoadingState,
-  MetricCard,
   PageHeader,
-  StatusBadge,
 } from '../components/ui/EnterpriseUI';
 
 const options = [
@@ -77,7 +72,7 @@ const options = [
 
 const ConfigurationList = () => {
   const navigate = useNavigate();
-  const [records, setRecords] = useState([]);
+  const [_records, setRecords] = useState([]);
   const [state, setState] = useState({ loading: true, error: '' });
 
   const load = async () => {
@@ -101,11 +96,6 @@ const ConfigurationList = () => {
   if (state.loading) return <LoadingState label="Loading system configuration…" />;
   if (state.error) return <ErrorState message={state.error} retry={load} />;
 
-  const configuredCount = options.filter((opt) => {
-    const record = records.find((item) => item.type === opt.type);
-    return opt.personal || Boolean(record && Object.keys(record.config || {}).length);
-  }).length;
-
   return (
     <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-4.5 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-10">
       {/* 1. Page Header */}
@@ -114,70 +104,24 @@ const ConfigurationList = () => {
         breadcrumbs={['System & Config', 'Configuration List']}
       />
 
-      {/* 2. KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5">
-        <MetricCard
-          label="Configured Services"
-          value={`${configuredCount} / ${options.length}`}
-          helper="Operational subsystems"
-          icon={CheckCircle2}
-          tone="green"
-        />
-        <MetricCard
-          label="Pending Setup"
-          value={options.length - configuredCount}
-          helper="Requires administrator review"
-          icon={SlidersHorizontal}
-          tone={options.length - configuredCount > 0 ? 'amber' : 'green'}
-        />
-        <MetricCard
-          label="System Architecture"
-          value="TeamHub 3.0"
-          helper="Enterprise cloud runtime"
-          icon={Cpu}
-          tone="blue"
-        />
-      </div>
-
-      {/* 3. Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      {/* 2. Cards Grid */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 lg:gap-6">
         {options.map((option) => {
           const Icon = option.icon;
-          const record = records.find((item) => item.type === option.type);
-          const configured =
-            option.personal || Boolean(record && Object.keys(record.config || {}).length);
 
           return (
-            <div
+            <button
               key={option.type}
-              className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs flex flex-col justify-between hover:border-blue-300 transition-all hover:shadow-xs"
+              type="button"
+              onClick={() => navigate(option.path)}
+              style={{ backgroundColor: 'var(--erp-primary, #2563eb)' }}
+              className="aspect-square rounded-2xl p-5 sm:p-6 lg:p-8 flex flex-col items-center justify-center text-center gap-3.5 sm:gap-4 lg:gap-5 shadow-sm hover:opacity-95 hover:shadow-md transition-all cursor-pointer border border-white/15"
             >
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shadow-2xs">
-                    <Icon size={22} />
-                  </div>
-                  <StatusBadge tone={configured ? 'success' : 'warning'}>
-                    {configured ? 'Configured' : 'Needs Setup'}
-                  </StatusBadge>
-                </div>
-                <h3 className="text-base font-bold text-slate-900 mb-1.5">{option.name}</h3>
-                <p className="text-xs text-slate-500 leading-relaxed">{option.description}</p>
+              <div className="w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 lg:w-20 lg:h-20 rounded-2xl bg-white/15 text-white flex items-center justify-center shrink-0">
+                <Icon className="w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8 lg:w-9 lg:h-9" />
               </div>
-
-              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-[11px] text-slate-400 font-medium">
-                  {configured ? 'Active in workspace' : 'Pending initial setup'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => navigate(option.path)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer shadow-2xs"
-                >
-                  Manage
-                </button>
-              </div>
-            </div>
+              <h3 className="text-xs sm:text-sm md:text-base lg:text-lg font-bold text-white leading-snug">{option.name}</h3>
+            </button>
           );
         })}
       </div>

@@ -9,6 +9,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  RowActionMenu,
   TableShell,
   ToolbarButton,
 } from '../components/ui/EnterpriseUI';
@@ -193,7 +194,7 @@ const BreakConfig = () => {
                 )
               }
             >
-              Add Break Template
+              Add
             </ToolbarButton>
           </div>
         }
@@ -203,21 +204,18 @@ const BreakConfig = () => {
         <MetricCard
           label="Configured Breaks"
           value={filteredBreaks.length}
-          helper={shiftFilter === 'all' ? 'Across all shifts' : `For ${shiftMap.get(shiftFilter) || 'selected shift'}`}
           icon={Coffee}
           tone="blue"
         />
         <MetricCard
           label="Total Allotted Duration"
           value={`${totalMinutes} mins`}
-          helper={`${(totalMinutes / 60).toFixed(1)} hours combined`}
           icon={Timer}
           tone="green"
         />
         <MetricCard
           label="Configured Shifts"
           value={shifts.length}
-          helper="Shift-based break templates"
           icon={Sparkles}
           tone="purple"
         />
@@ -260,31 +258,28 @@ const BreakConfig = () => {
                     </span>
                   </td>
                   <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditing({
-                            ...item,
-                            shiftId: String(item.shiftId || 'all'),
-                            shiftName: resolveShiftLabel(item),
-                            duration: getBreakDuration(item) || 15,
-                          })
-                        }
-                        className="p-1.5 rounded-lg border border-slate-200/80 text-slate-600 hover:text-blue-600 hover:border-blue-200 hover:bg-blue-50/50 transition-colors cursor-pointer"
-                        title="Edit break"
-                      >
-                        <Edit2 size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => remove(item)}
-                        className="p-1.5 rounded-lg border border-slate-200/80 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/50 transition-colors cursor-pointer"
-                        title="Delete break"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
+                    <RowActionMenu
+                      items={[
+                        {
+                          label: 'Edit Break',
+                          icon: Edit2,
+                          tone: 'primary',
+                          onClick: () =>
+                            setEditing({
+                              ...item,
+                              shiftId: String(item.shiftId || 'all'),
+                              shiftName: resolveShiftLabel(item),
+                              duration: getBreakDuration(item) || 15,
+                            }),
+                        },
+                        {
+                          label: 'Delete Break',
+                          icon: Trash2,
+                          tone: 'danger',
+                          onClick: () => remove(item),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))}

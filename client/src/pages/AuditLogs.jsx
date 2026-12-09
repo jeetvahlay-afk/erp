@@ -120,28 +120,26 @@ const AuditLogs = () => {
         <MetricCard
           label="Total Logged Events"
           value={state.items.length}
-          helper="Immutable security records"
+          
           icon={ShieldCheck}
           tone="blue"
         />
         <MetricCard
           label="Authentication Events"
           value={authEventsCount}
-          helper="Logins, logouts & password updates"
+         
           icon={KeyRound}
           tone="purple"
         />
         <MetricCard
           label="Attendance Logs"
           value={attendanceEventsCount}
-          helper="Punches & shift activities"
           icon={Clock}
           tone="green"
         />
         <MetricCard
           label="Tamper Protection"
           value="Enabled"
-          helper="SHA-256 verified trail"
           icon={Fingerprint}
           tone="teal"
         />
@@ -222,47 +220,44 @@ const AuditLogs = () => {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-100 bg-white text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <th className="py-2.5 pl-4 sm:pl-5 pr-2.5">TIMESTAMP</th>
-                <th className="py-2.5 px-2.5">ACTOR</th>
-                <th className="py-2.5 px-2.5">ACTION EVENT</th>
-                <th className="py-2.5 px-2.5">TARGET</th>
-                <th className="py-2.5 px-2.5">DETAILS & LOGGED CHANGES</th>
-                <th className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">REQUEST ID</th>
+                <th className="py-2.5 pl-4 sm:pl-5 pr-2">TIMESTAMP</th>
+                <th className="py-2.5 px-2">ACTOR</th>
+                <th className="py-2.5 px-2">ACTION EVENT</th>
+                <th className="py-2.5 px-2">TARGET</th>
+                <th className="py-2.5 px-2">DETAILS & LOGGED CHANGES</th>
+                <th className="py-2.5 pr-4 sm:pr-5 pl-2 text-right">REQUEST ID</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {state.items.map((item) => (
                 <tr key={item._id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-2.5 pl-4 sm:pl-5 pr-2.5 text-slate-600 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
-                      <Clock size={13} className="text-slate-400" />
+                  <td className="py-2.5 pl-4 sm:pl-5 pr-2 text-slate-600 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5">
+                      <Clock size={13} className="text-slate-400 shrink-0" />
                       <span>{formatDdMmYyyyTime(item.createdAt)}</span>
                     </div>
                   </td>
-                  <td className="py-2.5 px-2.5">
+                  <td className="py-2.5 px-2 whitespace-nowrap">
                     <strong className="block text-slate-900 font-bold leading-tight">
                       {item.actor?.name || 'System / Automated'}
                     </strong>
-                    <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
-                      {item.actor?.email || 'System daemon'}
-                    </span>
                   </td>
-                  <td className="py-2.5 px-2.5">
+                  <td className="py-2.5 px-2 whitespace-nowrap">
                     <StatusBadge tone={actionTone(item.action)}>
                       {item.action || 'system.event'}
                     </StatusBadge>
                   </td>
-                  <td className="py-2.5 px-2.5">
+                  <td className="py-2.5 px-2 whitespace-nowrap">
                     <span className="font-semibold text-slate-800 block">
                       {item.entityType || item.entity || 'Entity'}
                     </span>
                     {item.changes?.targetUserName && (
-                      <span className="text-[11px] text-slate-500 block truncate max-w-[130px]">
+                      <span className="text-[11px] text-slate-500 block truncate max-w-[120px]">
                         {item.changes.targetUserName}
                       </span>
                     )}
                   </td>
-                  <td className="py-2.5 px-2.5 max-w-[340px]">
+                  <td className="py-2.5 px-2 max-w-[220px]">
                     {item.changes?.summary ? (
                       <div className="space-y-0.5">
                         <span className="font-semibold text-slate-900 block text-xs leading-snug">
@@ -283,16 +278,16 @@ const AuditLogs = () => {
                         Status: <strong className="text-slate-900">{item.changes.status}</strong>
                       </span>
                     ) : item.changes ? (
-                      <span className="text-slate-600 text-[11px] block truncate max-w-[280px]" title={JSON.stringify(item.changes)}>
+                      <span className="text-slate-600 text-[11px] block truncate max-w-[200px]" title={JSON.stringify(item.changes)}>
                         {JSON.stringify(item.changes)}
                       </span>
                     ) : (
                       <span className="text-slate-400 font-mono text-[11px]">—</span>
                     )}
                   </td>
-                  <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
-                    <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200/60 font-mono text-[10px] text-slate-500 select-all">
-                      {String(item.requestId || '—').slice(0, 18)}
+                  <td className="py-2.5 pr-4 sm:pr-5 pl-2 text-right whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200/60 font-mono text-[10px] text-slate-500 select-all" title={item.requestId || ''}>
+                      {String(item.requestId || '—').slice(0, 12)}
                     </span>
                   </td>
                 </tr>

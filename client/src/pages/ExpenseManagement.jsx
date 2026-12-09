@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DOCUMENT_FILE_ACCEPT } from '../constants/fileAccept';
 import {
   Building2,
+  Calendar,
   CheckCircle2,
   Clock,
   Download,
@@ -30,6 +31,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  RowActionMenu,
   StatusBadge,
   ToolbarButton,
 } from '../components/ui/EnterpriseUI';
@@ -677,25 +679,21 @@ const ExpenseManagement = () => {
           <MetricCard
             label="TOTAL SPEND (INR)"
             value={formatCurrency(userMonthlySummary.totalInr, 'INR')}
-            helper="Indian Rupee expenses"
             icon={IndianRupee}
           />
           <MetricCard
             label="TOTAL SPEND (USD)"
             value={formatCurrency(userMonthlySummary.totalUsd, 'USD')}
-            helper="US Dollar expenses"
             icon={Wallet}
           />
           <MetricCard
             label="TRANSACTIONS"
             value={userMonthlySummary.count}
-            helper="Matching records"
             icon={FileText}
           />
           <MetricCard
             label="SELECTED PERIOD"
             value={`${userModalMonth ? MONTHS[Number(userModalMonth) - 1] : 'All Months'} ${userModalYear}`}
-            helper="Monthly filter window"
             tone="emerald"
             icon={CheckCircle2}
           />
@@ -1078,40 +1076,35 @@ const ExpenseManagement = () => {
                           ₹{Number(r.totalPaid || 0).toLocaleString('en-IN')}
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openPaymentModal(r)}
-                              className="px-2.5 py-1 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100 cursor-pointer"
-                            >
-                              + Payment
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setResidentModalYear(String(now.getFullYear()));
-                                setResidentModalMonth(String(now.getMonth() + 1));
-                                setHistoryResident(r);
-                              }}
-                              className="px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-200 cursor-pointer"
-                            >
-                              Monthly
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleResidentStatus(r)}
-                              className="px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-200 cursor-pointer"
-                            >
-                              {r.status === 'active' ? 'Vacate' : 'Activate'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteResident(r)}
-                              className="p-1.5 rounded text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
+                          <RowActionMenu
+                            items={[
+                              {
+                                label: 'Record Payment',
+                                icon: Plus,
+                                tone: 'primary',
+                                onClick: () => openPaymentModal(r),
+                              },
+                              {
+                                label: 'Monthly History',
+                                icon: Calendar,
+                                onClick: () => {
+                                  setResidentModalYear(String(now.getFullYear()));
+                                  setResidentModalMonth(String(now.getMonth() + 1));
+                                  setHistoryResident(r);
+                                },
+                              },
+                              {
+                                label: r.status === 'active' ? 'Mark Vacated' : 'Activate Resident',
+                                onClick: () => handleToggleResidentStatus(r),
+                              },
+                              {
+                                label: 'Delete Resident',
+                                icon: Trash2,
+                                tone: 'danger',
+                                onClick: () => handleDeleteResident(r),
+                              },
+                            ]}
+                          />
                         </td>
                       </tr>
                     );
@@ -1862,10 +1855,7 @@ const ExpenseManagement = () => {
           </div>
 
           <div style={cardStyle} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Recorded Transactions ({expenses.length})
-              </h3>
+            <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
               <ToolbarButton icon={RefreshCw} onClick={loadData}>Refresh</ToolbarButton>
             </div>
 
@@ -1876,18 +1866,17 @@ const ExpenseManagement = () => {
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs min-w-[760px]">
+                <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-bold uppercase text-slate-400">
-                      <th className="py-2.5 px-3.5">Date</th>
-                      <th className="py-2.5 px-3">User</th>
-                      <th className="py-2.5 px-3">Transaction</th>
-                      <th className="py-2.5 px-3">Category</th>
-                      <th className="py-2.5 px-3">Amount</th>
-                      <th className="py-2.5 px-3">Proof</th>
-                      <th className="py-2.5 px-3">Description</th>
-                      <th className="py-2.5 px-3">Comments</th>
-                      <th className="py-2.5 px-3.5 text-right">Action</th>
+                      <th className="py-2.5 px-2.5">Date</th>
+                      <th className="py-2.5 px-2">User</th>
+                      <th className="py-2.5 px-2">Transaction</th>
+                      <th className="py-2.5 px-2">Category</th>
+                      <th className="py-2.5 px-2">Amount</th>
+                      <th className="py-2.5 px-2">Proof</th>
+                      <th className="py-2.5 px-2">Description</th>
+                      <th className="py-2.5 px-2.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1908,17 +1897,17 @@ const ExpenseManagement = () => {
                           className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 cursor-pointer transition-colors"
                           title="Click to view monthly expense ledger"
                         >
-                          <td className="py-2.5 px-3.5 font-medium whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 font-medium whitespace-nowrap">
                             {dateOnly(item.date)}
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className="py-2.5 px-2 whitespace-nowrap">
                             <span className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
                               {uName || (activeStream.id === 'pg_expense' ? 'PG Common' : 'Company')}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">{item.transactionType}</td>
-                          <td className="py-2.5 px-3 font-semibold whitespace-nowrap">{item.category}</td>
-                          <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                          <td className="py-2.5 px-2 whitespace-nowrap">{item.transactionType}</td>
+                          <td className="py-2.5 px-2 font-semibold whitespace-nowrap">{item.category}</td>
+                          <td className="py-2.5 px-2 font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                             {formatCurrency(item.amount, item.currency)}
                           </td>
                           <td className="py-2.5 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -1934,27 +1923,26 @@ const ExpenseManagement = () => {
                               <span className="text-slate-400">—</span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 max-w-[160px] truncate">{item.description || '—'}</td>
-                          <td className="py-2.5 px-3 max-w-[140px] truncate text-slate-500">{item.notes || '—'}</td>
-                          <td className="py-2.5 px-3.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => handleEditExpense(item)}
-                                className="p-1.5 rounded text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
-                                title="Edit expense"
-                              >
-                                <Edit2 size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteExpense(item)}
-                                className="p-1.5 rounded text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                                title="Delete expense"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
+                          <td className="py-2.5 px-2 max-w-[130px] truncate" title={[item.description, item.notes].filter(Boolean).join(' — ')}>
+                            {item.description || item.notes || '—'}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <RowActionMenu
+                              items={[
+                                {
+                                  label: 'Edit Expense',
+                                  icon: Edit2,
+                                  tone: 'primary',
+                                  onClick: () => handleEditExpense(item),
+                                },
+                                {
+                                  label: 'Delete Expense',
+                                  icon: Trash2,
+                                  tone: 'danger',
+                                  onClick: () => handleDeleteExpense(item),
+                                },
+                              ]}
+                            />
                           </td>
                         </tr>
                       );

@@ -7,7 +7,6 @@ import {
   Mail,
   Play,
   Printer,
-  Sparkles,
   Trash2,
   Wallet,
   WalletCards,
@@ -22,11 +21,11 @@ import {
   ErrorState,
   formatCurrency,
   formatDate,
-  formatNumber,
   LoadingState,
   MetricCard,
   Modal,
   PageHeader,
+  RowActionMenu,
   SearchInput,
   SortableHeader,
   sortTableRows,
@@ -258,7 +257,7 @@ const ManagePayrolls = () => {
   return (
     <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-4.5 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-10">
       <PageHeader
-        title="Payroll & Slip Archive"
+        title="Payroll & Slip"
         breadcrumbs={['Finance & Payroll', 'Payroll & Slip Archive']}
         actions={
           <>
@@ -276,42 +275,30 @@ const ManagePayrolls = () => {
         <MetricCard
           label="Gross Disbursement"
           value={formatCurrency(overview.gross || 0)}
-          helper={`Active Filter: ${yearFilter || 'All Years'}`}
           icon={WalletCards}
           tone="blue"
         />
         <MetricCard
           label="Net Payable"
           value={formatCurrency(overview.net || 0)}
-          helper={`${formatNumber(overview.count || filtered.length)} statements`}
           icon={CreditCard}
           tone="green"
         />
         <MetricCard
           label="Statutory Deductions"
           value={formatCurrency(overview.deductions || 0)}
-          helper="Taxes, PF, and deductions"
           icon={Wallet}
           tone="amber"
         />
         <MetricCard
           label="Average Net Salary"
           value={formatCurrency(overview.average || 0)}
-          helper="Per employee average"
           icon={WalletCards}
           tone="purple"
         />
       </div>
 
       <TableShell
-        title={
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <span>Generated Salary Slip Archive</span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-              <Sparkles size={9} /> Updated · 6 Earnings · PF/PT/TDS/Advance
-            </span>
-          </span>
-        }
         summary={`${filtered.length} matching salary slips`}
         toolbar={
           <>
@@ -407,9 +394,6 @@ const ManagePayrolls = () => {
                               </span>
                             )}
                           </div>
-                          <span className="text-[11px] text-slate-400 block leading-tight mt-0.5">
-                            {record.user?.employeeId} · {record.empOfficeLocation || record.user?.department || 'General'}
-                          </span>
                         </div>
                       </td>
                       <td className="py-2.5 px-2.5 font-semibold text-slate-700 dark:text-slate-200">{record.month}</td>
@@ -438,48 +422,39 @@ const ManagePayrolls = () => {
                         {formatDate(record.createdAt || record.paymentDate)}
                       </td>
                       <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSlipRecord(record)}
-                            title="View / Print Slip"
-                            className="p-1.5 rounded-lg border border-slate-200 text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                          >
-                            <Printer size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={emailingId === record._id}
-                            onClick={() => handleResendEmail(record)}
-                            title="Email Slip"
-                            className="p-1.5 rounded-lg border border-slate-200 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer disabled:opacity-40"
-                          >
-                            <Mail size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(record)}
-                            className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
-                          >
-                            Status
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setExpandedId(isExpanded ? null : record._id)}
-                            title="Toggle Breakdown"
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
-                          >
-                            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(record)}
-                            title="Delete Slip"
-                            className="p-1.5 rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
+                        <RowActionMenu
+                          items={[
+                            {
+                              label: 'View / Print Slip',
+                              icon: Printer,
+                              tone: 'primary',
+                              onClick: () => setSlipRecord(record),
+                            },
+                            {
+                              label: emailingId === record._id ? 'Sending Email...' : 'Email Slip',
+                              icon: Mail,
+                              tone: 'success',
+                              disabled: emailingId === record._id,
+                              onClick: () => handleResendEmail(record),
+                            },
+                            {
+                              label: 'Update Status',
+                              icon: CreditCard,
+                              onClick: () => openEdit(record),
+                            },
+                            {
+                              label: isExpanded ? 'Hide Breakdown' : 'Toggle Breakdown',
+                              icon: isExpanded ? ChevronUp : ChevronDown,
+                              onClick: () => setExpandedId(isExpanded ? null : record._id),
+                            },
+                            {
+                              label: 'Delete Slip',
+                              icon: Trash2,
+                              tone: 'danger',
+                              onClick: () => handleDelete(record),
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                     {isExpanded && (

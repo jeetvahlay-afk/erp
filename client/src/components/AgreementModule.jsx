@@ -6,7 +6,6 @@ import ReportingPolicyPanel from './recruitment/ReportingPolicyPanel';
 import {
   Archive,
   ArrowLeft,
-  ArrowRight,
   Briefcase,
   Check,
   CheckCircle2,
@@ -67,6 +66,7 @@ import {
   Avatar,
   formatDate,
   Modal,
+  RowActionMenu,
   SearchInput,
   SortableHeader,
   sortTableRows,
@@ -3226,13 +3226,12 @@ export default function AgreementModule({
                           onSort={onStudioSort}
                           className="px-5 py-3.5"
                         />
-                        <th className="px-5 py-3.5 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {filteredRoster.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-12 text-center text-slate-400">
+                          <td colSpan={6} className="py-12 text-center text-slate-400">
                             {rosterGroup === 'candidates' && studioCandidates.length === 0 ? (
                               <div className="max-w-md mx-auto space-y-3 py-4">
                                 <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-200 dark:border-amber-800">
@@ -3370,22 +3369,6 @@ export default function AgreementModule({
                                     </div>
                                   );
                                 })()}
-                              </td>
-
-                              {/* 6. Action */}
-                              <td className="px-5 py-3.5 text-right">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleOpenPersonAgreement(person);
-                                  }}
-                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition cursor-pointer group-hover:scale-105"
-                                >
-                                  <FileSignature size={13} />
-                                  <span>Open Agreement</span>
-                                  <ArrowRight size={13} />
-                                </button>
                               </td>
                             </tr>
                           );
@@ -5658,10 +5641,6 @@ export default function AgreementModule({
                                     {rosterBadge.label}
                                   </span>
                                 </div>
-                                <p className="text-[11px] text-slate-500">{cand.email || 'No email'}</p>
-                                {cand.phoneNumber && (
-                                  <p className="text-[10px] text-slate-400">{cand.phoneNumber}</p>
-                                )}
                               </div>
                             </td>
 
@@ -5711,55 +5690,34 @@ export default function AgreementModule({
                               })()}
                             </td>
 
-                            <td className="px-5 py-3.5 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                {/* 1. Send / Resend Email */}
-                                <button
-                                  type="button"
-                                  disabled={isSending}
-                                  onClick={() => handleSendPreJoiningEmail(cand)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border ${
-                                    isMailSent
-                                      ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                                      : 'bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-                                  }`}
-                                  title={isMailSent ? 'Resend Pre-Joining Email via SMTP' : 'Send Pre-Joining Email via SMTP'}
-                                >
-                                  {isSending ? (
-                                    <div className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-                                  ) : (
-                                    <Send size={13} />
-                                  )}
-                                  <span>{isMailSent ? 'Resend' : 'Mail'}</span>
-                                </button>
-
-                                {/* 2. Copy Direct Link */}
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopyPreJoiningLink(cand._id)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border ${
-                                    isCopied
-                                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                                  }`}
-                                  title="Copy Candidate Pre-Joining Form Link"
-                                >
-                                  {isCopied ? <Check size={13} /> : <Copy size={13} />}
-                                  <span>{isCopied ? 'Copied' : 'Link'}</span>
-                                </button>
-
-                                {/* 2b. Reset Candidate Assessment / Pre-Joining Password */}
-                                <button
-                                  type="button"
-                                  onClick={() => setResetPasswordTarget(cand)}
-                                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border bg-amber-50 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:hover:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-800"
-                                  title="Reset Assessment / Pre-Joining Password"
-                                >
-                                  <KeyRound size={13} />
-                                  <span>Reset Pass</span>
-                                </button>
-                                
-                              </div>
+                            <td className="px-5 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
+                              <RowActionMenu
+                                items={[
+                                  {
+                                    label: isSending
+                                      ? 'Sending...'
+                                      : isMailSent
+                                      ? 'Resend Pre-Joining Email'
+                                      : 'Send Pre-Joining Email',
+                                    icon: Send,
+                                    tone: 'primary',
+                                    disabled: isSending,
+                                    onClick: () => handleSendPreJoiningEmail(cand),
+                                  },
+                                  {
+                                    label: isCopied ? 'Link Copied' : 'Copy Pre-Joining Link',
+                                    icon: isCopied ? Check : Copy,
+                                    tone: isCopied ? 'success' : 'default',
+                                    onClick: () => handleCopyPreJoiningLink(cand._id),
+                                  },
+                                  {
+                                    label: 'Reset Password',
+                                    icon: KeyRound,
+                                    tone: 'warning',
+                                    onClick: () => setResetPasswordTarget(cand),
+                                  },
+                                ]}
+                              />
                             </td>
                           </tr>
                         );

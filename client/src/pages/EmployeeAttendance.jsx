@@ -124,28 +124,24 @@ const EmployeeAttendance = () => {
         <MetricCard
           label="Recorded Hours"
           value={`${summary.hours.toFixed(1)}h`}
-          helper="Total logged work hours"
           icon={Clock3}
           tone="blue"
         />
         <MetricCard
           label="Present Days"
           value={summary.present}
-          helper="On-time shift attendance"
           icon={BadgeCheck}
           tone="green"
         />
         <MetricCard
           label="Late Arrivals"
           value={summary.late}
-          helper="Shift starts after grace"
           icon={TimerReset}
           tone="amber"
         />
         <MetricCard
           label="Absences"
           value={summary.absent}
-          helper="Days without attendance"
           icon={CalendarRange}
           tone="red"
         />

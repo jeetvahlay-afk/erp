@@ -25,7 +25,7 @@ import {
 import api, { asArray, getApiError, resolveApiUrl, resolveAvatarUrl } from '../lib/api';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
-import { LoadingState, ErrorState, Modal, ToolbarButton } from '../components/ui/EnterpriseUI';
+import { LoadingState, ErrorState, Modal, RowActionMenu, ToolbarButton } from '../components/ui/EnterpriseUI';
 import { useAuth } from '../context/AuthContext';
 
 const toLocalInput = (value) => {
@@ -953,7 +953,6 @@ const ManageAttendance = () => {
   const isEmployeeScope = staffTypeFilter === 'Employees';
 
   const kpiScopeLabel = isTraineeScope ? 'Total Trainees' : isEmployeeScope ? 'Total Employees' : 'Total Staff';
-  const kpiScopeHelper = isTraineeScope ? 'Active trainee roster' : isEmployeeScope ? 'Active employee roster' : 'Active company roster';
 
   // Determine scoped roster
   const currentScopeEmployees = useMemo(() => {
@@ -1088,9 +1087,6 @@ const ManageAttendance = () => {
             <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight leading-none my-1">
               {totalEmployeesCount}
             </div>
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
-              {kpiScopeHelper}
-            </span>
           </div>
         </div>
 
@@ -1104,9 +1100,6 @@ const ManageAttendance = () => {
             <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight leading-none my-1">
               {presentToday}
             </div>
-            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 block">
-              Recorded present
-            </span>
           </div>
         </div>
 
@@ -1120,9 +1113,6 @@ const ManageAttendance = () => {
             <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight leading-none my-1">
               {lateToday}
             </div>
-            <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400 block">
-              Delayed check-in
-            </span>
           </div>
         </div>
 
@@ -1136,9 +1126,6 @@ const ManageAttendance = () => {
             <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight leading-none my-1">
               {absentToday}
             </div>
-            <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400 block">
-              Not checked in
-            </span>
           </div>
         </div>
       </div>
@@ -1469,9 +1456,6 @@ const ManageAttendance = () => {
                                   </span>
                                 ) : null}
                               </div>
-                              <span className="text-[11px] text-slate-400 dark:text-slate-500 font-normal block leading-tight mt-0.5 truncate max-w-[180px]">
-                                {rec.email}
-                              </span>
                             </div>
                         </td>
 
@@ -1597,24 +1581,23 @@ const ManageAttendance = () => {
 
                         {/* Actions */}
                         <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}?date=${rec.dateKey || selectedDateKey}`)}
-                              className="w-8 h-8 rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-                              title="View Attendance Details"
-                            >
-                              <Eye size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(rec)}
-                              className="w-8 h-8 rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-                              title="Edit Record"
-                            >
-                              <Edit3 size={15} />
-                            </button>
-                          </div>
+                          <RowActionMenu
+                            items={[
+                              {
+                                label: 'View Attendance Details',
+                                icon: Eye,
+                                tone: 'primary',
+                                hidden: !rec.userId,
+                                onClick: () => rec.userId && navigate(`/admin/attendance/${rec.userId}?date=${rec.dateKey || selectedDateKey}`),
+                              },
+                              {
+                                label: 'Edit Record',
+                                icon: Edit3,
+                                tone: 'primary',
+                                onClick: () => openEditModal(rec),
+                              },
+                            ]}
+                          />
                         </td>
                       </tr>
                     );
@@ -2126,9 +2109,6 @@ const ManageAttendance = () => {
                                   </span>
                                 ) : null}
                               </div>
-                              <span className="text-[11px] text-slate-400 dark:text-slate-500 block leading-tight mt-0.5">
-                                {rec.email}
-                              </span>
                             </div>
                           </div>
                         </td>
@@ -2233,14 +2213,16 @@ const ManageAttendance = () => {
                           )}
                         </td>
                         <td className="py-2.5 pr-4 sm:pr-5 pl-2.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(rec)}
-                            className="w-8 h-8 rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-800 inline-flex items-center justify-center transition-colors cursor-pointer"
-                            title={`Update Attendance for ${rec.name}`}
-                          >
-                            <Edit3 size={15} />
-                          </button>
+                          <RowActionMenu
+                            items={[
+                              {
+                                label: `Update Attendance`,
+                                icon: Edit3,
+                                tone: 'primary',
+                                onClick: () => openEditModal(rec),
+                              },
+                            ]}
+                          />
                         </td>
                       </tr>
                     ))

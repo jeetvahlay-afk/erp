@@ -137,28 +137,24 @@ const WorkReportDetails = () => {
           <MetricCard
             label="Month Reports"
             value={monthReports.length}
-            helper="Submitted this month"
             icon={CalendarCheck}
             tone="blue"
           />
           <MetricCard
             label="Total Reports"
             value={reports.length}
-            helper="All-time history"
             icon={CalendarDays}
             tone="purple"
           />
           <MetricCard
             label="Daily Tasks"
             value={tasks.length}
-            helper="Assigned daily tasks"
             icon={ListTodo}
             tone="amber"
           />
           <MetricCard
             label="Completed Tasks"
             value={completedTasks.length}
-            helper={`${tasks.length > 0 ? Math.round((completedTasks.length / tasks.length) * 100) : 0}% completion`}
             icon={CheckCircle2}
             tone="green"
           />
