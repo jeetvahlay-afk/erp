@@ -1106,7 +1106,7 @@ const ManageInterviews = () => {
                   feedback.success(`Assessment link copied: ${url}`);
                 }}
               >
-                Copy Assessment Link
+                Link
               </ToolbarButton>
             )}
             {['daily', 'assessment', 'agreements', 'interview'].includes(activeSectionKey) &&
@@ -1144,7 +1144,7 @@ const ManageInterviews = () => {
                 className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl px-4 py-2 text-xs font-semibold shadow-xs flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Plus size={14} />
-                <span>Add Candidate</span>
+                <span>Add</span>
               </button>
             )}
           </div>
