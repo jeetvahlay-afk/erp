@@ -99,6 +99,63 @@ test('checkProbation3MonthMilestones counts the 8 training days toward the 90-da
   assert.equal(mockEmployee.probation3MonthNotified, true);
 });
 
+test('checkProbation3MonthMilestones creates HR task for 3-month performance, review & paid leave report', async (t) => {
+  const empId = new mongoose.Types.ObjectId();
+  const hrId = new mongoose.Types.ObjectId();
+  const managerId = new mongoose.Types.ObjectId();
+  const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  const createdTasks = [];
+
+  const mockEmployee = {
+    _id: empId,
+    name: 'Aarav Mehta',
+    department: 'Technology',
+    employmentType: 'Probation',
+    probationStartDate: ninetyDaysAgo,
+    probationDurationMonths: 3,
+    probationTrainingDays: 0,
+    probation3MonthNotified: false,
+    async save() {},
+  };
+
+  t.mock.method(User, 'find', (query) => {
+    if (query?.employmentType === 'Probation') {
+      return {
+        populate: async () => [mockEmployee],
+      };
+    }
+    if (query?.role) {
+      return {
+        distinct: async () => [],
+      };
+    }
+    const isHrOnlyQuery = Array.isArray(query?.$or) && query.$or.some((c) => c.department && !c.dataScope);
+    return {
+      select: () => ({
+        lean: async () => (isHrOnlyQuery ? [{ _id: hrId }] : [{ _id: hrId }, { _id: managerId }]),
+      }),
+    };
+  });
+  t.mock.method(Role, 'find', () => ({
+    distinct: async () => ['manager'],
+  }));
+  t.mock.method(Task, 'create', async (doc) => {
+    createdTasks.push(doc);
+    return doc;
+  });
+
+  await checkProbation3MonthMilestones();
+
+  const reportTasks = createdTasks.filter((task) =>
+    String(task.title).includes('Performance, Review & Paid Leave Report')
+  );
+  assert.equal(reportTasks.length, 1);
+  assert.equal(String(reportTasks[0].assignee), String(hrId));
+  assert.match(reportTasks[0].description, /performance report/i);
+  assert.match(reportTasks[0].description, /review report/i);
+  assert.match(reportTasks[0].description, /paid leave report/i);
+});
+
 test('checkTrainingDay8Milestones notifies HR & department head and creates task with exact message', async (t) => {
   const candidateId = new mongoose.Types.ObjectId();
   const hrId = new mongoose.Types.ObjectId();

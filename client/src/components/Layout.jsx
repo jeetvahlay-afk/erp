@@ -65,7 +65,6 @@ import CheckOutSummaryModal from './CheckOutSummaryModal';
 import BirthdayCelebrationOverlay from './BirthdayCelebrationOverlay';
 import JoiningReminderModal from './JoiningReminderModal';
 import PopupModal from './common/PopupModal';
-import SidebarProfileMenu from './common/SidebarProfileMenu';
 import { DueReminderPopup, PersonalReminderModal } from './reminders';
 import usePersonalReminders from '../hooks/usePersonalReminders';
 import usePopupQueue from '../hooks/usePopupQueue';
@@ -149,7 +148,6 @@ const Layout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
-  const [sidebarProfileOpen, setSidebarProfileOpen] = useState(false);
   const [reminderModalOpen, setReminderModalOpen] = useState(false);
   const {
     items: personalReminders,
@@ -500,7 +498,6 @@ const Layout = () => {
       if (event.key === 'Escape') {
         setCommandOpen(false);
         setProfileOpen(false);
-        setSidebarProfileOpen(false);
         setNotificationsOpen(false);
       }
     };
@@ -527,7 +524,6 @@ const Layout = () => {
   useEffect(() => {
     setSidebarOpen(false);
     setProfileOpen(false);
-    setSidebarProfileOpen(false);
     setCommandOpen(false);
     setNotificationsOpen(false);
     setShiftMenuOpen(false);
@@ -1055,7 +1051,7 @@ const Layout = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="late-checkin-title"
-          className="fixed inset-0 z-[10001] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
+          className="fixed inset-0 z-[10001] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-[2px]"
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.preventDefault();
@@ -1066,111 +1062,106 @@ const Layout = () => {
           {/* Backdrop with stopPropagation to make it strictly uncloseable */}
           <div className="fixed inset-0" aria-hidden="true" onClick={(e) => e.stopPropagation()} />
           <section
-            className="relative w-full max-w-lg bg-white dark:bg-[#111827] rounded-3xl shadow-2xl border border-amber-300/40 dark:border-amber-500/30 p-6 z-10 text-left overflow-hidden"
+            className="relative w-full max-w-[520px] bg-white dark:bg-[#111827] rounded-[14px] shadow-[0_24px_60px_rgba(15,23,42,0.25)] border border-slate-200 dark:border-slate-700 z-10 text-left overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-3.5 pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <Clock size={22} className="animate-pulse" />
+            <div className="flex items-start gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-100 dark:border-amber-800/50 flex items-center justify-center shrink-0">
+                <Clock size={18} />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 id="late-checkin-title" className="text-base font-bold text-slate-900 dark:text-white leading-tight">
-                    Late Check-In Required
+                <div className="flex items-center justify-between gap-3">
+                  <h2 id="late-checkin-title" className="text-[15px] font-semibold text-slate-900 dark:text-white leading-tight">
+                    Late check-in
                   </h2>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-                    Action Required
+                  <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 px-2 py-1 rounded-md border border-amber-100 dark:border-amber-800/40">
+                    Action required
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Your shift started past the scheduled time. Please submit an explanation to check in.
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Add a brief reason before completing your check-in.
                 </p>
               </div>
             </div>
+            <div className="px-5 py-4 space-y-4">
+              <div className="grid grid-cols-3 rounded-lg border border-slate-200 dark:border-slate-700 divide-x divide-slate-200 dark:divide-slate-700 overflow-hidden">
+                <div className="px-3 py-2.5">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mb-1">Shift</p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{attendanceStatus.shiftName || 'Standard Shift'}</p>
+                </div>
+                <div className="px-3 py-2.5">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mb-1">Scheduled start</p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">{formatLoginTime(attendanceStatus.scheduledStartTime) || '09:30 AM'}</p>
+                </div>
+                <div className="px-3 py-2.5">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mb-1">Late by</p>
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">{attendanceStatus.pendingLateMinutes || 0} min</p>
+                </div>
+              </div>
 
-            {/* Shift & Late Status Banner */}
-            <div className="mt-4 p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/40 text-xs space-y-2">
-              <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
-                <span className="text-slate-500 dark:text-slate-400">Shift Name:</span>
-                <span className="font-semibold text-slate-900 dark:text-white">{attendanceStatus.shiftName || 'Standard Shift'}</span>
-              </div>
-              <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
-                <span className="text-slate-500 dark:text-slate-400">Scheduled Start:</span>
-                <span className="font-semibold">{formatLoginTime(attendanceStatus.scheduledStartTime) || '09:30 AM'}</span>
-              </div>
-              <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
-                <span className="text-slate-500 dark:text-slate-400">Delayed By:</span>
-                <span className="font-bold text-amber-600 dark:text-amber-400">
-                  {attendanceStatus.pendingLateMinutes || 0} minutes (grace: {attendanceStatus.graceMinutes || 15}m)
-                </span>
-              </div>
               {attendanceStatus.projectedLateCount > 0 && (
-                <div className="pt-2 border-t border-amber-200/50 dark:border-amber-800/30 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
-                  This will be your <strong>#{attendanceStatus.projectedLateCount}</strong> consecutive late check-in. 3 consecutive late check-ins results in a Half Day (4.5 hrs deduction).
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  This will be your <strong className="text-slate-900 dark:text-white">{attendanceStatus.projectedLateCount}{attendanceStatus.projectedLateCount === 1 ? 'st' : attendanceStatus.projectedLateCount === 2 ? 'nd' : attendanceStatus.projectedLateCount === 3 ? 'rd' : 'th'} consecutive late check-in.</strong>
+                  {' '}Three consecutive late check-ins may result in a half-day deduction.
                 </div>
               )}
-            </div>
 
-            {/* Quick Reason Pills */}
-            <div className="mt-4">
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-2">
-                Quick Select Common Reasons:
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  'Traffic Congestion',
-                  'Metro / Transit Delay',
-                  'Vehicle Breakdown',
-                  'Medical / Health Emergency',
-                  'Severe Weather / Rain',
-                  'Prior Approval from Manager',
-                ].map((pill) => (
-                  <button
-                    key={pill}
-                    type="button"
-                    onClick={() => handleSelectReasonPill(pill)}
-                    className="px-2.5 py-1 rounded-xl text-[11px] font-medium bg-slate-100 hover:bg-amber-100 hover:text-amber-800 dark:bg-slate-800 dark:hover:bg-amber-900/40 dark:text-slate-300 dark:hover:text-amber-200 border border-slate-200/70 dark:border-slate-700 transition-colors cursor-pointer"
-                  >
-                    + {pill}
-                  </button>
-                ))}
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Common reasons
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    'Traffic congestion',
+                    'Metro or transit delay',
+                    'Vehicle breakdown',
+                    'Medical emergency',
+                    'Bad weather',
+                    'Manager approval',
+                  ].map((pill) => (
+                    <button
+                      key={pill}
+                      type="button"
+                      onClick={() => handleSelectReasonPill(pill)}
+                      className="px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                    >
+                      {pill}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            {/* Textarea */}
-            <div className="mt-3.5">
-              <label htmlFor="late-reason-input" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
-                Reason for Delay <span className="text-rose-500">*</span>
-              </label>
-              <textarea
-                id="late-reason-input"
-                rows={3}
-                value={lateReasonText}
-                onChange={(e) => {
-                  setLateReasonText(e.target.value);
-                  if (lateReasonError) setLateReasonError('');
-                }}
-                placeholder="Explain specific reason for late check-in (e.g. Vehicle breakdown, transit delay, medical emergency)..."
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 resize-none transition-all"
-              />
-              <div className="flex items-center justify-between mt-1 text-[11px]">
-                {lateReasonError ? (
-                  <span className="text-rose-600 dark:text-rose-400 font-medium">{lateReasonError}</span>
-                ) : (
-                  <span className="text-slate-400">Be specific and descriptive.</span>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="late-reason-input" className="block text-xs font-medium text-slate-700 dark:text-slate-200">
+                    Reason for delay <span className="text-rose-500">*</span>
+                  </label>
+                  <span className={lateReasonText.trim().length >= 10 ? 'text-[11px] text-emerald-600' : 'text-[11px] text-slate-400'}>
+                    {lateReasonText.trim().length}/10 min
+                  </span>
+                </div>
+                <textarea
+                  id="late-reason-input"
+                  rows={3}
+                  value={lateReasonText}
+                  onChange={(e) => {
+                    setLateReasonText(e.target.value);
+                    if (lateReasonError) setLateReasonError('');
+                  }}
+                  placeholder="Briefly explain what caused the delay"
+                  className="w-full px-3 py-2.5 rounded-lg bg-white dark:bg-slate-900/70 border border-slate-300 dark:border-slate-700 text-xs leading-relaxed text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15 focus:border-blue-500 resize-none transition-all"
+                />
+                {lateReasonError && (
+                  <p className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-400">{lateReasonError}</p>
                 )}
-                <span className={lateReasonText.trim().length >= 10 ? 'text-emerald-600 font-medium' : 'text-slate-400'}>
-                  {lateReasonText.trim().length} / 10 min chars
-                </span>
               </div>
             </div>
 
-            {/* Action Buttons */}
-            <div className="mt-5 flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+            <div className="px-5 py-3 flex items-center justify-between border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
               <button
                 type="button"
                 onClick={() => logout()}
-                className="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer underline"
+                className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors cursor-pointer"
               >
                 Sign out instead
               </button>
@@ -1178,7 +1169,7 @@ const Layout = () => {
                 type="button"
                 onClick={handleSubmitLateReason}
                 disabled={lateReasonText.trim().length < 10 || submittingLateReason}
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white shadow-xs hover:shadow-md flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 {submittingLateReason ? (
                   <>
@@ -2134,35 +2125,6 @@ const Layout = () => {
           </nav>
         </div>
 
-        {/* Bottom User Profile Section */}
-        <SidebarProfileMenu
-          user={user}
-          initials={initials}
-          isOpen={sidebarProfileOpen}
-          onToggle={() => setSidebarProfileOpen((prev) => !prev)}
-          onClose={() => setSidebarProfileOpen(false)}
-          sections={[
-            [
-              {
-                key: 'reminders',
-                label: 'Personal Reminders',
-                icon: AlarmClock,
-                iconClassName: 'text-amber-400',
-                badge: pendingReminderCount,
-                onClick: () => setReminderModalOpen(true),
-              },
-            ],
-            [
-              {
-                key: 'logout',
-                label: 'Sign out',
-                icon: LogOut,
-                tone: 'danger',
-                onClick: handleLogout,
-              },
-            ],
-          ]}
-        />
       </aside>
 
       {/* Main Content Workspace */}
@@ -2684,6 +2646,22 @@ const Layout = () => {
                   >
                     <CircleUserRound size={15} className="shrink-0 text-slate-400" />
                     <span>My Profile</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      setReminderModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer font-medium whitespace-nowrap text-left transition-colors"
+                  >
+                    <AlarmClock size={15} className="shrink-0 text-slate-400" />
+                    <span>Personal Reminders</span>
+                    {pendingReminderCount > 0 && (
+                      <span className="ml-auto px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                        {pendingReminderCount}
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"

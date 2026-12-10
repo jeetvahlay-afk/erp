@@ -116,7 +116,7 @@ const SidebarProfileMenu = ({
         onClick={onToggle}
         aria-expanded={isOpen}
         className="flex items-center gap-2.5 w-full p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left cursor-pointer transition-colors group"
-        title="Account & Reminders"
+        title="Account menu"
       >
         <div className="w-8 h-8 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-xs">
           {initials}

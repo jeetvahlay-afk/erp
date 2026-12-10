@@ -283,6 +283,20 @@ const findMilestoneRecipients = async (department, reportingManagerId = null) =>
   return ids;
 };
 
+const findHrDepartmentRecipients = async () => {
+  const users = await User.find({
+    deletedAt: null,
+    isActive: true,
+    $or: [
+      { role: 'hr' },
+      { role: /human\s*resources?/i },
+      { department: /\b(hr|human\s*resources?)\b/i },
+    ],
+  }).select('_id').lean();
+
+  return [...new Set(users.map((u) => String(u._id)))];
+};
+
 const createMilestoneTasks = async ({ assigneeIds, assignedById, title, description, dueDate }) => {
   const uniqueIds = [...new Set((assigneeIds || []).filter(Boolean).map(String))];
   if (!uniqueIds.length || !assignedById) return;
@@ -490,6 +504,18 @@ const checkProbation3MonthMilestones = async () => {
           description: `${notificationMessage} Review at: /employee/${emp._id}?action=official-conversion`,
           dueDate: now,
         });
+
+        // 4. Create task for HR department members to send performance, review & paid leave report
+        const hrAssignees = await findHrDepartmentRecipients();
+        if (hrAssignees.length) {
+          await createMilestoneTasks({
+            assigneeIds: hrAssignees,
+            assignedById: emp._id,
+            title: `Send 3-Month Performance, Review & Paid Leave Report: ${empName}`,
+            description: `${empName} has completed 3 months after joining. Please prepare and send their performance report, review report, and paid leave report. Employee profile: /employee/${emp._id}`,
+            dueDate: now,
+          });
+        }
 
         emp.probation3MonthNotified = true;
         emp.probation3MonthNotifiedAt = now;
