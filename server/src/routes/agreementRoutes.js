@@ -4,6 +4,7 @@ const {
   getAgreementById,
   getPublicAgreement,
   createOrUpdateAgreement,
+  createAndDispatchAgreementPack,
   signAgreement,
   resendAgreementEmail,
   deleteAgreement,
@@ -104,6 +105,12 @@ router.post(
   authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.write'] }),
   upload.single('file'),
   uploadAgreementDoc
+);
+
+router.post(
+  '/pack',
+  authorizeAccess({ roles: ['admin', 'super admin', 'hr', 'recruiter'], permissions: ['recruitment.write'] }),
+  createAndDispatchAgreementPack
 );
 
 router.post(

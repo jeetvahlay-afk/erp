@@ -632,7 +632,22 @@ export const OverallStatusBadge = ({ status, signedCount = 0, totalCount = 7 }) 
   );
 };
 
+export const PACK_STEP_KEYS = ['offer', 'nda', 'salary'];
+export const PACK_STEP_META = [
+  { key: 'offer', level: 1, title: 'Offer Letter' },
+  { key: 'nda', level: 2, title: 'NDA Agreement' },
+  { key: 'salary', level: 3, title: 'Salary & Targets' },
+];
+
 export const THEME_STYLES = {
+  onboarding_pack: {
+    active: 'bg-white dark:bg-[#111827] text-slate-900 dark:text-white border-2 border-blue-600 dark:border-blue-500 ring-2 ring-blue-500/20 shadow-xs',
+    inactive: 'bg-white dark:bg-[#111827] text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/50 dark:hover:bg-slate-800/40 shadow-2xs',
+    iconActive: 'text-blue-600 dark:text-blue-400',
+    iconInactive: 'text-blue-600 dark:text-blue-400',
+    iconBg: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+    badge: 'bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+  },
   offer: {
     active: 'bg-white dark:bg-[#111827] text-slate-900 dark:text-white border-2 border-blue-600 dark:border-blue-500 ring-2 ring-blue-500/20 shadow-xs',
     inactive: 'bg-white dark:bg-[#111827] text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/50 dark:hover:bg-slate-800/40 shadow-2xs',
@@ -648,6 +663,14 @@ export const THEME_STYLES = {
     iconInactive: 'text-sky-600 dark:text-sky-400',
     iconBg: 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400',
     badge: 'bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+  },
+  performance_leave: {
+    active: 'bg-white dark:bg-[#111827] text-slate-900 dark:text-white border-2 border-blue-600 dark:border-blue-500 ring-2 ring-blue-500/20 shadow-xs',
+    inactive: 'bg-white dark:bg-[#111827] text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/50 dark:hover:bg-slate-800/40 shadow-2xs',
+    iconActive: 'text-teal-600 dark:text-teal-400',
+    iconInactive: 'text-teal-600 dark:text-teal-400',
+    iconBg: 'bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400',
+    badge: 'bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800',
   },
   policy: {
     active: 'bg-white dark:bg-[#111827] text-slate-900 dark:text-white border-2 border-blue-600 dark:border-blue-500 ring-2 ring-blue-500/20 shadow-xs',
@@ -801,6 +824,7 @@ export default function AgreementModule({
   const [copiedAgreementId, setCopiedAgreementId] = useState(null);
   const [copyTemplateToast, setCopyTemplateToast] = useState(false);
   const [insertedPlaceholderNotice, setInsertedPlaceholderNotice] = useState('');
+  const [showVariableTags, setShowVariableTags] = useState(false);
 
   // Editor mode & Preview mode states for side-by-side studio
   const [editorMode, setEditorMode] = useState('visual'); // 'visual' (WYSIWYG) | 'html' (HTML Code)
@@ -1351,6 +1375,10 @@ export default function AgreementModule({
     appointment: [
       { ph: '{{baseSalary}}', label: 'Base Salary' },
       { ph: '{{fullPackage}}', label: 'Total CTC' },
+    ],
+    performance_leave: [
+      { ph: '{{monthlySalesTarget}}', label: 'Sales Target' },
+      { ph: '{{monthlyInstallationTarget}}', label: 'Install Target' },
     ],
     policy: [],
     assessment: [
@@ -2011,6 +2039,105 @@ export default function AgreementModule({
     }
   };
 
+  const handleSendPackForSignature = async () => {
+    if (!selectedPerson) {
+      feedback.error('Please select a recipient first');
+      return;
+    }
+
+    const recipientEmail = form.candidateEmail || selectedPerson?.email || '';
+    const recipientName = form.candidateFullName || selectedPerson?.candidateName || selectedPerson?.name || 'this recipient';
+    const targetDesc = recipientEmail ? `${recipientName} (${recipientEmail})` : recipientName;
+
+    const confirmed = await feedback.confirm(
+      `Send the 3-Level Onboarding Agreement Pack (1. Offer Letter -> 2. NDA Agreement -> 3. Salary & Targets) in ONE email to ${targetDesc}?`,
+      {
+        title: 'Confirm 3-Level Agreement Pack Email',
+        confirmLabel: 'Yes, Send Pack',
+        cancelLabel: 'Cancel',
+        tone: 'warning',
+      }
+    );
+    if (!confirmed) return;
+
+    try {
+      setSaving(true);
+      const isCand = isRecruitmentRecord(selectedPerson);
+      const steps = PACK_STEP_KEYS.map((key) => {
+        const typeConfig = DOC_TYPES.find((d) => d.key === key);
+        const existing = candidateAgreements.find((a) => a.templateId === key);
+        const rawTpl = cleanHtmlTemplateText(
+          templateTexts[key] || existing?.templateContent || DEFAULT_TEMPLATES[key] || ''
+        );
+        const htmlTpl = ensureHtmlContent(rawTpl);
+        const docHtml = substitutePlaceholders(htmlTpl, {
+          ...form,
+          uploadedDocuments,
+        });
+        return {
+          templateId: key,
+          templateName: typeConfig?.label || key,
+          documentTitle: typeConfig?.label || key,
+          templateContent: htmlTpl,
+          documentContent: docHtml,
+          fields: form,
+        };
+      });
+
+      const res = await api.post('/api/agreements/pack', {
+        candidateId: isCand ? selectedPerson._id : null,
+        employeeId: isCand ? null : selectedPerson._id,
+        recipientType: isCand ? 'candidate' : 'employee',
+        candidateName: form.candidateFullName,
+        candidateEmail: form.candidateEmail,
+        jobTitle: form.jobTitle,
+        department: form.department,
+        officeLocation: form.officeLocation,
+        companyName: form.companyName,
+        managerName: form.managerName,
+        managerSignatureImage: sirSignatureImage || '',
+        steps,
+      });
+
+      const primaryAg = res.data?.agreements?.[0];
+      if (primaryAg) {
+        const publicUrl = `${window.location.origin}/candidate-agreement/${primaryAg._id || primaryAg.signingToken}`;
+        setCreatedAgreementInfo({
+          agreementId: primaryAg._id,
+          signingUrl: publicUrl,
+          docTitle: '3-Level Onboarding Agreement Pack (Offer -> NDA -> Salary)',
+          templateId: 'offer',
+          post: form.jobTitle || selectedPerson?.candidatePost || selectedPerson?.designation || 'Associate',
+          candidateName: form.candidateFullName,
+          candidateEmail: form.candidateEmail,
+          officeLocation: form.officeLocation,
+          isCompliance: false,
+          senderEmail: `${cleanOfficeLocation(form.officeLocation)} Office`,
+          emailSentSuccess: Boolean(res.data?.emailSent),
+          emailError: res.data?.emailError || '',
+        });
+        setShowSuccessModal(true);
+      }
+
+      if (res.data?.emailSent) {
+        feedback.success(`3-Level Agreement Pack sent in one email to ${form.candidateEmail}!`);
+      } else {
+        feedback.success('3-Level Agreement Pack created for sequential signing!');
+      }
+
+      if (isCand) {
+        loadCandidateAgreements(selectedPerson._id);
+      } else {
+        loadEmployeeAgreements(selectedPerson._id);
+      }
+      fetchAllAgreements();
+    } catch (err) {
+      feedback.error(getApiError(err, 'Failed to dispatch 3-level agreement pack'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleResendAgreementEmail = async (agreementId) => {
     if (!agreementId) return;
     const targetAg =
@@ -2487,15 +2614,39 @@ export default function AgreementModule({
   }, [candidateAgreements, permittedDocTypes.length]);
 
   // Filter templates by category: 'all' | 'onboarding' | 'compliance'
+  const studioAllCards = useMemo(() => {
+    const cards = [];
+    let packInserted = false;
+    const hasPackSteps = permittedDocTypes.some((d) => PACK_STEP_KEYS.includes(d.key));
+
+    for (const d of permittedDocTypes) {
+      if (PACK_STEP_KEYS.includes(d.key)) {
+        if (!packInserted && hasPackSteps) {
+          cards.push({
+            key: 'onboarding_pack',
+            label: 'Onboarding Agreement Pack (Offer, NDA & Salary)',
+            shortLabel: 'Offer, NDA & Salary',
+            category: 'onboarding',
+            isPack: true,
+          });
+          packInserted = true;
+        }
+        continue;
+      }
+      cards.push(d);
+    }
+    return cards;
+  }, [permittedDocTypes]);
+
   const filteredDocTypes = useMemo(() => {
     if (templateCategoryFilter === 'onboarding') {
-      return permittedDocTypes.filter((d) => d.category === 'onboarding');
+      return studioAllCards.filter((d) => d.category === 'onboarding');
     }
     if (templateCategoryFilter === 'compliance') {
-      return permittedDocTypes.filter((d) => d.category === 'compliance');
+      return studioAllCards.filter((d) => d.category === 'compliance');
     }
-    return permittedDocTypes;
-  }, [templateCategoryFilter, permittedDocTypes]);
+    return studioAllCards;
+  }, [templateCategoryFilter, studioAllCards]);
 
   // Combined signed docs list for complete parity
   const displayedSignedDocs = useMemo(() => {
@@ -3317,7 +3468,7 @@ export default function AgreementModule({
                               {/* 4. Agreement Status */}
                               <td className="px-5 py-3.5">
                                 {(() => {
-                                  const targetDocCount = reportingPolicyContext?.isReportingManagerScoped ? Math.max(1, permittedDocTypes.length) : 7;
+                                  const targetDocCount = Math.max(1, permittedDocTypes.length);
                                   if (signedCount > 0 && signedCount >= targetDocCount) {
                                     return (
                                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
@@ -3350,7 +3501,7 @@ export default function AgreementModule({
                               {/* 5. Documents Progress */}
                               <td className="px-5 py-3.5">
                                 {(() => {
-                                  const targetDocCount = reportingPolicyContext?.isReportingManagerScoped ? Math.max(1, permittedDocTypes.length) : 7;
+                                  const targetDocCount = Math.max(1, permittedDocTypes.length);
                                   return (
                                     <div className="space-y-1 w-32">
                                       <div className="flex items-center justify-between text-[11px]">
@@ -3833,7 +3984,7 @@ export default function AgreementModule({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                     >
-                      All ({permittedDocTypes.length})
+                      All ({studioAllCards.length})
                     </button>
                     <button
                       type="button"
@@ -3843,7 +3994,7 @@ export default function AgreementModule({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                     >
-                      Onboarding ({permittedDocTypes.filter((d) => d.category === 'onboarding').length})
+                      Onboarding ({studioAllCards.filter((d) => d.category === 'onboarding').length})
                     </button>
                     <button
                       type="button"
@@ -3853,13 +4004,71 @@ export default function AgreementModule({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                     >
-                      Compliance &amp; Exit ({permittedDocTypes.filter((d) => d.category === 'compliance').length})
+                      Compliance &amp; Exit ({studioAllCards.filter((d) => d.category === 'compliance').length})
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                   {filteredDocTypes.map((d) => {
+                    if (d.isPack) {
+                      const packCreated = PACK_STEP_KEYS.map((k) => getCreatedAgreementForType(k)).filter(Boolean);
+                      const packSignedCount = packCreated.filter((a) => a.status === 'signed' || a.candidateHasSigned).length;
+                      const isActive = PACK_STEP_KEYS.includes(activeType);
+                      const currentTheme = THEME_STYLES.onboarding_pack;
+
+                      return (
+                        <div
+                          key={d.key}
+                          onClick={() => handleTabChange(PACK_STEP_KEYS.includes(activeType) ? activeType : 'offer')}
+                          className={`p-3.5 rounded-xl text-left border transition relative flex flex-col justify-between space-y-2.5 cursor-pointer min-h-[145px] ${isActive ? currentTheme.active : currentTheme.inactive}`}
+                        >
+                          <div className="flex items-start justify-between gap-1.5 w-full">
+                            <span className="text-xs font-bold leading-tight text-slate-900 dark:text-white">
+                              {d.shortLabel}
+                            </span>
+                            <div
+                              className={`p-1.5 rounded-lg shrink-0 flex items-center justify-center ${isActive
+                                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+                                  : currentTheme.iconBg
+                                }`}
+                            >
+                              <FileText size={13} className={isActive ? 'text-blue-600 dark:text-blue-400' : currentTheme.iconInactive} />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-wrap my-auto">
+                            <span className={`text-[9px] font-bold px-2 py-0.5 rounded-md shrink-0 ${currentTheme.badge}`}>
+                              3 Levels
+                            </span>
+                            {packSignedCount === 3 ? (
+                              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-md inline-flex items-center gap-1 shrink-0 bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">
+                                3/3 Signed
+                              </span>
+                            ) : packCreated.length > 0 ? (
+                              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-md inline-flex items-center gap-1 shrink-0 bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800">
+                                <Clock size={10} className="inline mr-0.5" /> {packSignedCount}/3 Signed
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-medium px-2 py-0.5 rounded-md shrink-0 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                                Not Assigned
+                              </span>
+                            )}
+                          </div>
+
+                          <div
+                            className={`pt-2 mt-auto border-t flex items-center justify-between text-[11px] font-medium w-full transition ${isActive
+                                ? 'border-slate-200/80 dark:border-slate-700 text-blue-600 dark:text-blue-400'
+                                : 'border-slate-100 dark:border-slate-800 text-slate-400'
+                              }`}
+                          >
+                            <span>{packCreated.length > 0 ? (isActive ? 'Selected Below' : 'Click to Open') : '1 Email · 3 Steps'}</span>
+                            <span className="text-xs font-bold">&rarr;</span>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     const tabStatus = getDocTypeStatus(d.key);
                     const isActive = activeType === d.key;
                     const isCompliance = d.isCompliance || d.key === 'fnf' || d.key === 'nda' || d.key === 'relieving' || d.key === 'acknowledgement';
@@ -4034,21 +4243,21 @@ export default function AgreementModule({
               </section>
 
               {/* Top Navigation Bar with Tabs & Actions */}
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#111827] p-3 sm:p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
-                <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white dark:bg-[#111827] p-3 sm:p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+                <div className="w-full md:w-auto grid grid-cols-2 sm:inline-flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg">
                   <button
                     type="button"
                     onClick={() => setViewMode('detail')}
-                    className={`px-3.5 py-1.5 rounded-md text-xs font-bold transition flex items-center gap-2 cursor-pointer ${viewMode === 'detail'
+                    className={`px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${viewMode === 'detail'
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    <FileText size={14} />
-                    <span>Official Document View</span>
+                    <FileText size={14} className="shrink-0" />
+                    <span className="truncate">Official Document View</span>
                     {activeCreatedAg && (
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${activeCreatedAg.status === 'signed' || activeCreatedAg.candidateHasSigned
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${activeCreatedAg.status === 'signed' || activeCreatedAg.candidateHasSigned
                             ? 'bg-emerald-500/20 text-emerald-200'
                             : activeCreatedAg.status === 'pending'
                               ? 'bg-amber-500/20 text-amber-200'
@@ -4067,18 +4276,18 @@ export default function AgreementModule({
                   <button
                     type="button"
                     onClick={() => setViewMode('editor')}
-                    className={`px-3.5 py-1.5 rounded-md text-xs font-bold transition flex items-center gap-2 cursor-pointer ${viewMode === 'editor'
+                    className={`px-3 sm:px-3.5 py-1.5 rounded-md text-xs font-bold transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${viewMode === 'editor'
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                   >
-                    <Edit3 size={14} />
-                    <span>Document Studio &amp; Editor</span>
+                    <Edit3 size={14} className="shrink-0" />
+                    <span className="truncate">Document Studio &amp; Editor</span>
                   </button>
                 </div>
 
                 {viewMode === 'detail' && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-start md:justify-end">
                     {activeCreatedAg?.status === 'pending' && (
                       <button
                         type="button"
@@ -4113,25 +4322,14 @@ export default function AgreementModule({
                     </button>
 
                     {activeCreatedAg && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleResetActiveAgreementToDefault(activeCreatedAg)}
-                          disabled={saving}
-                          title="Reset this agreement to default template"
-                          className="p-2 rounded-xl border border-amber-200 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs transition-colors cursor-pointer"
-                        >
-                          <RotateCcw size={15} className={saving ? 'animate-spin' : ''} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAgreementToDelete(activeCreatedAg)}
-                          title="Delete Agreement"
-                          className="p-2 rounded-xl border border-red-200 dark:border-red-900/50 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 text-xs transition-colors cursor-pointer"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => setAgreementToDelete(activeCreatedAg)}
+                        title="Delete Agreement"
+                        className="p-2 rounded-xl border border-red-200 dark:border-red-900/50 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 text-xs transition-colors cursor-pointer"
+                      >
+                        <Trash2 size={15} />
+                      </button>
                     )}
                   </div>
                 )}
@@ -4211,6 +4409,47 @@ export default function AgreementModule({
                 </div>
               )}
 
+              {/* 3-Level Pack Switcher (visible in both Official Document View & Studio Editor) */}
+              {PACK_STEP_KEYS.includes(activeType) && (
+                <div className="bg-white dark:bg-slate-800 rounded-2xl p-3 sm:p-4 border border-slate-200 dark:border-slate-700 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
+                    {PACK_STEP_META.map((step) => {
+                      const stepAg = getCreatedAgreementForType(step.key);
+                      const isStepSigned = Boolean(stepAg && (stepAg.status === 'signed' || stepAg.candidateHasSigned));
+                      const isStepActive = activeType === step.key;
+                      return (
+                        <button
+                          key={step.key}
+                          type="button"
+                          onClick={() => handleTabChange(step.key)}
+                          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2 border transition cursor-pointer ${
+                            isStepActive
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                              : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                          }`}
+                        >
+                          <span
+                            className={`w-5 h-5 rounded-full text-[10px] font-extrabold flex items-center justify-center ${
+                              isStepSigned
+                                ? 'bg-emerald-500 text-white'
+                                : isStepActive
+                                ? 'bg-white/20 text-white'
+                                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            {isStepSigned ? <Check size={11} /> : step.level}
+                          </span>
+                          <span>Level {step.level}: {step.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
+                    1 Email · Sequential Auto-Download Flow
+                  </span>
+                </div>
+              )}
+
               {/* MAIN DOCUMENT VIEW */}
               {viewMode === 'detail' ? (
                 <DetailedDocumentViewer
@@ -4225,89 +4464,74 @@ export default function AgreementModule({
                   onRemoveSirSignature={handleRemoveSirSignature}
                 />
               ) : (
-                /* TEMPLATE & WORD EDITOR (Side-by-Side Two-Column Studio Layout) */
+                <div className="space-y-4">
+                {/* TEMPLATE & WORD EDITOR (Side-by-Side Two-Column Studio Layout) */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                   {/* LEFT COLUMN: THE TEMPLATE & WORD EDITOR (7 cols) */}
                   <div className="lg:col-span-7 space-y-4">
                     {/* Header Card */}
-                    <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-700 shadow-sm">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="flex items-start gap-3">
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
                           <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-base shadow-xs shrink-0">
                             <FileText size={18} />
                           </div>
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                                {DOC_TYPES.find((d) => d.key === activeType)?.label || activeType}
-                              </h3>
-                              <span className="text-[11px] font-normal text-slate-500 bg-slate-100 dark:bg-slate-700/60 px-2.5 py-0.5 rounded-full">
-                                {templateWordCount} words &bull; {templateCharCount} chars
-                              </span>
-                            </div>
+                          <div className="min-w-0">
+                            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                              {DOC_TYPES.find((d) => d.key === activeType)?.label || activeType}
+                            </h3>
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              {templateWordCount} words &bull; {templateCharCount} chars
+                            </span>
                           </div>
                         </div>
+                      </div>
 
-                        {/* Action buttons on header card */}
-                        <div className="flex items-center gap-1.5 self-start sm:self-center shrink-0">
-                          <button
-                            type="button"
-                            onClick={handleCleanWordPaste}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-blue-600 text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                            title="Clean Word paste bullets, curly quotes, and formatting"
-                          >
-                            <Sparkles size={13} className="text-amber-500" />
-                            <span>Clean Word Text</span>
-                          </button>
+                      {/* Action buttons on header card */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-slate-100 dark:border-slate-700/60">
+                        <button
+                          type="button"
+                          onClick={handleCleanWordPaste}
+                          className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                          title="Clean Word paste bullets, curly quotes, and formatting"
+                        >
+                          <Sparkles size={13} className="text-amber-500 shrink-0" />
+                          <span className="truncate">Clean Word</span>
+                        </button>
 
-                          <button
-                            type="button"
-                            onClick={handleCopyTemplateText}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-blue-600 text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                            title="Copy full template plain text"
-                          >
-                            <Copy size={13} />
-                            <span>{copyTemplateToast ? 'Copied!' : 'Copy Text'}</span>
-                          </button>
+                        <button
+                          type="button"
+                          onClick={handleCopyTemplateText}
+                          className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                          title="Copy full template plain text"
+                        >
+                          <Copy size={13} className="shrink-0" />
+                          <span className="truncate">{copyTemplateToast ? 'Copied!' : 'Copy Text'}</span>
+                        </button>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const html = formatHtmlForDisplay(ensureHtmlContent(templateTexts[activeType] || DEFAULT_TEMPLATES[activeType] || ''));
-                              navigator.clipboard.writeText(html);
-                              feedback.success('Template HTML copied to clipboard');
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-blue-600 text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                            title="Copy template in HTML format"
-                          >
-                            <Code size={13} />
-                            <span>Copy HTML</span>
-                          </button>
+                        <label
+                          className="px-2.5 py-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                          title="Upload custom template (.docx, .xlsx, .xls, .csv, .html, .txt, .md)"
+                        >
+                          <Upload size={13} className="shrink-0" />
+                          <span className="truncate">Upload</span>
+                          <input
+                            type="file"
+                            accept={TEMPLATE_FILE_ACCEPT}
+                            onChange={handleUploadCustomTemplateFile}
+                            className="hidden"
+                          />
+                        </label>
 
-                          <label
-                            className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-xs font-semibold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                            title="Upload custom template (.docx, .xlsx, .xls, .csv, .html, .txt, .md)"
-                          >
-                            <Upload size={13} />
-                            <span>Upload Template</span>
-                            <input
-                              type="file"
-                              accept={TEMPLATE_FILE_ACCEPT}
-                              onChange={handleUploadCustomTemplateFile}
-                              className="hidden"
-                            />
-                          </label>
-
-                          <button
-                            type="button"
-                            onClick={handleResetToDefaultTemplate}
-                            className="px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-rose-50/60 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 text-xs font-bold flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                            title="Reset this template to official system default coded template"
-                          >
-                            <RotateCcw size={13} />
-                            <span>Reset</span>
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={handleResetToDefaultTemplate}
+                          className="px-2.5 py-2 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/60 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                          title="Reset this template to official system default coded template"
+                        >
+                          <RotateCcw size={13} className="shrink-0" />
+                          <span className="truncate">Reset</span>
+                        </button>
                       </div>
                     </div>
 
@@ -4361,12 +4585,22 @@ export default function AgreementModule({
                         </button>
                       </div>
 
-                      {/* Row 2: INSERT VARIABLES */}
-                      <div className="space-y-2 pt-2.5 border-t border-slate-100 dark:border-slate-700/60">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                            CLICK TO INSERT DYNAMIC VARIABLE TAG INTO TEMPLATE:
-                          </span>
+                      {/* Row 2: COLLAPSIBLE DYNAMIC VARIABLE TAGS */}
+                      <div className="pt-2.5 border-t border-slate-100 dark:border-slate-700/60 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowVariableTags((prev) => !prev)}
+                            className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition cursor-pointer"
+                          >
+                            <span className="uppercase tracking-wider">
+                              Dynamic Variable Tags ({availableInsertVariables.length})
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                              {showVariableTags ? 'Hide' : 'Insert Tag'}
+                            </span>
+                          </button>
+
                           {insertedPlaceholderNotice && (
                             <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800 animate-fadeIn inline-flex items-center gap-1">
                               <Check size={11} className="text-emerald-600 dark:text-emerald-400" />
@@ -4374,19 +4608,22 @@ export default function AgreementModule({
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {availableInsertVariables.map((v, i) => (
-                            <button
-                              key={`${v.ph}-${i}`}
-                              type="button"
-                              onClick={() => handleInsertVariable(v.ph)}
-                              title={`Insert ${v.label} tag (${v.ph})`}
-                              className="px-2.5 py-1 rounded-full text-xs font-medium border border-blue-200/90 dark:border-blue-800/80 bg-blue-50/50 dark:bg-blue-950/30 text-slate-700 dark:text-slate-200 hover:bg-blue-100 hover:text-blue-900 dark:hover:bg-blue-900/50 dark:hover:text-blue-200 transition cursor-pointer shadow-2xs"
-                            >
-                              {v.label} <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono">({v.ph})</span>
-                            </button>
-                          ))}
-                        </div>
+
+                        {showVariableTags && (
+                          <div className="flex flex-wrap items-center gap-1.5 max-h-40 overflow-y-auto pt-1">
+                            {availableInsertVariables.map((v, i) => (
+                              <button
+                                key={`${v.ph}-${i}`}
+                                type="button"
+                                onClick={() => handleInsertVariable(v.ph)}
+                                title={`Insert ${v.label} (${v.ph})`}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-blue-200/80 dark:border-blue-800/80 bg-blue-50/50 dark:bg-blue-950/30 text-slate-700 dark:text-slate-200 hover:bg-blue-100 hover:text-blue-900 dark:hover:bg-blue-900/50 dark:hover:text-blue-200 transition cursor-pointer"
+                              >
+                                + {v.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -5067,7 +5304,7 @@ export default function AgreementModule({
                       {/* Action Buttons Section */}
                       <div className="space-y-2 pt-2">
                         {/* Row 1: Preview PDF, Download HTML & Save Draft */}
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <button
                             type="button"
                             onClick={handleDownloadPdf}
@@ -5112,49 +5349,40 @@ export default function AgreementModule({
                           </button>
                         ) : null}
 
-                        {/* Row 3: Send / Re-send for Signature, Reset & Delete */}
-                        <div className="flex items-center gap-2">
+                        {/* Row 3: Send / Re-send for Signature & Delete */}
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                           <button
                             type="button"
-                            onClick={handleSendForSignature}
+                            onClick={PACK_STEP_KEYS.includes(activeType) ? handleSendPackForSignature : handleSendForSignature}
                             disabled={saving}
                             className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
                           >
-                            <Send size={13} />
+                            <Send size={13} className="shrink-0" />
                             <span>
-                              {activeCreatedAg
+                              {PACK_STEP_KEYS.includes(activeType)
+                                ? 'Send 3-Level Pack (1 Email) for Signature'
+                                : activeCreatedAg
                                 ? `Re-send ${DOC_TYPES.find((d) => d.key === activeType)?.shortLabel || 'Agreement'} for Signature`
                                 : `Send ${DOC_TYPES.find((d) => d.key === activeType)?.shortLabel || 'Agreement'} for Signature`}
                             </span>
                           </button>
 
                           {activeCreatedAg && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleResetActiveAgreementToDefault(activeCreatedAg)}
-                                disabled={saving}
-                                title="Reset agreement to system default template"
-                                className="py-2.5 px-3 rounded-xl border border-amber-200 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center justify-center gap-1 shadow-2xs transition cursor-pointer"
-                              >
-                                <RotateCcw size={13} className={saving ? 'animate-spin' : ''} />
-                                <span>Reset</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setAgreementToDelete(activeCreatedAg)}
-                                title="Delete Agreement"
-                                className="py-2.5 px-3 rounded-xl border border-red-200 dark:border-red-900/50 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center justify-center gap-1 shadow-2xs transition cursor-pointer"
-                              >
-                                <Trash2 size={13} />
-                                <span>Delete</span>
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => setAgreementToDelete(activeCreatedAg)}
+                              title="Delete Agreement"
+                              className="py-2.5 px-3 rounded-xl border border-red-200 dark:border-red-900/50 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center justify-center gap-1 shadow-2xs transition cursor-pointer"
+                            >
+                              <Trash2 size={13} />
+                              <span>Delete</span>
+                            </button>
                           )}
                         </div>
                       </div>
                     </div>
                   </div>
+                </div>
                 </div>
               )}
             </>

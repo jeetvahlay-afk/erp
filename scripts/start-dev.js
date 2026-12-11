@@ -65,6 +65,16 @@ async function checkPort(port, timeout = 400) {
   return v4 || v6;
 }
 
+async function waitForPort(port, { timeoutMs = 15000, intervalMs = 200, child = null } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child && child.exitCode !== null) return false;
+    if (await checkPort(port, 300)) return true;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return false;
+}
+
 function killTree(pid) {
   if (!pid) return;
   try {
@@ -183,13 +193,17 @@ async function main() {
 
   if (!serverActive) {
     console.log('  \x1b[32m✔ Starting Backend API (server)...\x1b[0m');
-    startService({
+    const backendChild = startService({
       name: 'Backend',
       dir: 'server',
       color: '\x1b[35m',
       script: isProd ? 'start' : 'dev',
       extraEnv: { PORT: String(serverPort) },
     });
+    const ready = await waitForPort(serverPort, { child: backendChild });
+    if (!ready) {
+      console.log(`  \x1b[33m! Backend port ${serverPort} did not open in time; starting frontends anyway.\x1b[0m`);
+    }
   }
 
   if (!clientActive) {

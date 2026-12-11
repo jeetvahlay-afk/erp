@@ -11,6 +11,7 @@ export const DOC_TYPES = [
   { key: "nda", label: "Non-Disclosure Agreement (NDA)", shortLabel: "NDA Agreement", category: "compliance", isCompliance: true },
   { key: "revision", label: "Salary & Role Revision Letter", shortLabel: "Revision Letter", category: "onboarding" },
   { key: "appointment", label: "Formal Employment Appointment Letter", shortLabel: "Appointment Letter", category: "onboarding" },
+  { key: "performance_leave", label: "Performance, Review & Paid Leave Agreement", shortLabel: "Performance & Paid Leave", category: "onboarding" },
   { key: "relieving", label: "Formal Resignation Acceptance & Relieving Letter", shortLabel: "Resignation & Relieving", category: "compliance", isCompliance: true },
   { key: "fnf", label: "Full & Final Settlement (FNF)", shortLabel: "FNF Settlement", category: "compliance", isCompliance: true },
   {
@@ -104,6 +105,45 @@ Director of Talent Operations &amp; Strategy<br>
 <div style="margin: 16px 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc;">
   <p style="margin: 0 0 8px 0; font-weight: bold; color: #1e293b;">Employee Acceptance:</p>
   <p style="margin: 0 0 10px 0; font-size: 13px; color: #475569;">I have read, understood, and accept all the terms, conditions, and regulations governing my appointment.</p>
+  <p style="margin: 0; font-weight: bold; color: #b91c1c;">Agreement: Yes / No</p>
+</div>`,
+
+  performance_leave: `<p><strong>PERFORMANCE, REVIEW &amp; PAID LEAVE AGREEMENT</strong></p>
+<p><em>[Human Resources &amp; Workforce Governance - {{companyName}}]</em></p>
+<table style="width: 100%; border-collapse: collapse; margin: 12px 0; border: 1px solid #cbd5e1;">
+  <tbody>
+    <tr>
+      <td style="border: 1px solid #cbd5e1; padding: 6px 10px;"><strong>Effective Date:</strong> {{agreementDate}}</td>
+      <td style="border: 1px solid #cbd5e1; padding: 6px 10px;"><strong>Reference No:</strong> VC/PRL/2026</td>
+      <td style="border: 1px solid #cbd5e1; padding: 6px 10px;"><strong>Office Location:</strong> {{officeLocation}} Office</td>
+    </tr>
+    <tr>
+      <td style="border: 1px solid #cbd5e1; padding: 6px 10px;"><strong>Employee Name:</strong> {{candidateName}}</td>
+      <td style="border: 1px solid #cbd5e1; padding: 6px 10px;"><strong>Designation:</strong> {{jobTitle}}</td>
+      <td style="border: 1px solid #cbd5e1; padding: 6px 10px;"><strong>Department:</strong> {{department}}</td>
+    </tr>
+    <tr>
+      <td style="border: 1px solid #cbd5e1; padding: 6px 10px;"><strong>Joining Date:</strong> {{joiningDate}}</td>
+      <td style="border: 1px solid #cbd5e1; padding: 6px 10px;"><strong>Email:</strong> {{candidateEmail}}</td>
+      <td style="border: 1px solid #cbd5e1; padding: 6px 10px;"><strong>Reporting Manager:</strong> {{managerName}}</td>
+    </tr>
+  </tbody>
+</table>
+<p>Dear <strong>{{candidateName}}</strong>,</p>
+<p>This Performance, Review &amp; Paid Leave Agreement outlines the operational performance standards, periodic evaluation framework, and paid leave entitlements governing your employment with <strong>{{companyName}}</strong>.</p>
+<p><strong>1. PERFORMANCE STANDARDS &amp; KPI EXPECTATIONS</strong><br>
+You are expected to consistently meet departmental quality, productivity, and attendance benchmarks assigned by <strong>{{managerName}}</strong>, including any applicable monthly sales ({{monthlySalesTarget}}) or installation ({{monthlyInstallationTarget}}) targets, daily work report submissions, and shift adherence.</p>
+<p><strong>2. PERFORMANCE REVIEW &amp; APPRAISAL CYCLE</strong><br>
+Your performance will be formally evaluated at the end of your probationary period and periodically thereafter (quarterly/annually) based on KPI achievement, attendance regularity, behavioral conduct, and adherence to company policies. Merit increments, role revisions, or Performance Improvement Plans (PIP) are determined strictly on documented review outcomes.</p>
+<p><strong>3. PAID LEAVE &amp; ATTENDANCE POLICY</strong><br>
+Paid leave (Casual/Sick/Earned Leave) accrues as per company HR policy following confirmation/eligibility. All planned paid leave requests must be submitted through the ERP Leave Management portal in advance and approved by your Reporting Manager. Unapproved or unnotified absences, or habitual late check-ins, will be treated as Leave Without Pay (LWP) and may impact performance ratings.</p>
+<p>Authorized Signatory:<br>
+<strong>{{managerName}}</strong><br>
+Head of Human Resources &amp; Operations<br>
+<strong>{{companyName}}</strong></p>
+<div style="margin: 16px 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc;">
+  <p style="margin: 0 0 8px 0; font-weight: bold; color: #1e293b;">Employee Acceptance &amp; Undertaking:</p>
+  <p style="margin: 0 0 10px 0; font-size: 13px; color: #475569;">I, {{candidateName}}, have read, understood, and agree to abide by the performance standards, review framework, and paid leave policy outlined above.</p>
   <p style="margin: 0; font-weight: bold; color: #b91c1c;">Agreement: Yes / No</p>
 </div>`,
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   Award,
@@ -31,6 +31,7 @@ import {
 
 export default function CandidateAgreementSign() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [agreement, setAgreement] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -45,6 +46,7 @@ export default function CandidateAgreementSign() {
   const [isSignedSuccess, setIsSignedSuccess] = useState(false);
   const [enteredTraining, setEnteredTraining] = useState(false);
   const [autoDownloaded, setAutoDownloaded] = useState(false);
+  const [nextPackStep, setNextPackStep] = useState(null);
 
   // Canvas ref for drawing
   const canvasRef = useRef(null);
@@ -52,6 +54,19 @@ export default function CandidateAgreementSign() {
   const [hasDrawnSignature, setHasDrawnSignature] = useState(false);
 
   useEffect(() => {
+    setIsSignedSuccess(false);
+    setEnteredTraining(false);
+    setAutoDownloaded(false);
+    setNextPackStep(null);
+    setHasDrawnSignature(false);
+    setTypedSignature('');
+    setLegalDeclaration(false);
+    setAcknowledgedDocs(false);
+    setTermsDecision('Yes');
+    if (canvasRef.current) {
+      const ctx = canvasRef.current.getContext('2d');
+      ctx?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+    }
     fetchAgreement();
   }, [id]);
 
@@ -218,7 +233,15 @@ export default function CandidateAgreementSign() {
         }
       }, 350);
 
-      fetchAgreement();
+      const nextAg = signRes.data?.nextAgreement || null;
+      if (nextAg?.signingToken) {
+        setNextPackStep(nextAg);
+        setTimeout(() => {
+          navigate(`/candidate-agreement/${nextAg.signingToken}`);
+        }, 1000);
+      } else {
+        fetchAgreement();
+      }
     } catch (err) {
       alert(getApiError(err, 'Failed to submit signature. Please try again.'));
     } finally {
@@ -426,6 +449,56 @@ export default function CandidateAgreementSign() {
           </div>
         </div>
 
+        {/* 3-Level Pack Progress Stepper */}
+        {Array.isArray(agreement.packSteps) && agreement.packSteps.length > 1 && (
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Onboarding Agreement Pack Progress
+              </span>
+              <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                Level {agreement.packOrder || 1} of {agreement.packSteps.length}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {agreement.packSteps.map((step, idx) => {
+                const isCurrent = String(step._id) === String(agreement._id);
+                const isDone = Boolean(step.candidateHasSigned || step.status === 'signed' || (isCurrent && isAlreadySigned));
+                return (
+                  <div
+                    key={step._id || idx}
+                    className={`rounded-xl px-3.5 py-2.5 border flex items-center gap-2.5 transition ${
+                      isCurrent
+                        ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-500 text-blue-900 dark:text-blue-100'
+                        : isDone
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    <span
+                      className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
+                        isDone
+                          ? 'bg-emerald-600 text-white'
+                          : isCurrent
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {isDone ? <Check size={13} /> : idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider opacity-75">
+                        Level {idx + 1}
+                      </div>
+                      <div className="text-xs font-bold truncate">{step.documentTitle}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Signed Success Banner */}
         {isAlreadySigned && (
           <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/80 rounded-2xl p-6 text-center space-y-3 shadow-sm">
@@ -443,10 +516,36 @@ export default function CandidateAgreementSign() {
             {autoDownloaded && (
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-100/90 dark:bg-emerald-900/80 text-emerald-900 dark:text-emerald-200 text-xs font-semibold border border-emerald-300 dark:border-emerald-700">
                 <Check size={14} className="text-emerald-600" />
-                <span>Signed PDF copy downloaded to your device.</span>
+                <span>
+                  {nextPackStep
+                    ? `Signed PDF downloaded! Opening Level ${nextPackStep.packOrder}: ${nextPackStep.documentTitle}...`
+                    : 'Signed PDF copy downloaded to your device.'}
+                </span>
               </div>
             )}
             <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+              {(() => {
+                const pendingPackNext =
+                  nextPackStep ||
+                  (Array.isArray(agreement.packSteps)
+                    ? agreement.packSteps.find(
+                        (s) =>
+                          (s.packOrder || 0) > (agreement.packOrder || 0) &&
+                          !s.candidateHasSigned &&
+                          s.status !== 'signed'
+                      )
+                    : null);
+                if (!pendingPackNext?.signingToken) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/candidate-agreement/${pendingPackNext.signingToken}`)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition-colors cursor-pointer"
+                  >
+                    Continue to Level {pendingPackNext.packOrder}: {pendingPackNext.documentTitle} &rarr;
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={handleDownloadSignedPdf}

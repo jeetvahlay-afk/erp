@@ -505,18 +505,6 @@ const checkProbation3MonthMilestones = async () => {
           dueDate: now,
         });
 
-        // 4. Create task for HR department members to send performance, review & paid leave report
-        const hrAssignees = await findHrDepartmentRecipients();
-        if (hrAssignees.length) {
-          await createMilestoneTasks({
-            assigneeIds: hrAssignees,
-            assignedById: emp._id,
-            title: `Send 3-Month Performance, Review & Paid Leave Report: ${empName}`,
-            description: `${empName} has completed 3 months after joining. Please prepare and send their performance report, review report, and paid leave report. Employee profile: /employee/${emp._id}`,
-            dueDate: now,
-          });
-        }
-
         emp.probation3MonthNotified = true;
         emp.probation3MonthNotifiedAt = now;
         await emp.save({ validateBeforeSave: false });
@@ -538,9 +526,56 @@ const checkProbation3MonthMilestones = async () => {
   }
 };
 
+/**
+ * Checks all active non-intern employees who have completed 6 months (180 days)
+ * since joining, and creates an HR task to send their performance, review, and paid leave report.
+ */
+const checkSixMonthReportMilestones = async () => {
+  try {
+    const now = new Date();
+    const employees = await User.find({
+      deletedAt: null,
+      isActive: true,
+      employmentType: { $ne: 'Intern' },
+      sixMonthReportNotified: { $ne: true },
+    });
+
+    if (!employees.length) return;
+    const hrAssignees = await findHrDepartmentRecipients();
+
+    for (const emp of employees) {
+      const startDate = emp.joiningDate || emp.probationStartDate || emp.createdAt;
+      if (!startDate) continue;
+
+      const diffDays = Math.floor((now.getTime() - new Date(startDate).getTime()) / (24 * 60 * 60 * 1000));
+      if (diffDays < 180) continue;
+
+      const empName = emp.name || 'Employee';
+      if (hrAssignees.length) {
+        await createMilestoneTasks({
+          assigneeIds: hrAssignees,
+          assignedById: emp._id,
+          title: `Send 6-Month Performance, Review & Paid Leave Report: ${empName}`,
+          description: `${empName} has completed 6 months after joining. Please prepare and send their performance report, review report, and paid leave report. Employee profile: /employee/${emp._id}`,
+          dueDate: now,
+        });
+      }
+
+      emp.sixMonthReportNotified = true;
+      emp.sixMonthReportNotifiedAt = now;
+      await emp.save({ validateBeforeSave: false });
+
+      logger.info(`6-month HR report task dispatched for ${empName} (ID: ${emp._id})`);
+    }
+  } catch (error) {
+    logger.error('Failed to execute 6-month report milestone check', { error: error.message });
+  }
+};
+
 module.exports = {
   checkTrainingDay8Milestones,
   checkProbation3MonthMilestones,
+  checkSixMonthReportMilestones,
   convertCandidateToProbationEmployee,
   ensureTraineeUserForCandidate,
   getTrainingEligibilityBlockReason,

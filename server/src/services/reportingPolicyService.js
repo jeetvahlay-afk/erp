@@ -16,6 +16,7 @@ const ORDERED_AGREEMENT_TEMPLATE_IDS = Object.freeze([
   'nda',
   'revision',
   'appointment',
+  'performance_leave',
   'relieving',
   'fnf',
   'acknowledgement',

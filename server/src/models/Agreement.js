@@ -120,6 +120,15 @@ const agreementSchema = new mongoose.Schema(
       unique: true,
       index: true,
     },
+    packGroupId: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+    packOrder: {
+      type: Number,
+      default: 0,
+    },
     candidateHasSigned: {
       type: Boolean,
       default: false,

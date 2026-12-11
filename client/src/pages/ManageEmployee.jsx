@@ -315,10 +315,10 @@ const ManageEmployee = () => {
         </div>
       </div>
 
-      {/* 3. Filter Toolbar Matching Reference Mockup */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+      {/* 3. Filter Toolbar */}
+      <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/80 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         {/* Search Input */}
-        <div className="relative flex-1 max-w-md">
+        <div className="relative w-full xl:flex-1 xl:min-w-[240px] xl:max-w-sm">
           <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -330,13 +330,13 @@ const ManageEmployee = () => {
         </div>
 
         {/* Dropdowns & Reset */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
           {/* Department Dropdown */}
           <div className="relative">
             <select
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
-              className="appearance-none bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer"
+              className="w-full sm:w-auto appearance-none bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer"
             >
               <option>All Departments</option>
               {uniqueDepartments.map((dept) => (
@@ -351,7 +351,7 @@ const ManageEmployee = () => {
             <select
               value={designation}
               onChange={(e) => setDesignation(e.target.value)}
-              className="appearance-none bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer"
+              className="w-full sm:w-auto appearance-none bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer"
             >
               <option>All Designations</option>
               {uniqueDesignations.map((desig) => (
@@ -366,7 +366,7 @@ const ManageEmployee = () => {
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className="appearance-none bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer capitalize"
+              className="w-full sm:w-auto appearance-none bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer capitalize"
             >
               <option value="All Roles">All Roles</option>
               {uniqueRoles.map((r) => (
@@ -383,7 +383,7 @@ const ManageEmployee = () => {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="appearance-none bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer"
+              className="w-full sm:w-auto appearance-none bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 pr-8 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus:outline-none cursor-pointer"
             >
               <option>All Status</option>
               <option>Active</option>
@@ -403,7 +403,7 @@ const ManageEmployee = () => {
           <button
             type="button"
             onClick={resetFilters}
-            className="border border-slate-200/80 bg-white hover:bg-slate-50 text-slate-700 rounded-xl px-3.5 py-2 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="col-span-2 sm:col-span-1 justify-center border border-slate-200/80 bg-white hover:bg-slate-50 text-slate-700 rounded-xl px-3.5 py-2 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <RotateCcw size={13} className="text-slate-500" />
             <span>Reset Filters</span>
@@ -476,8 +476,9 @@ const ManageEmployee = () => {
                       <div className="min-w-0">
                         <button
                           type="button"
+                          title={emp.name}
                           onClick={() => navigate(`/employee/${emp._id}`)}
-                          className="font-bold text-slate-900 hover:text-blue-600 transition-colors text-left block leading-tight cursor-pointer"
+                          className="font-bold text-slate-900 hover:text-blue-600 transition-colors text-left block max-w-[180px] lg:max-w-[220px] truncate whitespace-nowrap leading-tight cursor-pointer"
                         >
                           {emp.name}
                         </button>
@@ -485,12 +486,12 @@ const ManageEmployee = () => {
                     </td>
 
                     {/* Department */}
-                    <td className="py-2.5 px-2.5 font-medium text-slate-700">
+                    <td title={emp.department} className="py-2.5 px-2.5 font-medium text-slate-700 max-w-[140px] lg:max-w-[180px] truncate whitespace-nowrap">
                       {emp.department}
                     </td>
 
                     {/* Designation */}
-                    <td className="py-2.5 px-2.5 font-normal text-slate-600">
+                    <td title={emp.designation} className="py-2.5 px-2.5 font-normal text-slate-600 max-w-[160px] lg:max-w-[210px] truncate whitespace-nowrap">
                       {emp.designation}
                     </td>
 
@@ -512,15 +513,15 @@ const ManageEmployee = () => {
                     </td>
 
                     {/* Joining Date */}
-                    <td className="py-2.5 px-2.5 text-slate-600">
+                    <td className="py-2.5 px-2.5 text-slate-600 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
-                        <Calendar size={13} className="text-slate-400" />
+                        <Calendar size={13} className="text-slate-400 shrink-0" />
                         <span>{emp.joiningDate}</span>
                       </div>
                     </td>
 
                     {/* Status Pill Chip */}
-                    <td className="py-2.5 px-2.5">
+                    <td className="py-2.5 px-2.5 whitespace-nowrap">
                       {emp.status === 'Probation' && (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/60">
                           <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />

@@ -782,8 +782,120 @@ Need Assistance? Email info@vahlayconsulting.com | Phone: +91-79-4848-2542
   }
 };
 
+const sendAgreementPackDispatchEmail = async ({ agreements = [], signingUrl }) => {
+  const primary = agreements[0];
+  const recipientEmail = String(primary?.candidateEmail || '').trim().toLowerCase();
+  if (!recipientEmail || !recipientEmail.includes('@')) {
+    logger.warn('Skipping agreement pack dispatch email: no valid recipient email provided', {
+      recipientEmail,
+    });
+    return { ok: false, error: 'Recipient email is missing or invalid' };
+  }
+
+  const candidateName = escapeHtml(primary.candidateName || 'Valued Colleague');
+  const jobTitle = escapeHtml(primary.jobTitle || 'Associate');
+  const department = escapeHtml(primary.department || 'Operations');
+  const officeLocation = escapeHtml(primary.officeLocation || 'Ahmedabad');
+  const targetUrl = signingUrl || `${env.appBaseUrl}/candidate-agreement/${primary._id}`;
+
+  const stepsHtml = agreements
+    .map((ag, idx) => {
+      const title = escapeHtml(ag.documentTitle || ag.templateName || ag.templateId);
+      return `
+        <tr>
+          <td style="padding: 8px 12px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 13px;">
+            <strong style="color: #2563eb;">Level ${idx + 1}:</strong> ${title}
+          </td>
+        </tr>`;
+    })
+    .join('');
+
+  const stepsText = agreements
+    .map((ag, idx) => `Level ${idx + 1}: ${ag.documentTitle || ag.templateName || ag.templateId}`)
+    .join('\n');
+
+  const subject = 'Action Required: Review & Sign Your 3-Step Onboarding Agreement Pack — Vahlay Consulting';
+
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${subject}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9; padding: 32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+          ${getBrandEmailHeader('Official 3-Level Onboarding Agreement Pack', 'Signature Required')}
+          <tr>
+            <td style="padding: 32px 32px 24px 32px;">
+              <h2 style="color: #0f172a; font-size: 18px; font-weight: 700; margin: 0 0 16px 0;">
+                Dear ${candidateName},
+              </h2>
+              <p style="color: #334155; font-size: 14px; line-height: 1.6; margin: 0 0 20px 0;">
+                Human Resources has issued your <strong>3-Level Onboarding Agreement Pack</strong> (${jobTitle} · ${department} · ${officeLocation}).
+                You will review, digitally sign, and download each document one by one in sequence:
+              </p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin: 0 0 24px 0;">
+                ${stepsHtml}
+              </table>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 20px 0;">
+                <tr>
+                  <td align="center">
+                    <a href="${targetUrl}" target="_blank" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 14px 28px; border-radius: 8px;">
+                      Start Level 1: Offer Letter &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+              <p style="color: #64748b; font-size: 12px; line-height: 1.5; margin: 0;">
+                After signing Level 1, your signed copy will download automatically and Level 2 will open right away.
+              </p>
+            </td>
+          </tr>
+          ${getBrandEmailFooter()}
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+`;
+
+  const text = `Dear ${primary.candidateName || 'Valued Colleague'},
+
+Human Resources has issued your 3-Level Onboarding Agreement Pack (${primary.jobTitle || 'Associate'} - ${primary.department || 'Operations'}).
+You will review, sign, and download each agreement in sequence:
+
+${stepsText}
+
+Start Level 1 here:
+${targetUrl}
+`;
+
+  try {
+    const result = await sendSystemEmail({
+      to: recipientEmail,
+      routeKey: 'agreements',
+      subject,
+      text,
+      html,
+    });
+    return { ok: true, messageId: result?.messageId };
+  } catch (err) {
+    logger.error(`Failed to send agreement pack email via SMTP to ${recipientEmail}`, {
+      error: err.message,
+    });
+    return { ok: false, error: err.message };
+  }
+};
+
 module.exports = {
   sendAgreementDispatchEmail,
+  sendAgreementPackDispatchEmail,
   sendAgreementSignedConfirmationToRecipient,
   sendAgreementSignedAlertToHR,
   sendPreJoiningDispatchEmail,

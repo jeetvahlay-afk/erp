@@ -48,6 +48,8 @@ const userSchema = new mongoose.Schema({
   probationStatus: { type: String, enum: ['None', 'In Probation', 'Completed', 'Extended', 'Terminated'], default: 'None', index: true },
   probation3MonthNotified: { type: Boolean, default: false, index: true },
   probation3MonthNotifiedAt: { type: Date },
+  sixMonthReportNotified: { type: Boolean, default: false, index: true },
+  sixMonthReportNotifiedAt: { type: Date },
   probationCandidateId: { type: mongoose.Schema.Types.ObjectId, ref: 'RecruitmentManagement' },
   officialConversionDate: { type: Date },
   company: { type: String, trim: true, maxlength: 120 },

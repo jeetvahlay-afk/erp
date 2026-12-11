@@ -13,6 +13,7 @@ const createSchedulerWorker = () => {
     const {
       checkTrainingDay8Milestones,
       checkProbation3MonthMilestones,
+      checkSixMonthReportMilestones,
     } = require('../services/trainingMilestoneService');
     const { dispatchNotifications } = require('../services/notificationService');
 
@@ -30,6 +31,7 @@ const createSchedulerWorker = () => {
         if (job.name === 'check-training-milestones') {
           await checkTrainingDay8Milestones();
           await checkProbation3MonthMilestones();
+          await checkSixMonthReportMilestones();
           return { status: 'milestones_evaluated' };
         }
 

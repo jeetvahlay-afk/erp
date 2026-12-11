@@ -22,6 +22,7 @@ const { dispatchNotifications, dispatchToActiveRoles } = require('../services/no
 const { addEmailJob } = require('../queues/emailQueue');
 const {
   sendAgreementDispatchEmail,
+  sendAgreementPackDispatchEmail,
   sendAgreementSignedConfirmationToRecipient,
   sendAgreementSignedAlertToHR,
   sendPreJoiningDispatchEmail,
@@ -275,6 +276,24 @@ const getPublicAgreement = asyncHandler(async (req, res) => {
     throw new AppError('Agreement not found or link has expired', 404, 'AGREEMENT_NOT_FOUND');
   }
 
+  let packSteps = [];
+  if (agreement.packGroupId) {
+    const siblings = await Agreement.find({ packGroupId: agreement.packGroupId })
+      .sort({ packOrder: 1, createdAt: 1 })
+      .select('_id signingToken templateId documentTitle templateName packOrder status candidateHasSigned signedAt')
+      .lean();
+    packSteps = siblings.map((s) => ({
+      _id: s._id,
+      signingToken: s.signingToken,
+      templateId: s.templateId,
+      documentTitle: s.documentTitle || s.templateName || s.templateId,
+      packOrder: s.packOrder || 0,
+      status: s.status,
+      candidateHasSigned: Boolean(s.candidateHasSigned),
+      signedAt: s.signedAt || null,
+    }));
+  }
+
   res.json({
     _id: agreement._id,
     candidateName: agreement.candidateName,
@@ -297,6 +316,9 @@ const getPublicAgreement = asyncHandler(async (req, res) => {
     managerSignatureImage: agreement.managerSignatureImage,
     managerName: agreement.managerName,
     assignedAt: agreement.assignedAt,
+    packGroupId: agreement.packGroupId || '',
+    packOrder: agreement.packOrder || 0,
+    packSteps,
   });
 });
 
@@ -585,6 +607,181 @@ const createOrUpdateAgreement = asyncHandler(async (req, res) => {
   });
 });
 
+const createAndDispatchAgreementPack = asyncHandler(async (req, res) => {
+  const {
+    candidateId,
+    employeeId,
+    recipientType = employeeId ? 'employee' : 'candidate',
+    candidateName,
+    candidateEmail,
+    candidatePhone,
+    jobTitle,
+    department,
+    officeLocation,
+    companyName,
+    managerSignatureImage,
+    managerName,
+    steps = [],
+  } = req.body;
+
+  validators.ensure(Array.isArray(steps) && steps.length === 3, 'Pack must include 3 agreement steps (offer, nda, salary)', 'steps');
+  validators.ensure(candidateName || candidateId || employeeId, 'Recipient information is required', 'candidateName');
+
+  let resolvedCandidate = null;
+  if (candidateId && validators.isObjectId(candidateId)) {
+    resolvedCandidate = await RecruitmentManagement.findById(candidateId);
+  }
+  let resolvedEmployee = null;
+  if (employeeId && validators.isObjectId(employeeId)) {
+    resolvedEmployee = await User.findById(employeeId);
+  }
+
+  const cleanName = candidateName || resolvedCandidate?.candidateName || resolvedEmployee?.name || 'Recipient';
+  const cleanEmail = (candidateEmail || resolvedCandidate?.email || resolvedEmployee?.email || '').trim().toLowerCase();
+  const cleanPhone = candidatePhone || resolvedCandidate?.phoneNumber || resolvedEmployee?.phone || '';
+  const cleanJob = jobTitle || resolvedCandidate?.candidatePost || resolvedCandidate?.positionAppliedFor || resolvedEmployee?.designation || 'Associate';
+  const cleanDept = department || resolvedCandidate?.department || resolvedEmployee?.department || (isDepartmentScopedUser(req.user) ? req.user.department : 'General');
+  const cleanLoc = officeLocation || resolvedCandidate?.branch || resolvedEmployee?.branch || 'Ahmedabad';
+
+  const reportingScope = await getReportingManagerScope(req.user);
+  for (const step of steps) {
+    const stepTemplateId = String(step?.templateId || '').trim();
+    validators.ensure(stepTemplateId, 'Each pack step requires a templateId', 'steps');
+    if (reportingScope.isReportingManagerScoped) {
+      assertTargetInReportingScope(reportingScope, {
+        employeeId: resolvedEmployee?._id,
+        candidateId: resolvedCandidate?._id,
+        templateId: stepTemplateId,
+      });
+    } else {
+      if (isSelfScopedUser(req.user)) {
+        throw new AppError('Employee-scoped roles cannot modify company agreements', 403, 'FORBIDDEN');
+      }
+      if (isDepartmentScopedUser(req.user)) {
+        if (resolvedEmployee && !isTargetUserInDepartmentScope(req.user, resolvedEmployee)) {
+          throw new AppError('You can only manage agreements for employees in your department', 403, 'FORBIDDEN');
+        }
+        if (resolvedCandidate && resolvedCandidate.department && !isSameDepartment(resolvedCandidate.department, req.user.department)) {
+          throw new AppError('You can only manage agreements for candidates in your department', 403, 'FORBIDDEN');
+        }
+        if (!isSameDepartment(cleanDept, req.user.department)) {
+          throw new AppError('You can only manage agreements in your assigned department', 403, 'FORBIDDEN');
+        }
+      }
+    }
+  }
+
+  const packGroupId = `pack_${crypto.randomUUID()}`;
+  const savedAgreements = [];
+
+  for (let idx = 0; idx < steps.length; idx++) {
+    const step = steps[idx];
+    const stepTemplateId = String(step.templateId).trim();
+    let ag = null;
+    if (resolvedCandidate) {
+      ag = await Agreement.findOne({ candidate: resolvedCandidate._id, templateId: stepTemplateId });
+    } else if (resolvedEmployee) {
+      ag = await Agreement.findOne({ employee: resolvedEmployee._id, templateId: stepTemplateId });
+    }
+
+    const signingToken = ag?.signingToken || crypto.randomUUID();
+    if (ag) {
+      ag.candidateName = cleanName;
+      ag.candidateEmail = cleanEmail;
+      ag.candidatePhone = cleanPhone;
+      ag.jobTitle = cleanJob;
+      ag.department = cleanDept;
+      ag.officeLocation = cleanLoc;
+      ag.companyName = companyName || 'Vahlay Consulting Inc.';
+      ag.templateName = step.templateName || stepTemplateId;
+      ag.documentTitle = step.documentTitle || step.templateName || stepTemplateId;
+      ag.templateContent = step.templateContent || ag.templateContent || '';
+      ag.documentContent = step.documentContent || ag.documentContent || '';
+      ag.fields = step.fields || {};
+      ag.managerName = managerName || 'Harshad Prajapati (HR/Manger)';
+      ag.managerSignatureImage = managerSignatureImage || ag.managerSignatureImage || '';
+      ag.packGroupId = packGroupId;
+      ag.packOrder = idx + 1;
+      ag.updatedBy = req.user?._id;
+      if (!ag.candidateHasSigned) {
+        ag.status = 'pending';
+      }
+      await ag.save();
+    } else {
+      ag = await Agreement.create({
+        candidate: resolvedCandidate?._id || null,
+        employee: resolvedEmployee?._id || null,
+        recipientType: resolvedEmployee ? 'employee' : recipientType,
+        candidateName: cleanName,
+        candidateEmail: cleanEmail,
+        candidatePhone: cleanPhone,
+        jobTitle: cleanJob,
+        department: cleanDept,
+        officeLocation: cleanLoc,
+        companyName: companyName || 'Vahlay Consulting Inc.',
+        templateId: stepTemplateId,
+        templateName: step.templateName || stepTemplateId,
+        documentTitle: step.documentTitle || step.templateName || stepTemplateId,
+        templateContent: step.templateContent || '',
+        documentContent: step.documentContent || '',
+        fields: step.fields || {},
+        status: 'pending',
+        signingToken,
+        packGroupId,
+        packOrder: idx + 1,
+        managerName: managerName || 'Harshad Prajapati (HR/Manger)',
+        managerSignatureImage: managerSignatureImage || '',
+        createdBy: req.user?._id,
+        updatedBy: req.user?._id,
+        assignedAt: new Date(),
+      });
+    }
+    savedAgreements.push(ag);
+  }
+
+  const firstPending = savedAgreements.find((a) => !a.candidateHasSigned && a.status !== 'signed') || savedAgreements[0];
+  const signingUrl = resolveAgreementSigningUrl(req, firstPending._id);
+
+  let emailSent = false;
+  let emailError = '';
+  if (cleanEmail) {
+    try {
+      const mailResult = await sendAgreementPackDispatchEmail({
+        agreements: savedAgreements,
+        signingUrl,
+      });
+      emailSent = Boolean(mailResult?.ok);
+      emailError = mailResult?.ok ? '' : mailResult?.error || 'Failed to dispatch pack email';
+      for (const ag of savedAgreements) {
+        ag.emailDelivery = {
+          sent: emailSent,
+          sentAt: emailSent ? new Date() : undefined,
+          messageId: mailResult?.messageId || '',
+          error: emailError,
+        };
+        await ag.save();
+      }
+    } catch (mailErr) {
+      emailError = mailErr.message || 'SMTP exception';
+    }
+  }
+
+  await writeAuditLog(req, 'agreement_pack.dispatched', 'Agreement', firstPending._id, {
+    packGroupId,
+    candidateName: cleanName,
+    steps: savedAgreements.map((a) => a.templateId),
+  });
+
+  res.status(200).json({
+    message: '3-Level Onboarding Agreement Pack dispatched in one email',
+    packGroupId,
+    agreements: savedAgreements.map(stripAgreementBinaryFields),
+    signingUrl,
+    emailSent,
+    emailError,
+  });
+});
+
 const signAgreement = asyncHandler(async (req, res) => {
   const identifier = String(req.params.id || '').trim();
   const { candidateSignatureImage, questionAnswers, termsAccepted } = req.body;
@@ -687,11 +884,34 @@ const signAgreement = asyncHandler(async (req, res) => {
     metadata: { agreementId: agreement._id, templateId: agreement.templateId },
   });
 
+  let nextAgreement = null;
+  if (agreement.packGroupId) {
+    const nextAg = await Agreement.findOne({
+      packGroupId: agreement.packGroupId,
+      packOrder: { $gt: agreement.packOrder || 0 },
+      candidateHasSigned: { $ne: true },
+      status: { $ne: 'signed' },
+    })
+      .sort({ packOrder: 1 })
+      .select('_id signingToken templateId documentTitle templateName packOrder')
+      .lean();
+    if (nextAg) {
+      nextAgreement = {
+        _id: nextAg._id,
+        signingToken: nextAg.signingToken,
+        templateId: nextAg.templateId,
+        documentTitle: nextAg.documentTitle || nextAg.templateName || nextAg.templateId,
+        packOrder: nextAg.packOrder,
+      };
+    }
+  }
+
   res.json({
     message: enteredTraining
       ? 'Agreement signed and verified successfully. Your 8-day training has started and ERP access is now active.'
       : 'Agreement signed and verified successfully',
     enteredTraining,
+    nextAgreement,
     agreement: {
       _id: agreement._id,
       status: agreement.status,
@@ -1436,6 +1656,7 @@ module.exports = {
   getAgreementById,
   getPublicAgreement,
   createOrUpdateAgreement,
+  createAndDispatchAgreementPack,
   signAgreement,
   resendAgreementEmail,
   deleteAgreement,

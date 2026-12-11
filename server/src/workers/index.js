@@ -6,6 +6,7 @@ const { isRedisEnabled, closeRedis } = require('../config/redis');
 const {
   checkTrainingDay8Milestones,
   checkProbation3MonthMilestones,
+  checkSixMonthReportMilestones,
 } = require('../services/trainingMilestoneService');
 const logger = require('../utils/logger');
 
@@ -16,6 +17,7 @@ const runMilestonesSafely = async () => {
   if (mongoose.connection.readyState !== 1) return;
   await checkTrainingDay8Milestones();
   await checkProbation3MonthMilestones();
+  await checkSixMonthReportMilestones();
 };
 
 const initWorkers = async () => {

@@ -1430,42 +1430,44 @@ const ManageAttendance = () => {
                         </td>
 
                         {/* Emp ID */}
-                        <td className="py-2.5 px-2.5 font-semibold text-slate-800 dark:text-slate-200">
+                        <td className="py-2.5 px-2.5 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
                           {rec.employeeId}
                         </td>
 
-                        {/* Employee Name + Email */}
+                        {/* Employee Name + Badge */}
                         <td className="py-2.5 px-2.5">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}?date=${rec.dateKey || selectedDateKey}`)}
-                                className="font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left block leading-tight cursor-pointer"
-                              >
-                                {rec.name}
-                              </button>
-                                {rec.isTrainee ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shadow-2xs shrink-0">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                    Trainee
-                                  </span>
-                                ) : rec.role ? (
-                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
-                                    {rec.role}
-                                  </span>
-                                ) : null}
-                              </div>
-                            </div>
+                          <div className="flex items-center gap-1.5 min-w-0 max-w-[170px] sm:max-w-[200px] lg:max-w-[240px] xl:max-w-[280px]">
+                            <button
+                              type="button"
+                              title={rec.name}
+                              onClick={() => rec.userId && navigate(`/admin/attendance/${rec.userId}?date=${rec.dateKey || selectedDateKey}`)}
+                              className="font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors text-left truncate min-w-0 leading-tight cursor-pointer"
+                            >
+                              {rec.name}
+                            </button>
+                            {rec.isTrainee ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shadow-2xs shrink-0">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                Trainee
+                              </span>
+                            ) : rec.role ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                                {rec.role}
+                              </span>
+                            ) : null}
+                          </div>
                         </td>
 
                         {/* Department */}
-                        <td className="py-2.5 px-2.5 font-medium text-slate-700 dark:text-slate-300">
+                        <td
+                          title={rec.department}
+                          className="py-2.5 px-2.5 font-medium text-slate-700 dark:text-slate-300 max-w-[130px] lg:max-w-[170px] truncate whitespace-nowrap"
+                        >
                           {rec.department}
                         </td>
 
                         {/* Shift Pill */}
-                        <td className="py-2.5 px-2.5">
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
                           {rec.shift === 'Evening' ? (
                             <span className="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#f5f3ff] dark:bg-purple-950/50 text-[#7c3aed] dark:text-purple-400">
                               Evening
@@ -2071,11 +2073,11 @@ const ManageAttendance = () => {
                   ) : (
                     calSelectedDateRecords.map((rec) => (
                       <tr key={rec._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                        <td className="py-2.5 pl-4 sm:pl-5 pr-2.5 font-semibold text-slate-800 dark:text-slate-200">
+                        <td className="py-2.5 pl-4 sm:pl-5 pr-2.5 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
                           {rec.employeeId}
                         </td>
                         <td className="py-2.5 px-2.5">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0 max-w-[190px] sm:max-w-[220px] lg:max-w-[260px]">
                             <div className="w-7 h-7 rounded-full overflow-hidden shrink-0 ring-1 ring-slate-200 dark:ring-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
                               {rec.avatar ? (
                                 <img
@@ -2094,25 +2096,23 @@ const ManageAttendance = () => {
                                 {rec.name?.slice(0, 2).toUpperCase()}
                               </span>
                             </div>
-                            <div>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-bold text-slate-900 dark:text-white block leading-tight">
-                                  {rec.name}
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <span title={rec.name} className="font-bold text-slate-900 dark:text-white truncate min-w-0 leading-tight">
+                                {rec.name}
+                              </span>
+                              {rec.isTrainee ? (
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800 shrink-0">
+                                  Trainee
                                 </span>
-                                {rec.isTrainee ? (
-                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800 shrink-0">
-                                    Trainee
-                                  </span>
-                                ) : rec.role ? (
-                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
-                                    {rec.role}
-                                  </span>
-                                ) : null}
-                              </div>
+                              ) : rec.role ? (
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                                  {rec.role}
+                                </span>
+                              ) : null}
                             </div>
                           </div>
                         </td>
-                        <td className="py-2.5 px-2.5 font-medium text-slate-700 dark:text-slate-300">
+                        <td title={rec.department} className="py-2.5 px-2.5 font-medium text-slate-700 dark:text-slate-300 max-w-[130px] lg:max-w-[170px] truncate whitespace-nowrap">
                           {rec.department}
                         </td>
                         <td className="py-2.5 px-2.5">

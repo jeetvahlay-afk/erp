@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const {
   checkTrainingDay8Milestones,
   checkProbation3MonthMilestones,
+  checkSixMonthReportMilestones,
   convertCandidateToProbationEmployee,
 } = require('../src/services/trainingMilestoneService');
 const userController = require('../src/controllers/userController');
@@ -99,61 +100,59 @@ test('checkProbation3MonthMilestones counts the 8 training days toward the 90-da
   assert.equal(mockEmployee.probation3MonthNotified, true);
 });
 
-test('checkProbation3MonthMilestones creates HR task for 3-month performance, review & paid leave report', async (t) => {
-  const empId = new mongoose.Types.ObjectId();
+test('checkSixMonthReportMilestones creates HR task at 6 months (180 days) and skips before 180 days', async (t) => {
+  const emp6mId = new mongoose.Types.ObjectId();
+  const emp3mId = new mongoose.Types.ObjectId();
   const hrId = new mongoose.Types.ObjectId();
-  const managerId = new mongoose.Types.ObjectId();
-  const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  const sixMonthsAgo = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
+  const threeMonthsAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
   const createdTasks = [];
 
-  const mockEmployee = {
-    _id: empId,
+  const emp6m = {
+    _id: emp6mId,
     name: 'Aarav Mehta',
     department: 'Technology',
+    employmentType: 'Full Time',
+    joiningDate: sixMonthsAgo,
+    sixMonthReportNotified: false,
+    async save() {},
+  };
+
+  const emp3m = {
+    _id: emp3mId,
+    name: 'Riya Patel',
+    department: 'Technology',
     employmentType: 'Probation',
-    probationStartDate: ninetyDaysAgo,
-    probationDurationMonths: 3,
-    probationTrainingDays: 0,
-    probation3MonthNotified: false,
+    joiningDate: threeMonthsAgo,
+    sixMonthReportNotified: false,
     async save() {},
   };
 
   t.mock.method(User, 'find', (query) => {
-    if (query?.employmentType === 'Probation') {
-      return {
-        populate: async () => [mockEmployee],
-      };
+    if (query?.sixMonthReportNotified) {
+      return [emp6m, emp3m];
     }
-    if (query?.role) {
-      return {
-        distinct: async () => [],
-      };
-    }
-    const isHrOnlyQuery = Array.isArray(query?.$or) && query.$or.some((c) => c.department && !c.dataScope);
     return {
       select: () => ({
-        lean: async () => (isHrOnlyQuery ? [{ _id: hrId }] : [{ _id: hrId }, { _id: managerId }]),
+        lean: async () => [{ _id: hrId }],
       }),
     };
   });
-  t.mock.method(Role, 'find', () => ({
-    distinct: async () => ['manager'],
-  }));
   t.mock.method(Task, 'create', async (doc) => {
     createdTasks.push(doc);
     return doc;
   });
 
-  await checkProbation3MonthMilestones();
+  await checkSixMonthReportMilestones();
 
-  const reportTasks = createdTasks.filter((task) =>
-    String(task.title).includes('Performance, Review & Paid Leave Report')
-  );
-  assert.equal(reportTasks.length, 1);
-  assert.equal(String(reportTasks[0].assignee), String(hrId));
-  assert.match(reportTasks[0].description, /performance report/i);
-  assert.match(reportTasks[0].description, /review report/i);
-  assert.match(reportTasks[0].description, /paid leave report/i);
+  assert.equal(createdTasks.length, 1);
+  assert.equal(String(createdTasks[0].assignee), String(hrId));
+  assert.match(createdTasks[0].title, /6-Month Performance, Review & Paid Leave Report: Aarav Mehta/);
+  assert.match(createdTasks[0].description, /performance report/i);
+  assert.match(createdTasks[0].description, /review report/i);
+  assert.match(createdTasks[0].description, /paid leave report/i);
+  assert.equal(emp6m.sixMonthReportNotified, true);
+  assert.equal(emp3m.sixMonthReportNotified, false);
 });
 
 test('checkTrainingDay8Milestones notifies HR & department head and creates task with exact message', async (t) => {
