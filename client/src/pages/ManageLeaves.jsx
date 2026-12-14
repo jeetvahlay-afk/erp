@@ -12,7 +12,6 @@ import {
   FileText,
   History,
   RotateCcw,
-  Users,
   X,
 } from 'lucide-react';
 import api, { asArray, getApiError } from '../lib/api';
@@ -42,7 +41,7 @@ const ManageLeaves = () => {
   const { user } = useAuth();
   const isDepartmentScoped = user?.dataScope === 'department' && Boolean(user?.department);
   const [leaves, setLeaves] = useState([]);
-  const [tab, setTab] = useState('pending'); // 'pending' | 'history' | 'all'
+  const [tab, setTab] = useState('pending'); // 'pending' | 'history'
   const [historyFilter, setHistoryFilter] = useState('all'); // 'all' | 'Approved' | 'Rejected'
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
@@ -317,31 +316,6 @@ const ManageLeaves = () => {
               {historyCount}
             </span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setTab('all');
-              setHistoryFilter('all');
-            }}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              tab === 'all'
-                ? 'bg-white text-slate-900 shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Users size={14} className={tab === 'all' ? 'text-indigo-600' : 'text-slate-400'} />
-            <span>All Requests</span>
-            <span
-              className={`ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                tab === 'all'
-                  ? 'bg-indigo-100 text-indigo-800'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {leaves.length}
-            </span>
-          </button>
         </div>
 
         {tab === 'history' && (
@@ -365,9 +339,7 @@ const ManageLeaves = () => {
         title={
           tab === 'pending'
             ? `Pending Leave Requests (${filtered.length})`
-            : tab === 'history'
-            ? `Leave Decision History (${filtered.length})`
-            : `All Leave Applications (${filtered.length})`
+            : `Leave Decision History (${filtered.length})`
         }
         toolbar={
           <>
@@ -539,9 +511,7 @@ const ManageLeaves = () => {
             title={
               tab === 'pending'
                 ? 'No pending leave requests'
-                : tab === 'history'
-                ? 'No leave history found'
-                : 'No leave applications found'
+                : 'No leave history found'
             }
             message={
               tab === 'pending'

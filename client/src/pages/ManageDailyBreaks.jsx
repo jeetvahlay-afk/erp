@@ -62,7 +62,7 @@ const ManageDailyBreaks = () => {
   const [breaks, setBreaks] = useState([]);
   const [isCustom, setIsCustom] = useState(false);
   const [requests, setRequests] = useState([]);
-  const [requestTab, setRequestTab] = useState('pending'); // 'pending' | 'history' | 'all'
+  const [requestTab, setRequestTab] = useState('pending'); // 'pending' | 'history'
   const [requestHistoryFilter, setRequestHistoryFilter] = useState('all'); // 'all' | 'Approved' | 'Rejected'
   const [editing, setEditing] = useState(null);
   const [state, setState] = useState({ loading: true, error: '', saving: false, processing: '' });
@@ -405,12 +405,7 @@ const ManageDailyBreaks = () => {
         title={
           requestTab === 'pending'
             ? `Pending Break Requests (${filteredRequests.length})`
-            : requestTab === 'history'
-            ? `Break Requests History (${filteredRequests.length})`
-            : `All Break Requests (${filteredRequests.length})`
-        }
-        summary={
-          requestTab === 'all' ? `${requests.length} total ad-hoc break submissions` : undefined
+            : `Break Requests History (${filteredRequests.length})`
         }
         toolbar={
           <div className="flex flex-wrap items-center gap-2">
@@ -454,18 +449,6 @@ const ManageDailyBreaks = () => {
                   {requestHistoryCount}
                 </span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => setRequestTab('all')}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  requestTab === 'all'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <span>All ({requests.length})</span>
-              </button>
             </div>
 
             {requestTab === 'history' && (
@@ -501,9 +484,7 @@ const ManageDailyBreaks = () => {
                   <td colSpan={5} className="py-8 text-center text-slate-400">
                     {requestTab === 'pending'
                       ? 'No pending break requests awaiting decision.'
-                      : requestTab === 'history'
-                      ? 'No historical break requests found.'
-                      : 'No break requests submitted yet.'}
+                      : 'No historical break requests found.'}
                   </td>
                 </tr>
               ) : (

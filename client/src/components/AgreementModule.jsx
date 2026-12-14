@@ -768,8 +768,8 @@ export default function AgreementModule({
     }
   };
 
-  // Roster Group: 'candidates' | 'trainees' | 'employees'
-  const [rosterGroup, setRosterGroup] = useState('candidates');
+  // Roster Group: 'trainees' | 'candidates' | 'employees'
+  const [rosterGroup, setRosterGroup] = useState('trainees');
 
   // Directory vs Individual Agreement view
   const [showRosterList, setShowRosterList] = useState(true);
@@ -3158,17 +3158,6 @@ export default function AgreementModule({
                   <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
                     <button
                       type="button"
-                      onClick={() => handleRosterGroupChange('candidates')}
-                      className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'candidates'
-                          ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                    >
-                      <Briefcase size={14} />
-                      <span>Candidates ({studioCandidates.length})</span>
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => handleRosterGroupChange('trainees')}
                       className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'trainees'
                           ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
@@ -3188,6 +3177,17 @@ export default function AgreementModule({
                     >
                       <Users size={14} />
                       <span>Employees ({studioEmployees.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRosterGroupChange('candidates')}
+                      className={`px-3.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition cursor-pointer ${rosterGroup === 'candidates'
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                    >
+                      <Briefcase size={14} />
+                      <span>Candidates ({studioCandidates.length})</span>
                     </button>
                   </div>
                 )}
@@ -3390,10 +3390,7 @@ export default function AgreementModule({
                                 </div>
                                 <div>
                                   <p className="font-bold text-sm text-slate-800 dark:text-slate-200">
-                                    No Candidates Ready for Agreements
-                                  </p>
-                                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                                    Candidates must complete their Pre-Joining onboarding submission first. Once completed, they automatically move here to Agreement Studio &amp; Editor.
+                                    No Candidates data is here. 
                                   </p>
                                 </div>
                                 <button
@@ -4753,23 +4750,6 @@ export default function AgreementModule({
                             <LinkIcon size={12} />
                           </button>
                         </div>
-                      </div>
-
-                      {/* Upload Custom Template Button Row */}
-                      <div className="flex items-center justify-start pt-0.5">
-                        <label
-                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-                          title="Upload your custom template file (.docx, .xlsx, .xls, .csv, .html, .txt, .md)"
-                        >
-                          <Upload size={13} />
-                          <span>Upload Custom Template (.docx / .xlsx / .csv / .html / .txt)</span>
-                          <input
-                            type="file"
-                            accept={TEMPLATE_FILE_ACCEPT}
-                            onChange={handleUploadCustomTemplateFile}
-                            className="hidden"
-                          />
-                        </label>
                       </div>
 
                       {/* Editor Canvas Area */}

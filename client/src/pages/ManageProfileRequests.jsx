@@ -9,7 +9,6 @@ import {
   FileText,
   History,
   RotateCcw,
-  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -60,7 +59,7 @@ const ManageProfileRequests = () => {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('pending'); // 'pending' | 'history' | 'all'
+  const [tab, setTab] = useState('pending'); // 'pending' | 'history'
   const [historyFilter, setHistoryFilter] = useState('all'); // 'all' | 'approved' | 'rejected'
   const [search, setSearch] = useState('');
 
@@ -169,8 +168,6 @@ const ManageProfileRequests = () => {
         if (request.status !== 'pending') return false;
       } else if (tab === 'history') {
         if (request.status === 'pending') return false;
-        if (historyFilter !== 'all' && request.status !== historyFilter) return false;
-      } else if (tab === 'all') {
         if (historyFilter !== 'all' && request.status !== historyFilter) return false;
       }
 
@@ -324,29 +321,6 @@ const ManageProfileRequests = () => {
                 {historyCount}
               </span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setTab('all');
-                setHistoryFilter('all');
-              }}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${tab === 'all'
-                  ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-white shadow-2xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-            >
-              <Users size={14} className={tab === 'all' ? 'text-indigo-600' : 'text-slate-400'} />
-              <span>All Logs</span>
-              <span
-                className={`ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${tab === 'all'
-                    ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
-                    : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                  }`}
-              >
-                {requests.length}
-              </span>
-            </button>
           </div>
 
           {/* Right Toolbar / Filters */}
@@ -396,15 +370,10 @@ const ManageProfileRequests = () => {
                 <Clock size={13} className="text-amber-500" />
                 <span>Showing requests requiring approval or rejection. Decisions are saved directly to profile change history.</span>
               </>
-            ) : tab === 'history' ? (
+            ) : (
               <>
                 <History size={13} className="text-blue-500" />
                 <span>Historical audit log of all completed profile modifications, review timestamps, and admin remarks.</span>
-              </>
-            ) : (
-              <>
-                <Users size={13} className="text-indigo-500" />
-                <span>Complete archive of all pending and resolved profile change submissions.</span>
               </>
             )}
           </div>
@@ -590,9 +559,7 @@ const ManageProfileRequests = () => {
               title={
                 tab === 'pending'
                   ? 'No pending profile change requests'
-                  : tab === 'history'
-                    ? 'No profile change history found'
-                    : 'No profile requests found'
+                  : 'No profile change history found'
               }
               message={
                 search
