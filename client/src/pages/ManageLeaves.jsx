@@ -18,6 +18,8 @@ import api, { asArray, getApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { downloadCsv } from '../lib/export';
 import { feedback } from '../lib/feedback';
+import useDebounce from '../hooks/useDebounce';
+import { useThrottledCallback } from '../hooks/useThrottle';
 import {
   EmptyState,
   ErrorState,
@@ -26,6 +28,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  Pagination,
   RowActionMenu,
   SearchInput,
   SortableHeader,
@@ -44,7 +47,10 @@ const ManageLeaves = () => {
   const [tab, setTab] = useState('pending'); // 'pending' | 'history'
   const [historyFilter, setHistoryFilter] = useState('all'); // 'all' | 'Approved' | 'Rejected'
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search);
   const [type, setType] = useState('');
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 20;
   const [selected, setSelected] = useState(null);
   const [decision, setDecision] = useState('Approved');
   const [response, setResponse] = useState('');
@@ -137,7 +143,7 @@ const ManageLeaves = () => {
         if (historyFilter !== 'all' && leave.status !== historyFilter) return false;
       }
 
-      const query = search.trim().toLowerCase();
+      const query = debouncedSearch.trim().toLowerCase();
       const matchesSearch =
         !query ||
         [leave.user?.name, leave.user?.employeeId, leave.user?.department, leave.leaveType, leave.reason, leave.adminResponse].some(
@@ -154,7 +160,19 @@ const ManageLeaves = () => {
       days: (l) => Math.floor((new Date(l.endDate) - new Date(l.startDate)) / 86400000) + 1,
       status: (l) => l.status || '',
     });
-  }, [leaves, tab, historyFilter, search, type, sortConfig]);
+  }, [leaves, tab, historyFilter, debouncedSearch, type, sortConfig]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [tab, historyFilter, debouncedSearch, type]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginatedLeaves = useMemo(
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page]
+  );
+
+  const throttledExport = useThrottledCallback(() => downloadCsv(`leave-${tab}.csv`, filtered));
 
   const openDecision = (leave, action) => {
     setSelected(leave);
@@ -209,7 +227,7 @@ const ManageLeaves = () => {
                 {user.department} Department
               </span>
             )}
-            <ToolbarButton icon={Download} onClick={() => downloadCsv(`leave-${tab}.csv`, filtered)}>
+            <ToolbarButton icon={Download} onClick={throttledExport}>
               Export CSV
             </ToolbarButton>
           </div>
@@ -393,7 +411,7 @@ const ManageLeaves = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filtered.map((leave) => {
+              {paginatedLeaves.map((leave) => {
                 const days =
                   Math.floor((new Date(leave.endDate) - new Date(leave.startDate)) / 86400000) + 1;
                 const isPending = leave.status === 'Pending';
@@ -519,6 +537,14 @@ const ManageLeaves = () => {
                 : 'No past leave records match the selected filters.'
             }
           />
+        )}
+        {filtered.length > PAGE_SIZE && (
+          <div className="px-4 sm:px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <span>
+              Showing {paginatedLeaves.length} of {filtered.length} entries
+            </span>
+            <Pagination page={page} pages={totalPages} onPage={setPage} />
+          </div>
         )}
       </TableShell>
 

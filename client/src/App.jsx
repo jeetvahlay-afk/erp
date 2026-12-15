@@ -1,54 +1,61 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
-import Login from './pages/Login';
-import PasswordRecovery from './pages/PasswordRecovery';
-import Dashboard from './pages/Dashboard';
-import AdminDashboard from './pages/AdminDashboard';
-import EmployeeDashboard from './pages/EmployeeDashboard';
-import HRDashboard from './pages/HRDashboard';
-import EmployeeAttendance from './pages/EmployeeAttendance';
-import ManageEmployee from './pages/ManageEmployee';
-import AddEmployee from './pages/AddEmployee';
-import EditEmployee from './pages/EditEmployee';
-import ManageRoles from './pages/ManageRoles';
-import EmployeeDetails from './pages/EmployeeDetails';
-import AccountsConfig from './pages/AccountsConfig';
-import ConfigurationList from './pages/ConfigurationList';
-import ManageShift from './pages/ManageShift';
-import BreakConfig from './pages/BreakConfig';
-import ManageRoutes from './pages/ManageRoutes';
-import ManageAttendance from './pages/ManageAttendance';
-import AttendanceRegister from './pages/AttendanceRegister';
-import ManageDailyBreaks from './pages/ManageDailyBreaks';
-import UserProfile from './pages/UserProfile';
-import ManageLeaves from './pages/ManageLeaves';
-import ManageProfileRequests from './pages/ManageProfileRequests';
-import ManagePayrolls from './pages/ManagePayrolls';
-import SalaryConfiguration from './pages/SalaryConfiguration';
-import ExpenseManagement from './pages/ExpenseManagement';
-import Leaves from './pages/Leaves';
-import MyPayroll from './pages/MyPayroll';
-import TakeBreak from './pages/TakeBreak';
-import AttendanceDetail from './pages/AttendanceDetail';
-import ManageInterviews from './pages/ManageInterviews';
-import InterviewDetails from './pages/InterviewDetails';
-import EditCandidate from './pages/EditCandidate';
-import ManageAgreements from './pages/ManageAgreements';
-import CandidateAgreementSign from './pages/CandidateAgreementSign';
-import ManageDepartments from './pages/ManageDepartments';
-import AuditLogs from './pages/AuditLogs';
-import EmployeeWorkspacePage from './pages/EmployeeWorkspacePage';
-import TasksPage from './pages/TasksPage';
-import AppearanceSettings from './pages/AppearanceSettings';
-import MyWorkReport from './pages/MyWorkReport';
-import ManageWorkReports from './pages/ManageWorkReports';
-import WorkReportDetails from './pages/WorkReportDetails';
-import Forbidden from './pages/errors/Forbidden';
-import NotFound from './pages/errors/NotFound';
 import { ADMIN_ROLES, HR_ROLES, RECRUITMENT_ROLES } from './lib/access';
 import { getCandidatePortalRedirectUrl } from './lib/portalUrls';
+
+const Login = lazy(() => import('./pages/Login'));
+const PasswordRecovery = lazy(() => import('./pages/PasswordRecovery'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const EmployeeDashboard = lazy(() => import('./pages/EmployeeDashboard'));
+const HRDashboard = lazy(() => import('./pages/HRDashboard'));
+const EmployeeAttendance = lazy(() => import('./pages/EmployeeAttendance'));
+const ManageEmployee = lazy(() => import('./pages/ManageEmployee'));
+const AddEmployee = lazy(() => import('./pages/AddEmployee'));
+const EditEmployee = lazy(() => import('./pages/EditEmployee'));
+const ManageRoles = lazy(() => import('./pages/ManageRoles'));
+const EmployeeDetails = lazy(() => import('./pages/EmployeeDetails'));
+const AccountsConfig = lazy(() => import('./pages/AccountsConfig'));
+const ConfigurationList = lazy(() => import('./pages/ConfigurationList'));
+const ManageShift = lazy(() => import('./pages/ManageShift'));
+const BreakConfig = lazy(() => import('./pages/BreakConfig'));
+const ManageRoutes = lazy(() => import('./pages/ManageRoutes'));
+const ManageAttendance = lazy(() => import('./pages/ManageAttendance'));
+const AttendanceRegister = lazy(() => import('./pages/AttendanceRegister'));
+const ManageDailyBreaks = lazy(() => import('./pages/ManageDailyBreaks'));
+const UserProfile = lazy(() => import('./pages/UserProfile'));
+const ManageLeaves = lazy(() => import('./pages/ManageLeaves'));
+const ManageProfileRequests = lazy(() => import('./pages/ManageProfileRequests'));
+const ManagePayrolls = lazy(() => import('./pages/ManagePayrolls'));
+const SalaryConfiguration = lazy(() => import('./pages/SalaryConfiguration'));
+const ExpenseManagement = lazy(() => import('./pages/ExpenseManagement'));
+const Leaves = lazy(() => import('./pages/Leaves'));
+const MyPayroll = lazy(() => import('./pages/MyPayroll'));
+const TakeBreak = lazy(() => import('./pages/TakeBreak'));
+const AttendanceDetail = lazy(() => import('./pages/AttendanceDetail'));
+const ManageInterviews = lazy(() => import('./pages/ManageInterviews'));
+const InterviewDetails = lazy(() => import('./pages/InterviewDetails'));
+const EditCandidate = lazy(() => import('./pages/EditCandidate'));
+const ManageAgreements = lazy(() => import('./pages/ManageAgreements'));
+const CandidateAgreementSign = lazy(() => import('./pages/CandidateAgreementSign'));
+const ManageDepartments = lazy(() => import('./pages/ManageDepartments'));
+const AuditLogs = lazy(() => import('./pages/AuditLogs'));
+const EmployeeWorkspacePage = lazy(() => import('./pages/EmployeeWorkspacePage'));
+const TasksPage = lazy(() => import('./pages/TasksPage'));
+const AppearanceSettings = lazy(() => import('./pages/AppearanceSettings'));
+const MyWorkReport = lazy(() => import('./pages/MyWorkReport'));
+const ManageWorkReports = lazy(() => import('./pages/ManageWorkReports'));
+const WorkReportDetails = lazy(() => import('./pages/WorkReportDetails'));
+const Forbidden = lazy(() => import('./pages/errors/Forbidden'));
+const NotFound = lazy(() => import('./pages/errors/NotFound'));
+
+const RouteFallback = () => (
+  <div className="min-h-[60vh] flex items-center justify-center p-6">
+    <div className="w-7 h-7 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
+  </div>
+);
 
 const CandidatePortalRedirect = ({ label = 'Candidate Portal' }) => {
   const [unavailable, setUnavailable] = useState(false);
@@ -91,7 +98,8 @@ const CandidatePortalRedirect = ({ label = 'Candidate Portal' }) => {
 };
 
 const App = () => (
-  <Routes>
+  <Suspense fallback={<RouteFallback />}>
+    <Routes>
     <Route path="/login" element={<Login />} />
     <Route path="/forgot-password" element={<PasswordRecovery />} />
     <Route path="/reset-password" element={<PasswordRecovery reset />} />
@@ -195,7 +203,8 @@ const App = () => (
     </Route>
 
     <Route path="*" element={<Navigate to="/404" replace />} />
-  </Routes>
+    </Routes>
+  </Suspense>
 );
 
 export default App;

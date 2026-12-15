@@ -16,6 +16,7 @@ import { downloadExcel } from '../lib/export';
 import { feedback } from '../lib/feedback';
 import SalarySlipModal from '../components/SalarySlipModal';
 import { MONTH_NAMES } from '../utils/payrollUtils';
+import useDebounce from '../hooks/useDebounce';
 import {
   EmptyState,
   ErrorState,
@@ -25,6 +26,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  Pagination,
   RowActionMenu,
   SearchInput,
   SortableHeader,
@@ -47,6 +49,9 @@ const ManagePayrolls = () => {
   const [yearFilter, setYearFilter] = useState(currentYearStr());
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 20;
   const { sortConfig, onSort } = useTableSort('generated', 'desc');
   const [selected, setSelected] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
@@ -88,7 +93,7 @@ const ManagePayrolls = () => {
   }, [status, empFilter]);
 
   const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = debouncedSearch.trim().toLowerCase();
     const base = records.filter((record) => {
       const [recYear, recMonthStr] = String(record.month || '').split('-');
       if (yearFilter.trim() && recYear !== yearFilter.trim()) return false;
@@ -108,7 +113,17 @@ const ManagePayrolls = () => {
       payment: (r) => r.paymentStatus || '',
       generated: (r) => (r.createdAt ? new Date(r.createdAt).getTime() : 0),
     });
-  }, [records, search, yearFilter, monthFilter, sortConfig]);
+  }, [records, debouncedSearch, yearFilter, monthFilter, sortConfig]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, yearFilter, monthFilter, status]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginatedRecords = useMemo(
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page]
+  );
 
   const activeRunMonth = useMemo(() => {
     const y = yearFilter.trim() || currentYearStr();
@@ -346,7 +361,12 @@ const ManagePayrolls = () => {
             </select>
           </>
         }
-        footer={<span>Showing {filtered.length} entries</span>}
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <span>Showing {paginatedRecords.length} of {filtered.length} entries</span>
+            <Pagination page={page} pages={totalPages} onPage={setPage} />
+          </div>
+        }
       >
         {filtered.length ? (
           <table className="w-full text-left border-collapse min-w-[920px]">
@@ -364,7 +384,7 @@ const ManagePayrolls = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filtered.map((record) => {
+              {paginatedRecords.map((record) => {
                 const allowances = Object.values(record.allowances || {}).reduce(
                   (sum, value) => sum + Number(value || 0),
                   0

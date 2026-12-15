@@ -15,6 +15,8 @@ import {
 import api, { asArray, getApiError } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import { downloadCsv } from '../lib/export';
+import useDebounce from '../hooks/useDebounce';
+import { useThrottledCallback } from '../hooks/useThrottle';
 import {
   Avatar,
   EmptyState,
@@ -24,6 +26,7 @@ import {
   MetricCard,
   Modal,
   PageHeader,
+  Pagination,
   RowActionMenu,
   SearchInput,
   ToolbarButton,
@@ -62,6 +65,9 @@ const ManageProfileRequests = () => {
   const [tab, setTab] = useState('pending'); // 'pending' | 'history'
   const [historyFilter, setHistoryFilter] = useState('all'); // 'all' | 'approved' | 'rejected'
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 20;
 
   // Decision Modal State
   const [decisionModal, setDecisionModal] = useState({
@@ -175,11 +181,21 @@ const ManageProfileRequests = () => {
       const target = `${request.user?.name || ''} ${request.user?.employeeId || ''} ${request.user?.department || ''} ${request.field || ''
         } ${request.oldValue || ''} ${request.newValue || ''} ${request.reviewedBy?.name || ''} ${request.adminComment || ''
         }`.toLowerCase();
-      return target.includes(search.toLowerCase());
+      return target.includes(debouncedSearch.toLowerCase());
     });
-  }, [requests, tab, historyFilter, search]);
+  }, [requests, tab, historyFilter, debouncedSearch]);
 
-  const handleExport = () => {
+  useEffect(() => {
+    setPage(1);
+  }, [tab, historyFilter, debouncedSearch]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginatedRequests = useMemo(
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page]
+  );
+
+  const handleExport = useThrottledCallback(() => {
     const exportData = filtered.map((r) => ({
       'Employee Name': r.user?.name || 'Staff Member',
       'Employee ID': r.user?.employeeId || '—',
@@ -199,7 +215,7 @@ const ManageProfileRequests = () => {
       'Admin Remarks': r.adminComment || '—',
     }));
     downloadCsv(`profile-change-${tab}.csv`, exportData);
-  };
+  });
 
   if (loading && !requests.length) return <LoadingState label="Loading profile update queue…" />;
   if (error && !requests.length) return <ErrorState message={error} retry={load} />;
@@ -397,7 +413,7 @@ const ManageProfileRequests = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                {filtered.map((request) => {
+                {paginatedRequests.map((request) => {
                   const isPending = request.status === 'pending';
                   const isApproved = request.status === 'approved';
                   const reviewerName = request.reviewedBy?.name || (isPending ? '—' : 'Administrator');
@@ -573,13 +589,16 @@ const ManageProfileRequests = () => {
         )}
 
         {/* Footer */}
-        <div className="px-4 sm:px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex items-center justify-between text-xs text-slate-500">
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            Showing {filtered.length} of {requests.length} total recorded requests
+            Showing {paginatedRequests.length} of {filtered.length} entries ({requests.length} total)
           </span>
-          <span className="font-medium text-slate-700 dark:text-slate-300">
-            {counts.pending || 0} pending • {counts.approved || 0} approved • {counts.rejected || 0} rejected
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="font-medium text-slate-700 dark:text-slate-300">
+              {counts.pending || 0} pending • {counts.approved || 0} approved • {counts.rejected || 0} rejected
+            </span>
+            <Pagination page={page} pages={totalPages} onPage={setPage} />
+          </div>
         </div>
       </div>
 

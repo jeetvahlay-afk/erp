@@ -7,6 +7,7 @@ const { writeAuditLog } = require('../services/auditService');
 const { sanitizeRoutes, permissionsForRoutes } = require('../utils/routePermissions');
 const { invalidateRoleCache } = require('../middleware/authMiddleware');
 const { normalizeDataScope } = require('../utils/departmentScope');
+const cacheService = require('../redis/cacheService');
 
 const ensureDefaultRoles = async () => {
   const defaults = [
@@ -25,8 +26,10 @@ const ensureDefaultRoles = async () => {
 };
 
 const getRoles = asyncHandler(async (_req, res) => {
-  await ensureDefaultRoles();
-  const roles = await Role.find({}).sort({ isSystem: -1, name: 1 }).lean();
+  const roles = await cacheService.withCache('roles:all', 120, async () => {
+    await ensureDefaultRoles();
+    return Role.find({}).sort({ isSystem: -1, name: 1 }).lean();
+  });
   res.json(roles);
 });
 
@@ -44,6 +47,7 @@ const createRole = asyncHandler(async (req, res) => {
   const dataScope = normalizeDataScope(req.body.dataScope);
   const role = await Role.create({ name, description, permissions, allowedRoutes, dataScope, isSystem: false });
   invalidateRoleCache();
+  await cacheService.del('roles:all');
   await writeAuditLog(req, 'role.created', 'Role', role._id, { name, dataScope, allowedRoutesCount: allowedRoutes.length });
   res.status(201).json(role);
 });
@@ -83,6 +87,7 @@ const updateRole = asyncHandler(async (req, res) => {
   }
   await role.save();
   invalidateRoleCache();
+  await cacheService.del('roles:all');
 
   if (role.name !== previousName) {
     await User.updateMany({ role: previousName, deletedAt: null }, { $set: { role: role.name } });
@@ -117,6 +122,8 @@ const deleteRole = asyncHandler(async (req, res) => {
   const assignedUsers = await User.countDocuments({ role: role.name, deletedAt: null });
   if (assignedUsers > 0) throw new AppError(`Role is assigned to ${assignedUsers} user(s)`, 409, 'ROLE_IN_USE');
   await role.deleteOne();
+  invalidateRoleCache();
+  await cacheService.del('roles:all');
   await writeAuditLog(req, 'role.deleted', 'Role', role._id, { name: role.name });
   res.json({ message: 'Role removed successfully' });
 });

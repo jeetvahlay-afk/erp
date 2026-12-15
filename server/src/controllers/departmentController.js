@@ -5,6 +5,7 @@ const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
 const pick = require('../utils/pick');
 const { writeAuditLog } = require('../services/auditService');
+const cacheService = require('../redis/cacheService');
 const {
   EXCLUDED_DEPARTMENT_TARGET_ROLES,
   departmentMatch,
@@ -31,23 +32,29 @@ const getDepartments = asyncHandler(async (req, res) => {
       }
     : { $expr: { $eq: ['$department', '$$departmentName'] }, deletedAt: null };
 
-  const departments = await Department.aggregate([
-    ...matchStage,
-    { $sort: { createdAt: -1 } },
-    {
-      $lookup: {
-        from: 'users',
-        let: { departmentName: '$name' },
-        pipeline: [
-          { $match: userLookupMatch },
-          { $count: 'count' },
-        ],
-        as: 'headcount',
+  const cacheKey = isDeptScoped
+    ? `departments:dept:${String(req.user.department).trim().toLowerCase()}`
+    : 'departments:all';
+
+  const departments = await cacheService.withCache(cacheKey, 60, async () =>
+    Department.aggregate([
+      ...matchStage,
+      { $sort: { createdAt: -1 } },
+      {
+        $lookup: {
+          from: 'users',
+          let: { departmentName: '$name' },
+          pipeline: [
+            { $match: userLookupMatch },
+            { $count: 'count' },
+          ],
+          as: 'headcount',
+        },
       },
-    },
-    { $addFields: { employeeCount: { $ifNull: [{ $first: '$headcount.count' }, 0] } } },
-    { $project: { headcount: 0 } },
-  ]);
+      { $addFields: { employeeCount: { $ifNull: [{ $first: '$headcount.count' }, 0] } } },
+      { $project: { headcount: 0 } },
+    ])
+  );
   res.json(departments);
 });
 
@@ -73,6 +80,7 @@ const createDepartment = asyncHandler(async (req, res) => {
   payload.name = validators.requiredString(payload.name, 'name', { max: 120 });
   if (payload.code) payload.code = validators.optionalString(payload.code, 'code', { max: 20 }).toUpperCase();
   const department = await Department.create(payload);
+  await cacheService.invalidatePrefix('departments:');
   await writeAuditLog(req, 'department.created', 'Department', department._id, { name: department.name });
   res.status(201).json(department);
 });
@@ -90,6 +98,7 @@ const updateDepartment = asyncHandler(async (req, res) => {
   if (payload.code !== undefined) payload.code = validators.optionalString(payload.code, 'code', { max: 20 })?.toUpperCase();
   Object.assign(department, payload);
   await department.save();
+  await cacheService.invalidatePrefix('departments:');
   if (department.name !== previousName) {
     await User.updateMany({ department: previousName, deletedAt: null }, { $set: { department: department.name } });
   }
@@ -106,6 +115,7 @@ const toggleDepartment = asyncHandler(async (req, res) => {
   }
   department.isActive = !department.isActive;
   await department.save();
+  await cacheService.invalidatePrefix('departments:');
   await writeAuditLog(req, 'department.status_changed', 'Department', department._id, { isActive: department.isActive });
   res.json(department);
 });
@@ -120,6 +130,7 @@ const deleteDepartment = asyncHandler(async (req, res) => {
   const assignedUsers = await User.countDocuments({ department: department.name, deletedAt: null });
   if (assignedUsers > 0) throw new AppError(`Department contains ${assignedUsers} employee(s)`, 409, 'DEPARTMENT_IN_USE');
   await department.deleteOne();
+  await cacheService.invalidatePrefix('departments:');
   await writeAuditLog(req, 'department.deleted', 'Department', department._id, { name: department.name });
   res.json({ message: 'Department deleted successfully' });
 });
