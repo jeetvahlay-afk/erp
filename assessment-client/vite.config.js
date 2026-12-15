@@ -67,7 +67,7 @@ export default defineConfig(({ mode }) => {
   const apiProxyTarget = (env.VITE_DEV_API_PROXY || env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/$/, '');
 
   return {
-    base: mode === 'production' ? '/assessment/' : '/',
+    base: env.VITE_BASE_PATH || process.env.VITE_BASE_PATH || (process.env.VERCEL ? '/' : mode === 'production' ? '/assessment/' : '/'),
     plugins: [react(), tailwindcss(), devRequestLoggerPlugin()],
     server: {
       host: true,
