@@ -289,6 +289,9 @@ const getMe = asyncHandler(async (req, res) => {
     userJson.allowedRoutes = sanitizeRoutes([...new Set([...roleDoc.allowedRoutes, ...(userJson.allowedRoutes || [])])]);
     userJson.permissions = [...new Set([...(roleDoc.permissions || []), ...permissionsForRoutes(userJson.allowedRoutes)])];
   }
+  if (req.cookies?.[env.csrfCookieName]) {
+    userJson.csrfToken = req.cookies[env.csrfCookieName];
+  }
   res.json(userJson);
 });
 

@@ -154,8 +154,13 @@ export const AuthProvider = ({ children }) => {
 
   const refreshUser = useCallback(async () => {
     const remembered = Boolean(localStorage.getItem('teamhub.session'));
+    const existing = getStoredSession();
     const { data } = await api.get('/api/auth/me');
-    const freshSession = { ...data, token: 'cookie-session' };
+    const freshSession = {
+      ...data,
+      token: data?.token || existing?.token || 'cookie-session',
+      csrfToken: data?.csrfToken || existing?.csrfToken || '',
+    };
     storeSession(freshSession, remembered);
     setUser(freshSession);
     return freshSession;
