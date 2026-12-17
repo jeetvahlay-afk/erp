@@ -15,6 +15,7 @@ const JellyfishLogin = () => {
     error,
     isLoading,
     handleSubmit,
+    runawayProps,
   } = useLoginForm();
 
   return (
@@ -152,6 +153,7 @@ const JellyfishLogin = () => {
               <button
                 type="submit"
                 disabled={isLoading}
+                {...runawayProps}
                 className="w-full rounded-full bg-[#7d1559] hover:bg-[#671049] active:bg-[#540b3b] text-white font-semibold text-sm py-3 px-5 transition-all duration-150 flex items-center justify-center cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed shadow-[0_10px_24px_-8px_rgba(125,21,89,0.65)]"
               >
                 {isLoading ? (

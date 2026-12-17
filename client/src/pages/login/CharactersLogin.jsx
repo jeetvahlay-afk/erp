@@ -1,49 +1,29 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import AuthCharactersIllustration from '../../components/AuthCharactersIllustration';
+import { useLoginForm } from './useLoginForm';
 
 const Login = () => {
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const [focusField, setFocusField] = useState(null);
-  const [error, setError] = useState('');
-  const [errorTrigger, setErrorTrigger] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const { login, user } = useAuth();
-  const navigate = useNavigate();
+  const {
+    user,
+    identifier,
+    setIdentifier,
+    password,
+    setPassword,
+    remember,
+    setRemember,
+    showPassword,
+    setShowPassword,
+    error,
+    errorTrigger,
+    isLoading,
+    handleSubmit,
+    runawayProps,
+  } = useLoginForm();
 
   if (user) return <Navigate to="/" replace />;
-
-  const triggerError = (msg) => {
-    setError(msg);
-    setErrorTrigger((n) => n + 1);
-  };
-
-  const handleSubmit = async (event) => {
-    event.preventDefault();
-    if (!identifier.trim()) {
-      triggerError('Please enter your email or username');
-      return;
-    }
-    if (!password) {
-      triggerError('Please enter your password');
-      return;
-    }
-
-    setIsLoading(true);
-    setError('');
-    const result = await login(identifier.trim(), password, remember);
-    if (result.success) {
-      navigate('/', { replace: true });
-    } else {
-      triggerError(result.error || 'Failed to sign in');
-    }
-    setIsLoading(false);
-  };
 
   return (
     <main className="min-h-screen w-full flex items-center justify-center bg-white p-4 sm:p-8">
@@ -195,8 +175,9 @@ const Login = () => {
               <button
                 type="submit"
                 disabled={isLoading}
+                {...runawayProps}
                 className="w-full bg-[#2563eb] hover:bg-[#1d4ed8] active:bg-[#1e40af] text-white font-medium text-[14px] sm:text-[15px] py-3 px-4 rounded-full transition-all duration-150 flex items-center justify-center cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed shadow-sm hover:shadow"
-                style={{ outline: 'none', boxShadow: 'none' }}
+                style={{ outline: 'none', boxShadow: 'none', ...runawayProps.style }}
               >
                 {isLoading ? (
                   <>

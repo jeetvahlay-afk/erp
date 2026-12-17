@@ -41,18 +41,14 @@ const LoginThemeWheel = ({ templates, activeId, onSelect }) => {
     if (spinning || count < 2) return;
 
     const currentIdx = templates.findIndex((t) => t.id === activeId);
-    let nextIdx = Math.floor(Math.random() * count);
-    if (nextIdx === currentIdx) {
-      nextIdx = (currentIdx + 1 + Math.floor(Math.random() * (count - 1))) % count;
-    }
+    const nextIdx = (currentIdx + 1) % count;
 
     const picked = templates[nextIdx];
     const targetCenterAngle = nextIdx * sliceDeg + sliceDeg / 2;
-    const jitter = (Math.random() - 0.5) * (sliceDeg * 0.45);
-    const desiredMod = (360 - ((targetCenterAngle + jitter) % 360) + 360) % 360;
+    const desiredMod = (360 - (targetCenterAngle % 360) + 360) % 360;
     const currentMod = ((rotation % 360) + 360) % 360;
     const deltaMod = (desiredMod - currentMod + 360) % 360;
-    const extraSpins = (3 + Math.floor(Math.random() * 2)) * 360;
+    const extraSpins = 360;
     const nextRotation = rotation + extraSpins + deltaMod;
 
     setSpinning(true);
@@ -63,8 +59,8 @@ const LoginThemeWheel = ({ templates, activeId, onSelect }) => {
       setSpinning(false);
       onSelect(picked.id);
       setAnnouncedName(picked.label);
-      fadeRef.current = setTimeout(() => setAnnouncedName(''), 2800);
-    }, 2250);
+      fadeRef.current = setTimeout(() => setAnnouncedName(''), 1800);
+    }, 460);
   };
 
   const activeTemplate = templates.find((t) => t.id === activeId) || templates[0];
@@ -80,8 +76,8 @@ const LoginThemeWheel = ({ templates, activeId, onSelect }) => {
           type="button"
           onClick={spinWheel}
           disabled={spinning}
-          title="Spin to pick a random login template"
-          aria-label="Spin wheel to switch login template"
+          title="Spin to switch to next login theme"
+          aria-label="Spin wheel to switch to next login theme"
           className="relative w-14 h-14 rounded-full p-0.5 bg-white/90 backdrop-blur-md shadow-[0_10px_28px_-6px_rgba(0,0,0,0.45)] border border-white/80 hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:cursor-wait"
         >
           {/* Top pointer triangle */}
@@ -96,7 +92,7 @@ const LoginThemeWheel = ({ templates, activeId, onSelect }) => {
             style={{
               transform: `rotate(${rotation}deg)`,
               transition: spinning
-                ? 'transform 2.2s cubic-bezier(0.12, 0.85, 0.18, 1)'
+                ? 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)'
                 : 'none',
             }}
           >

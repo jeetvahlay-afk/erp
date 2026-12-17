@@ -18,6 +18,7 @@ const SunsetMinimalLogin = () => {
     errorTrigger,
     isLoading,
     handleSubmit,
+    runawayProps,
   } = useLoginForm();
   const [focusField, setFocusField] = useState(null);
 
@@ -33,9 +34,20 @@ const SunsetMinimalLogin = () => {
         className="pointer-events-none fixed -bottom-24 -right-24 w-96 h-96 rounded-full blur-3xl bg-[#b86c5e]/25"
       />
 
-      <section className="relative z-10 w-full max-w-[920px] rounded-[28px] bg-white/95 backdrop-blur-xl border border-[#e3aca0]/70 shadow-[0_28px_70px_-20px_rgba(184,108,94,0.35)] overflow-hidden grid grid-cols-1 md:grid-cols-12">
-        {/* Left Orange Vahlay 3D Animated Mascot Panel */}
-        <div className="md:col-span-6 relative bg-gradient-to-br from-[#fff1e6] via-[#f9d8c6] to-[#f4bfa6] p-6 sm:p-8 flex flex-col justify-between overflow-hidden">
+      <section
+        style={{ backgroundColor: '#ffffff', color: '#151515' }}
+        className="relative z-10 w-full max-w-[920px] rounded-[28px] backdrop-blur-xl border border-[#e3aca0]/70 shadow-[0_28px_70px_-20px_rgba(184,108,94,0.35)] overflow-hidden grid grid-cols-1 md:grid-cols-12"
+      >
+        {/* Left Orange Vahlay 3D Animated Mascot Panel with Curved Wave Edge */}
+        <div className="md:col-span-6 relative bg-gradient-to-br from-[#ffedd5] via-[#fed7aa] to-[#fdba74] p-6 sm:p-8 md:pr-12 flex flex-col justify-between overflow-hidden">
+          <svg
+            viewBox="0 0 80 500"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            className="hidden md:block absolute top-0 right-0 h-full w-10 pointer-events-none z-20"
+          >
+            <path d="M80 0 L80 500 L18 500 C54 380 4 250 38 120 C56 50 40 16 18 0 Z" fill="#ffffff" />
+          </svg>
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -right-14 -top-14 w-56 h-56 rounded-full border-[6px] border-[#ea580c]/20"
@@ -142,6 +154,7 @@ const SunsetMinimalLogin = () => {
               <button
                 type="submit"
                 disabled={isLoading}
+                {...runawayProps}
                 className="w-full rounded-xl bg-gradient-to-r from-[#ea580c] to-[#c2410c] hover:from-[#dc4f07] hover:to-[#9a3412] text-white font-semibold text-sm py-3 px-4 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 shadow-md shadow-orange-900/20"
               >
                 {isLoading ? (
