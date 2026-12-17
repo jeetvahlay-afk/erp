@@ -6,6 +6,7 @@ import { useLoginForm } from './useLoginForm';
 
 const Login = () => {
   const [focusField, setFocusField] = useState(null);
+  const [flyBurstKey, setFlyBurstKey] = useState(1);
   const {
     user,
     identifier,
@@ -68,11 +69,70 @@ const Login = () => {
           outline: none !important;
           box-shadow: none !important;
         }
+        @keyframes flyAcrossTop {
+          0% { transform: translate(-12vw, 18px) rotate(-8deg) scale(0.8); opacity: 0; }
+          15% { opacity: 1; }
+          50% { transform: translate(45vw, -18px) rotate(6deg) scale(1.08); opacity: 1; }
+          85% { opacity: 0.9; }
+          100% { transform: translate(112vw, 14px) rotate(14deg) scale(0.85); opacity: 0; }
+        }
+        @keyframes sparkleTrail {
+          0% { transform: translate(-10vw, 34px) scale(0.6) rotate(0deg); opacity: 0; }
+          20% { opacity: 0.95; }
+          55% { transform: translate(50vw, -6px) scale(1.1) rotate(180deg); opacity: 0.9; }
+          100% { transform: translate(108vw, 24px) scale(0.5) rotate(360deg); opacity: 0; }
+        }
+        .mascot-fly-plane {
+          animation: flyAcrossTop 2.3s cubic-bezier(0.25, 0.85, 0.35, 1) forwards;
+        }
+        .mascot-fly-spark {
+          animation: sparkleTrail 2.1s cubic-bezier(0.22, 0.8, 0.35, 1) forwards;
+        }
       `}</style>
 
+      {/* Playful Flying Paper-Plane & Shapes Across the Top on Load / Tap */}
+      <div
+        key={flyBurstKey}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-6 z-30 h-24 overflow-hidden"
+      >
+        <svg
+          viewBox="0 0 48 48"
+          className="mascot-fly-plane absolute left-0 top-2 w-10 h-10 drop-shadow-sm"
+        >
+          <path d="M4 22 L44 6 L30 42 L22 26 Z" fill="#7c3aed" />
+          <path d="M44 6 L22 26 L30 42 Z" fill="#5b21b6" opacity="0.4" />
+        </svg>
+        <svg
+          viewBox="0 0 28 28"
+          style={{ animationDelay: '0.14s' }}
+          className="mascot-fly-spark absolute left-0 top-6 w-6 h-6"
+        >
+          <polygon points="14,2 17,10 26,11 19,17 21,26 14,21 7,26 9,17 2,11 11,10" fill="#f97316" />
+        </svg>
+        <svg
+          viewBox="0 0 24 24"
+          style={{ animationDelay: '0.28s' }}
+          className="mascot-fly-spark absolute left-0 top-1 w-5 h-5"
+        >
+          <circle cx="12" cy="12" r="9" fill="#facc15" />
+        </svg>
+        <svg
+          viewBox="0 0 36 36"
+          style={{ animationDelay: '0.2s' }}
+          className="mascot-fly-plane absolute left-0 top-10 w-7 h-7"
+        >
+          <path d="M3 16 L33 5 L22 31 L16 20 Z" fill="#2563eb" />
+        </svg>
+      </div>
+
       <div className="w-full max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-16 items-center">
-        {/* Left column: Interactive Animated SVG Characters */}
-        <div className="flex items-center justify-center p-4 lg:p-12 order-2 md:order-1">
+        {/* Left column: Interactive Animated SVG Characters (tap to replay fly-by) */}
+        <div
+          onClick={() => setFlyBurstKey((k) => k + 1)}
+          title="Tap characters!"
+          className="flex items-center justify-center p-4 lg:p-12 order-2 md:order-1 cursor-pointer"
+        >
           <AuthCharactersIllustration
             focusField={focusField}
             showPassword={showPassword}

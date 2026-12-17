@@ -13,7 +13,7 @@ export const LOGIN_TEMPLATES = [
   { id: 'sunset', label: 'Vahlay Mascot', color: '#ea580c', Component: SunsetMinimalLogin },
   { id: 'jellyfish', label: 'Ocean Jellyfish', color: '#9d174d', Component: JellyfishLogin },
   { id: 'characters', label: 'Playful Mascots', color: '#2563eb', Component: CharactersLogin },
-  { id: 'sky', label: 'Sky Yeti', color: '#38bdf8', Component: SkyYetiLogin },
+  { id: 'sky', label: 'Sky Glass 3D', color: '#38bdf8', Component: SkyYetiLogin },
   { id: 'kreative', label: 'Kreative 3D', color: '#8b5cf6', Component: KreativeClayLogin },
   { id: 'vahlay', label: 'Vahlay Letters', color: '#dc2626', Component: VahlayLettersLogin },
 ];

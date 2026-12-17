@@ -117,16 +117,18 @@ const VahlayLetters3DScene = ({
       return m;
     });
 
-    const whiteVinylMat = new THREE.MeshPhysicalMaterial({
-      color: '#ffffff',
-      roughness: 0.2,
-      metalness: 0.04,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
+    const redVinylMat = new THREE.MeshPhysicalMaterial({
+      color: '#ef4444',
+      emissive: '#450a0a',
+      emissiveIntensity: 0.35,
+      roughness: 0.18,
+      metalness: 0.06,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.1,
     });
     const scleraMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
     const pupilMat = new THREE.MeshPhysicalMaterial({ color: '#090d16', roughness: 0.06, clearcoat: 1 });
-    const mouthMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.3 });
+    const mouthMat = new THREE.MeshStandardMaterial({ color: '#2b0404', roughness: 0.3 });
 
     const letters = ['V', 'A', 'H', 'L', 'A', 'Y'];
     const spacing = 1.22;
@@ -136,7 +138,7 @@ const VahlayLetters3DScene = ({
       const root = new THREE.Group();
       root.position.set(startX + i * spacing, 0.05, 0);
 
-      const body = buildLetterGeometry(char, whiteVinylMat);
+      const body = buildLetterGeometry(char, redVinylMat);
       root.add(body);
 
       // Face mounted directly on the 3D letter

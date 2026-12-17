@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import SkyYeti3DScene from '../../components/SkyYeti3DScene';
@@ -21,13 +21,8 @@ const SkyYetiLogin = () => {
     runawayProps,
   } = useLoginForm();
 
-  const [helloActive, setHelloActive] = useState(true);
   const [passwordFocused, setPasswordFocused] = useState(false);
-
-  useEffect(() => {
-    const t = setTimeout(() => setHelloActive(false), 4200);
-    return () => clearTimeout(t);
-  }, []);
+  const [cardSide, setCardSide] = useState('left');
 
   const hidingEyes = passwordFocused && !showPassword;
   const peeking = showPassword;
@@ -35,58 +30,29 @@ const SkyYetiLogin = () => {
   return (
     <main
       style={{ colorScheme: 'light' }}
-      className="relative min-h-screen w-full overflow-hidden flex items-center justify-center p-4 sm:p-6 lg:p-10 bg-gradient-to-b from-[#9fd2f6] via-[#c6e5fa] to-[#e4f3fd]"
+      className="relative min-h-screen w-full overflow-hidden flex items-center justify-center p-4 sm:p-6 lg:p-10 bg-[#0c4a6e]"
     >
-      <style>{`
-        @keyframes skyCloudDrift {
-          0%, 100% { transform: translateX(0px) translateY(0px); }
-          50% { transform: translateX(26px) translateY(-6px); }
-        }
-        @keyframes helloBubblePop {
-          0% { opacity: 0; transform: translateY(10px) scale(0.85); }
-          15% { opacity: 1; transform: translateY(0px) scale(1.03); }
-          85% { opacity: 1; transform: translateY(-2px) scale(1); }
-          100% { opacity: 0; transform: translateY(-8px) scale(0.95); }
-        }
-        .sky-cloud-1 { animation: skyCloudDrift 16s ease-in-out infinite; }
-        .sky-cloud-2 { animation: skyCloudDrift 22s ease-in-out infinite reverse; }
-        .hello-bubble { animation: helloBubblePop 4.1s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-      `}</style>
-
-      {/* Ambient Sky Blue Clouds */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="sky-cloud-1 absolute -top-16 -left-20 w-[420px] h-[180px] rounded-full bg-white/65 blur-2xl" />
-        <div className="sky-cloud-2 absolute top-10 right-[-60px] w-[520px] h-[220px] rounded-full bg-white/75 blur-2xl" />
-        <div className="sky-cloud-1 absolute bottom-[-50px] left-1/4 w-[480px] h-[190px] rounded-full bg-white/70 blur-2xl" />
+      {/* Full-Viewport Interactive 3D Liquid Glass Rainbow Background */}
+      <div className="fixed inset-0 z-0">
+        <SkyYeti3DScene
+          hidingEyes={hidingEyes}
+          peeking={peeking}
+          hasError={Boolean(error)}
+          errorTrigger={errorTrigger}
+          onSwapSide={setCardSide}
+        />
       </div>
 
-      {/* Bottom Wavy Sky Horizon */}
-      <svg
-        viewBox="0 0 1440 180"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 left-0 w-full h-28 sm:h-36 opacity-80"
-      >
-        <path
-          d="M0 96 C260 156 520 26 820 96 C1080 156 1280 54 1440 88 L1440 180 L0 180 Z"
-          fill="#ffffff"
-          fillOpacity="0.65"
-        />
-      </svg>
-
-      {/* Main White Split Card (Flipped: Form Left, 3D Yeti Right) */}
-      <section
-        aria-label="ERP Sign In"
-        style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
-        className="relative z-10 w-full max-w-[940px] rounded-[26px] p-3 sm:p-3.5 shadow-[0_28px_70px_-18px_rgba(14,74,122,0.28)] border border-white grid grid-cols-1 md:grid-cols-12 items-stretch"
-      >
-        {/* Left Column: Clean Minimal White Login Form */}
-        <div
-          style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
-          className="md:col-span-6 flex flex-col justify-center px-6 py-9 sm:px-12 sm:py-12"
+      {/* Sliding Frosted Glass Sign In Card (Swaps Left <-> Right with the Orb!) */}
+      <div className="relative z-10 w-full max-w-[940px] flex items-center pointer-events-none">
+        <section
+          aria-label="ERP Sign In"
+          style={{ backgroundColor: 'rgba(255, 255, 255, 0.92)', color: '#0f172a' }}
+          className={`w-full md:w-[460px] rounded-[28px] backdrop-blur-xl px-7 py-9 sm:px-11 sm:py-12 shadow-[0_28px_70px_-18px_rgba(2,13,36,0.45)] border border-white/75 pointer-events-auto transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            cardSide === 'right' ? 'md:translate-x-[480px]' : 'md:translate-x-0'
+          }`}
         >
           <div className="w-full max-w-[330px] mx-auto">
-            {/* Top Brand Badge */}
             <div className="flex flex-col items-center text-center mb-6">
               <div className="w-10 h-10 rounded-full bg-[#e6f3fd] border border-[#bae0fb] flex items-center justify-center mb-2 shadow-xs">
                 <img
@@ -127,7 +93,6 @@ const SkyYetiLogin = () => {
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  onFocus={() => setHelloActive(true)}
                   placeholder="Enter your email"
                   className="w-full rounded-xl bg-[#f1f5f9] border border-transparent focus:border-[#38bdf8] focus:bg-white focus:ring-2 focus:ring-[#38bdf8]/25 px-3.5 py-2.5 text-sm text-[#0f172a] placeholder-[#94a3b8] outline-none transition-all"
                 />
@@ -197,33 +162,8 @@ const SkyYetiLogin = () => {
               </button>
             </form>
           </div>
-        </div>
-
-        {/* Right Column: Real-Time 3D WebGL Yeti Doll */}
-        <div
-          onMouseEnter={() => setHelloActive(true)}
-          className="relative hidden md:block md:col-span-6 min-h-[480px] rounded-[20px] overflow-hidden bg-[#8ac9f4] select-none"
-        >
-          <SkyYeti3DScene
-            hidingEyes={hidingEyes}
-            peeking={peeking}
-            helloActive={helloActive}
-            hasError={Boolean(error)}
-            errorTrigger={errorTrigger}
-          />
-
-          {/* Floating "Hello!" Pill on Landing / Hover */}
-          {helloActive && !hidingEyes && (
-            <div
-              key="hello-bubble"
-              className="hello-bubble absolute top-5 right-5 z-20 px-3.5 py-1.5 rounded-full bg-white/90 backdrop-blur-md border border-[#bae0fb] shadow-sm text-xs font-bold text-[#0f172a] flex items-center gap-1.5 pointer-events-none"
-            >
-              <span>Hello!</span>
-              <span className="text-sm leading-none">👋</span>
-            </div>
-          )}
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
   );
 };

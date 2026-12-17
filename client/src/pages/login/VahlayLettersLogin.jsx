@@ -190,8 +190,8 @@ const VahlayLettersLogin = () => {
         style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
         className="relative z-10 w-full max-w-[580px] rounded-[28px] overflow-hidden shadow-[0_32px_90px_-18px_rgba(2,6,23,0.75)] border border-white/25 flex flex-col"
       >
-        {/* Top 3D WebGL V-A-H-L-A-Y Sculpted Letter Stage */}
-        <div className="relative h-[200px] sm:h-[220px] bg-gradient-to-r from-[#450a0a] via-[#7f1d1d] to-[#b91c1c] select-none">
+        {/* Top 3D WebGL V-A-H-L-A-Y Sculpted Red Letter Stage */}
+        <div className="relative h-[200px] sm:h-[220px] bg-gradient-to-r from-[#09050a] via-[#1c060c] to-[#360812] select-none">
           <VahlayLetters3DScene
             bothClosed={bothClosed}
             oneEyeOpen={oneEyeOpen}
