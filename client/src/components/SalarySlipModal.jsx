@@ -841,12 +841,12 @@ export default function SalarySlipModal({
                       <div className="flex items-center gap-4">
                         <div className="w-24 h-24 min-w-[96px] min-h-[96px] rounded-full bg-white border-2 border-[#c59a58] flex items-center justify-center overflow-hidden shrink-0 shadow-md">
                           <img
-                            src={letterhead.logoData || '/vahlay-logo.jpg'}
+                            src={letterhead.logoData || '/media/brand/vahlay-logo.jpg'}
                             alt={letterhead.companyName}
                             className="w-full h-full object-contain p-0.5 rounded-full"
                             onError={(e) => {
                               e.currentTarget.onerror = null;
-                              e.currentTarget.src = '/auth-logo.png';
+                              e.currentTarget.src = '/media/brand/auth-logo.png';
                             }}
                           />
                         </div>

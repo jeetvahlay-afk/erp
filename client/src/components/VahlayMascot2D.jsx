@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 
 const POSES = {
-  welcoming: { src: '/mascot/welcoming.png', label: 'Welcoming', anim: 'v2d-welcome' },
-  working: { src: '/mascot/working.png', label: 'Working', anim: 'v2d-work' },
-  thinking: { src: '/mascot/thinking.png', label: 'Thinking', anim: 'v2d-think' },
-  thumbsup: { src: '/mascot/thumbsup.png', label: 'Thumbs Up', anim: 'v2d-pop' },
-  celebrating: { src: '/mascot/celebrating.png', label: 'Celebrating', anim: 'v2d-jump' },
-  surprised: { src: '/mascot/surprised.png', label: 'Surprised', anim: 'v2d-shake' },
+  welcoming: { src: '/media/mascot/welcoming.png', label: 'Welcoming', anim: 'v2d-welcome' },
+  working: { src: '/media/mascot/working.png', label: 'Working', anim: 'v2d-work' },
+  thinking: { src: '/media/mascot/thinking.png', label: 'Thinking', anim: 'v2d-think' },
+  thumbsup: { src: '/media/mascot/thumbsup.png', label: 'Thumbs Up', anim: 'v2d-pop' },
+  celebrating: { src: '/media/mascot/celebrating.png', label: 'Celebrating', anim: 'v2d-jump' },
+  surprised: { src: '/media/mascot/surprised.png', label: 'Surprised', anim: 'v2d-shake' },
 };
 
 const VahlayMascot2D = ({

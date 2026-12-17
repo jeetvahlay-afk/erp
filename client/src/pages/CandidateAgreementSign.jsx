@@ -422,7 +422,7 @@ export default function CandidateAgreementSign() {
         <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-6 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <img
-              src="/vahlay-logo.jpg"
+              src="/media/brand/vahlay-logo.jpg"
               alt="Vahlay Consulting Logo"
               className="w-14 h-14 sm:w-16 sm:h-16 object-contain rounded-full shadow-xs ring-2 ring-slate-200 dark:ring-slate-700 bg-white shrink-0"
             />

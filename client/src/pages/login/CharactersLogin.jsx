@@ -45,10 +45,6 @@ const Login = () => {
     setIsLoading(false);
   };
 
-  const handleGoogleLogin = () => {
-    triggerError('Google Sign-In is not configured. Please sign in with your ERP account.');
-  };
-
   return (
     <main className="min-h-screen w-full flex items-center justify-center bg-white p-4 sm:p-8">
       {/* Inline styles to completely override browser autofill and focus-ring glitches */}
@@ -112,7 +108,7 @@ const Login = () => {
             {/* Spiral purple logo */}
             <div className="mb-3 flex items-center justify-center">
               <img
-                src="/auth-logo.svg"
+                src="/media/brand/auth-logo.svg"
                 alt="Logo"
                 className="h-9 w-auto object-contain select-none"
               />
@@ -211,43 +207,7 @@ const Login = () => {
                   'Login'
                 )}
               </button>
-
-              {/* Login with Google */}
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                className="w-full flex items-center justify-center gap-2 mt-4 py-2 text-[13px] text-[#374151] hover:text-[#111827] font-medium transition-colors cursor-pointer bg-transparent border-0"
-                style={{ outline: 'none', boxShadow: 'none' }}
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.65v3.03h3.88c2.27-2.09 3.66-5.17 3.66-9.12z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.03c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.13C3.26 21.36 7.33 24 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.29c-.25-.72-.38-1.49-.38-2.29s.13-1.57.38-2.29V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.13z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.13c.95-2.83 3.6-4.96 6.72-4.96z"
-                  />
-                </svg>
-                <span>Login With Google</span>
-              </button>
             </form>
-
-            {/* Bottom: Don't Have An Account ? Sign Up */}
-            <div className="mt-12 text-center text-[12px] text-[#6b7280]">
-              Don&apos;t Have An Account ?{' '}
-              <span className="font-semibold text-[#111827] hover:underline cursor-pointer">
-                Sign Up
-              </span>
-            </div>
           </div>
         </div>
       </div>

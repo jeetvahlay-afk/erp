@@ -120,7 +120,7 @@ export const FormattedDocumentPreview = ({
         <div className="border-b-2 border-red-700 pb-4 mb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div className="flex items-center gap-3.5">
             <img
-              src="/vahlay-logo.jpg"
+              src="/media/brand/vahlay-logo.jpg"
               alt="Vahlay Consulting Logo"
               className="w-14 h-14 sm:w-16 sm:h-16 object-contain rounded-full shadow-xs ring-2 ring-red-100 dark:ring-red-950/40 bg-white shrink-0"
             />
@@ -167,7 +167,7 @@ export const FormattedDocumentPreview = ({
       <div className="border-b-2 border-red-700 pb-4 mb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div className="flex items-center gap-3.5">
           <img
-            src="/vahlay-logo.jpg"
+            src="/media/brand/vahlay-logo.jpg"
             alt="Vahlay Consulting Logo"
             className="w-14 h-14 sm:w-16 sm:h-16 object-contain rounded-full shadow-xs ring-2 ring-red-100 dark:ring-red-950/40 bg-white shrink-0"
           />
@@ -461,7 +461,7 @@ export const DetailedDocumentViewer = ({
       <div className="border-b-2 border-slate-900 dark:border-slate-100 pb-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-center gap-4">
           <img
-            src="/vahlay-logo.jpg"
+            src="/media/brand/vahlay-logo.jpg"
             alt="Vahlay Consulting Logo"
             className="w-16 h-16 sm:w-20 sm:h-20 object-contain rounded-full shadow-xs ring-2 ring-slate-200 dark:ring-slate-700 bg-white shrink-0"
           />

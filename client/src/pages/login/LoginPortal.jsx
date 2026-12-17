@@ -4,16 +4,14 @@ import { useAuth } from '../../context/AuthContext';
 import LoginThemeWheel from '../../components/LoginThemeWheel';
 import JellyfishLogin from './JellyfishLogin';
 import CharactersLogin from './CharactersLogin';
-import AuroraGlassLogin from './AuroraGlassLogin';
-import CyberGridLogin from './CyberGridLogin';
 import SunsetMinimalLogin from './SunsetMinimalLogin';
+import SkyYetiLogin from './SkyYetiLogin';
 
 export const LOGIN_TEMPLATES = [
   { id: 'sunset', label: 'Vahlay Mascot', color: '#ea580c', Component: SunsetMinimalLogin },
   { id: 'jellyfish', label: 'Ocean Jellyfish', color: '#9d174d', Component: JellyfishLogin },
   { id: 'characters', label: 'Playful Mascots', color: '#2563eb', Component: CharactersLogin },
-  { id: 'aurora', label: 'Aurora Glass', color: '#10b981', Component: AuroraGlassLogin },
-  { id: 'cyber', label: 'Cyber Grid', color: '#6366f1', Component: CyberGridLogin },
+  { id: 'sky', label: 'Sky Yeti', color: '#38bdf8', Component: SkyYetiLogin },
 ];
 
 const LoginPortal = () => {

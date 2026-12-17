@@ -43,20 +43,15 @@ const SunsetMinimalLogin = () => {
 
           <div className="relative z-10 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <img src="/auth-logo.svg" alt="Vahlay Consulting" className="h-7 w-auto object-contain" />
-              <div>
-                <p className="text-xs font-extrabold tracking-wider uppercase text-[#553736]">
-                  Vahlay Consulting Inc.
-                </p>
-                <p className="text-[10px] font-semibold tracking-widest uppercase text-[#b86c5e]">
-                  People · Opportunities · Growth
-                </p>
-              </div>
+              <img src="/media/brand/auth-logo.svg" alt="Vahlay Consulting" className="h-7 w-auto object-contain" />
+              <p className="text-xs font-extrabold tracking-wider uppercase text-[#553736]">
+                Vahlay Consulting Inc.
+              </p>
             </div>
           </div>
 
           {/* Interactive 2D Animated Mascot (exact character poses from sheet) */}
-          <div className="relative z-10 flex items-center justify-center my-1">
+          <div className="relative z-10 flex items-center justify-center my-auto py-2">
             <VahlayMascot2D
               focusField={focusField}
               showPassword={showPassword}
@@ -65,25 +60,12 @@ const SunsetMinimalLogin = () => {
               isSubmitting={isLoading}
             />
           </div>
-
-          <div className="relative z-10 rounded-2xl bg-white/75 backdrop-blur-md border border-[#e3aca0]/70 px-4 py-2.5 text-[11px] font-medium text-[#553736] shadow-xs flex items-center justify-between gap-2">
-            <span>
-              Welcome to <strong className="text-[#c2410c]">TeamHub ERP</strong>
-            </span>
-            <span className="text-[10px] text-[#8c6b66]">Click character to interact</span>
-          </div>
         </div>
 
         {/* Right Orange-Themed Login Form */}
         <div className="md:col-span-6 p-7 sm:p-10 flex flex-col justify-center bg-white">
           <div className="max-w-[330px] w-full mx-auto">
-            <span className="inline-block text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-full bg-orange-50 text-[#ea580c] border border-orange-200 mb-3">
-              Employee &amp; Trainee Portal
-            </span>
-            <h1 className="text-2xl font-bold text-[#151515] tracking-tight">Sign In</h1>
-            <p className="text-xs text-[#6b5552] mt-1 mb-6">
-              Enter your credentials to access your Vahlay ERP account.
-            </p>
+            <h1 className="text-2xl font-bold text-[#151515] tracking-tight mb-6">Sign In</h1>
 
             {error && (
               <div

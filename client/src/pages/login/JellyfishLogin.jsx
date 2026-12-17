@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
-import JellyfishCanvas from '../../components/JellyfishCanvas';
 import { useLoginForm } from './useLoginForm';
 
 const JellyfishLogin = () => {
@@ -20,7 +19,19 @@ const JellyfishLogin = () => {
 
   return (
     <main className="relative min-h-screen w-full overflow-hidden flex items-center justify-center p-4 sm:p-6 lg:p-10 bg-[#030814]">
-      <JellyfishCanvas variant="ambient" />
+      <video
+        src="/media/login/jellyfish-bg.mp4"
+        autoPlay
+        loop
+        muted
+        playsInline
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full object-cover scale-105 pointer-events-none select-none"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-br from-[#030814]/40 via-transparent to-[#2e0724]/35 pointer-events-none"
+      />
 
       <style>{`
         .jelly-auth-input {
@@ -62,7 +73,7 @@ const JellyfishLogin = () => {
           <div className="w-full max-w-[320px] mx-auto">
             <div className="flex items-center gap-2.5 mb-5">
               <img
-                src="/auth-logo.svg"
+                src="/media/brand/auth-logo.svg"
                 alt="TeamHub ERP"
                 className="h-7 w-auto object-contain select-none"
               />
@@ -71,12 +82,9 @@ const JellyfishLogin = () => {
               </span>
             </div>
 
-            <h1 className="text-[22px] sm:text-2xl font-bold text-[#1f1630] tracking-tight">
+            <h1 className="text-[22px] sm:text-2xl font-bold text-[#1f1630] tracking-tight mb-6">
               Sign In
             </h1>
-            <p className="text-xs text-[#5b4d69] mt-1 mb-6">
-              Welcome back! Sign in to access your workspace.
-            </p>
 
             {error && (
               <div
@@ -159,22 +167,22 @@ const JellyfishLogin = () => {
           </div>
         </div>
 
-        {/* Right Column: Clear Dark Ocean Showcase Window with Live Hero Jellyfish */}
+        {/* Right Column: Clear Dark Ocean Showcase Window with Live Jellyfish Video */}
         <div className="hidden md:flex md:col-span-6 p-3.5 bg-white/45 backdrop-blur-xl">
           <div className="relative w-full min-h-[430px] rounded-[20px] overflow-hidden bg-[#030814] border border-white/25 flex flex-col justify-between p-5 select-none shadow-inner">
-            <JellyfishCanvas variant="hero" />
-
-            {/* Top-right floating glass pill */}
-            <div className="relative z-10 flex justify-end mt-6">
-              <span className="px-4 py-1.5 rounded-full bg-white/75 backdrop-blur-md text-[10px] font-bold tracking-[0.12em] uppercase text-[#2d1e3e] shadow-sm border border-white/60">
-                VAHLAY CONSULTING · ERP
-              </span>
-            </div>
-
-            {/* Bottom-left frosted glass caption card */}
-            <div className="relative z-10 max-w-[250px] rounded-2xl bg-white/65 backdrop-blur-md border border-white/55 px-4 py-3 text-[11px] leading-relaxed text-[#1f1630] shadow-sm">
-              Unified Workforce, Attendance, Payroll, Recruitment &amp; Operations Portal.
-            </div>
+            <video
+              src="/media/login/jellyfish-bg.mp4"
+              autoPlay
+              loop
+              muted
+              playsInline
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-[#030814]/45 via-transparent to-[#030814]/15 pointer-events-none"
+            />
           </div>
         </div>
       </section>

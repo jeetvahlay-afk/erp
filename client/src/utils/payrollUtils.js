@@ -11,7 +11,7 @@ export const DEFAULT_LETTERHEAD = {
   managerTitle: 'HR / Manager',
   email: 'info@vahlayconsulting.com',
   address: 'Ahmedabad, Gujarat, India',
-  logoData: '/vahlay-logo.jpg',
+  logoData: '/media/brand/vahlay-logo.jpg',
   signatureData: '',
   stampData: '',
 };
