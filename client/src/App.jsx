@@ -5,8 +5,8 @@ import Layout from './components/Layout';
 import { ADMIN_ROLES, HR_ROLES, RECRUITMENT_ROLES } from './lib/access';
 import { getCandidatePortalRedirectUrl } from './lib/portalUrls';
 
-const Login = lazy(() => import('./pages/Login'));
-const PasswordRecovery = lazy(() => import('./pages/PasswordRecovery'));
+const Login = lazy(() => import('./pages/login'));
+const PasswordRecovery = lazy(() => import('./pages/login/PasswordRecovery'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const EmployeeDashboard = lazy(() => import('./pages/EmployeeDashboard'));

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertCircle, CheckCircle2, KeyRound, Loader2, Mail } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import api, { getApiError } from '../lib/api';
+import api, { getApiError } from '../../lib/api';
 
 const PasswordRecovery = ({ reset = false }) => {
   const [params] = useSearchParams();
