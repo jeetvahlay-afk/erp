@@ -20,7 +20,7 @@ export const LOGIN_TEMPLATES = [
 
 const LoginPortal = () => {
   const { user } = useAuth();
-  const [activeId, setActiveId] = useState('sunset');
+  const [activeId, setActiveId] = useState('characters');
 
   if (user) return <Navigate to="/" replace />;
 

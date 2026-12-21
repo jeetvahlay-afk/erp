@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlarmClock,
+  ArrowUp,
   Bell,
   Briefcase,
   Cake,
@@ -141,11 +142,13 @@ const Layout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const commandInputRef = useRef(null);
+  const mainScrollRef = useRef(null);
   const notificationsRef = useRef(null);
   const profileRef = useRef(null);
   const shiftMenuRef = useRef(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
   const [reminderModalOpen, setReminderModalOpen] = useState(false);
@@ -494,6 +497,21 @@ const Layout = () => {
         event.preventDefault();
         setCommandOpen(true);
         window.setTimeout(() => commandInputRef.current?.focus(), 0);
+        return;
+      }
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const tag = String(document.activeElement?.tagName || '').toUpperCase();
+        const isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable;
+        if (!isEditable) {
+          const pageSearch = mainScrollRef.current?.querySelector(
+            'input[type="search"], input[placeholder*="Search" i], input[placeholder*="Filter" i]'
+          );
+          if (pageSearch) {
+            event.preventDefault();
+            pageSearch.focus();
+            pageSearch.select?.();
+          }
+        }
       }
       if (event.key === 'Escape') {
         setCommandOpen(false);
@@ -831,6 +849,15 @@ const Layout = () => {
         .erp-sb-aside nav::-webkit-scrollbar-thumb:hover,
         .erp-sb-aside .erp-sb-nav::-webkit-scrollbar-thumb:hover {
           background: rgba(255, 255, 255, 0.35) !important;
+        }
+
+        /* Smooth route enter transition */
+        @keyframes erpPageEnter {
+          from { opacity: 0; transform: translateY(4px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .erp-page-enter {
+          animation: erpPageEnter 180ms cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         /* Subtle main workspace scrollbar */
@@ -2732,9 +2759,45 @@ const Layout = () => {
           </div>
         </header>
 
-        {/* Scrollable Main Viewport */}
-        <main className="flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden bg-[#f8fafc] dark:bg-[#0b0f17]">
-          <Outlet />
+        {/* Scrollable Main Viewport with Persistent Shell Suspense Skeleton */}
+        <main
+          ref={mainScrollRef}
+          onScroll={(e) => {
+            const top = e.currentTarget.scrollTop || 0;
+            setShowScrollTop(top > 320);
+          }}
+          className="relative flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden bg-[#f8fafc] dark:bg-[#0b0f17]"
+        >
+          <Suspense
+            fallback={
+              <div className="p-4 sm:p-6 space-y-4 animate-pulse" aria-busy="true" aria-label="Loading page">
+                <div className="h-8 w-56 rounded-xl bg-slate-200/80 dark:bg-slate-800/80" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="h-24 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70" />
+                  <div className="h-24 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70" />
+                  <div className="h-24 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70" />
+                  <div className="h-24 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70" />
+                </div>
+                <div className="h-72 rounded-2xl bg-slate-200/60 dark:bg-slate-800/60" />
+              </div>
+            }
+          >
+            <div key={location.pathname} className="erp-page-enter">
+              <Outlet />
+            </div>
+          </Suspense>
+
+          {showScrollTop && (
+            <button
+              type="button"
+              onClick={() => mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+              title="Scroll to top"
+              aria-label="Scroll to top"
+              className="fixed bottom-5 right-5 z-30 w-10 h-10 rounded-full bg-slate-900/90 dark:bg-blue-600/95 text-white shadow-lg border border-white/15 flex items-center justify-center hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+            >
+              <ArrowUp size={16} />
+            </button>
+          )}
         </main>
 
         <PersonalReminderModal

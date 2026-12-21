@@ -14,9 +14,10 @@ import {
   Filter,
   Inbox,
   MoreVertical,
-  Search,
   Printer,
+  RotateCcw,
   Rows3,
+  Search,
   X,
 } from 'lucide-react';
 import { downloadCsv, downloadExcel } from '../../lib/export';
@@ -196,14 +197,34 @@ export const LoadingState = ({ label = 'Loading…', size = 'md' }) => (
   </div>
 );
 
-export const EmptyState = ({ title = 'No records found', message = 'There is no data matching the current filters.', action }) => (
+export const EmptyState = ({
+  title = 'No records found',
+  message = 'There is no data matching the current filters.',
+  action,
+  onReset,
+  resetLabel = 'Reset Filters',
+}) => (
   <div className="flex flex-col items-center justify-center p-6 sm:p-7 text-center text-slate-400 gap-1.5">
     <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 mb-0.5">
       <Inbox size={18} />
     </div>
     <h3 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">{title}</h3>
     <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-sm">{message}</p>
-    {action && <div className="mt-2">{action}</div>}
+    {(action || onReset) && (
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+        {onReset && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <RotateCcw size={13} />
+            <span>{resetLabel}</span>
+          </button>
+        )}
+        {action}
+      </div>
+    )}
   </div>
 );
 
@@ -937,3 +958,71 @@ export const RowActionMenu = ({ items = [], align = 'right' }) => {
     </div>
   );
 };
+
+/**
+ * Unified DataTable wrapper built on TableShell, LoadingState, EmptyState, and Pagination.
+ */
+export const DataTable = ({
+  title,
+  toolbar,
+  tools = false,
+  columns = [],
+  rows = [],
+  rowKey = (row, idx) => row?._id || row?.id || idx,
+  loading = false,
+  emptyTitle,
+  emptyMessage,
+  onReset,
+  page,
+  pages,
+  onPage,
+  footer,
+  onRowClick,
+  className = '',
+}) => (
+  <TableShell
+    title={title}
+    toolbar={toolbar}
+    tools={tools}
+    className={className}
+    footer={
+      footer || (pages > 1 ? <Pagination page={page} pages={pages} onPage={onPage} /> : null)
+    }
+  >
+    {loading ? (
+      <LoadingState />
+    ) : !rows.length ? (
+      <EmptyState title={emptyTitle} message={emptyMessage} onReset={onReset} />
+    ) : (
+      <table className="w-full text-left border-collapse">
+        <thead>
+          <tr className={TABLE_HEAD_ROW_CLASS}>
+            {columns.map((col, idx) => (
+              <th
+                key={col.key || idx}
+                className={`py-3 px-4 font-semibold whitespace-nowrap ${col.headerClassName || ''}`}
+              >
+                {col.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+          {rows.map((row, rIdx) => (
+            <tr
+              key={typeof rowKey === 'function' ? rowKey(row, rIdx) : row?.[rowKey] ?? rIdx}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors ${onRowClick ? 'cursor-pointer' : ''}`}
+            >
+              {columns.map((col, cIdx) => (
+                <td key={col.key || cIdx} className={`py-3 px-4 ${col.cellClassName || ''}`}>
+                  {col.render ? col.render(row, rIdx) : row?.[col.key] ?? '—'}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
+  </TableShell>
+);
