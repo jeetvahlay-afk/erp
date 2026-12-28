@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { spawn, exec } from 'node:child_process';
+import http from 'node:http';
 import path from 'node:path';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -171,6 +172,7 @@ export default defineConfig(({ mode }) => {
           target: apiProxyTarget,
           changeOrigin: true,
           xfwd: true,
+          agent: new http.Agent({ keepAlive: true }),
           configure: (proxy) => {
             proxy.on('error', (err, req) => {
               console.error(`[Frontend] Proxy error on ${req.method} ${req.url}: ${err.message}`);
@@ -181,6 +183,7 @@ export default defineConfig(({ mode }) => {
           target: apiProxyTarget,
           changeOrigin: true,
           xfwd: true,
+          agent: new http.Agent({ keepAlive: true }),
           configure: (proxy) => {
             proxy.on('error', (err, req) => {
               console.error(`[Frontend] Upload proxy error on ${req.method} ${req.url}: ${err.message}`);

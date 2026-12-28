@@ -693,30 +693,30 @@ const ManageInterviews = () => {
 
   const loadAgreementsCount = async () => {
     try {
-      const [agRes, usersRes, policyRes] = await Promise.all([
+      const [agRes, usersRes] = await Promise.all([
         api.get('/api/agreements').catch(() => ({ data: [] })),
         api.get('/api/users').catch(() => ({ data: [] })),
-        api.get('/api/agreements/reporting-policy/context').catch(() => ({ data: null })),
       ]);
       const list = asArray(agRes.data);
       setAgreementsVaultCount(list.filter((a) => a.status === 'signed' || a.candidateHasSigned).length);
       setStaffUsersCount(asArray(usersRes.data).length);
-      if (policyRes?.data) {
-        setReportingPolicyContext(policyRes.data);
-      }
     } catch {
       // ignore
     }
   };
 
   const load = async () => {
-    setLoading(true);
+    if (records.length === 0) {
+      setLoading(true);
+    }
     setError('');
     try {
       const recordResponse = await api.get('/api/interviews');
       setRecords(asArray(recordResponse.data));
     } catch (requestError) {
-      setError(getApiError(requestError, 'Unable to load recruitment records'));
+      if (records.length === 0) {
+        setError(getApiError(requestError, 'Unable to load recruitment records'));
+      }
     } finally {
       setLoading(false);
     }
@@ -726,6 +726,18 @@ const ManageInterviews = () => {
     load();
     loadAgreementsCount();
   }, []);
+
+  useEffect(() => {
+    if (activeSectionKey !== 'agreements' || reportingPolicyContext) return;
+    api
+      .get('/api/agreements/reporting-policy/context')
+      .then((policyRes) => {
+        if (policyRes?.data) {
+          setReportingPolicyContext(policyRes.data);
+        }
+      })
+      .catch(() => {});
+  }, [activeSectionKey, reportingPolicyContext]);
 
   // Synchronize active subtab when switching section
   useEffect(() => {

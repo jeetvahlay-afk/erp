@@ -14,13 +14,34 @@ export const getStoredSession = () => {
   }
 };
 
+const inFlightGets = new Map();
+const getResponseCache = new Map();
+
+const LONG_TTL_PATHS = [
+  '/api/users',
+  '/api/settings/runtime/client',
+  '/api/expenses/configs',
+];
+
+const getCacheTtlMs = (url = '') => {
+  if (LONG_TTL_PATHS.some((prefix) => url.startsWith(prefix))) return 30000;
+  return 4000;
+};
+
+export const clearApiCache = () => {
+  inFlightGets.clear();
+  getResponseCache.clear();
+};
+
 export const storeSession = (session, remember = false) => {
+  clearApiCache();
   localStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_KEY);
   (remember ? localStorage : sessionStorage).setItem(SESSION_KEY, JSON.stringify(session));
 };
 
 export const clearSession = () => {
+  clearApiCache();
   localStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_KEY);
   // Clean up the legacy key from previous releases.
@@ -81,7 +102,53 @@ const unwrapNestedEnvelopeData = (value) => {
   return current;
 };
 
+const rawGet = api.get.bind(api);
+
+const buildGetCacheKey = (url, config = {}) => {
+  const paramsStr = config.params ? JSON.stringify(config.params) : '';
+  return `${url}::${paramsStr}`;
+};
+
+api.get = (url, config = {}) => {
+  const isCacheable = !config.responseType && !config.skipCache;
+  if (!isCacheable) {
+    return rawGet(url, config);
+  }
+
+  const key = buildGetCacheKey(url, config);
+  const cached = getResponseCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached.response);
+  }
+  if (cached) {
+    getResponseCache.delete(key);
+  }
+
+  const existing = inFlightGets.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = rawGet(url, config)
+    .then((response) => {
+      getResponseCache.set(key, {
+        response,
+        expiresAt: Date.now() + getCacheTtlMs(String(url)),
+      });
+      return response;
+    })
+    .finally(() => {
+      inFlightGets.delete(key);
+    });
+
+  inFlightGets.set(key, promise);
+  return promise;
+};
+
 api.interceptors.request.use((config) => {
+  if (isUnsafeMethod(config.method)) {
+    getResponseCache.clear();
+  }
   config.headers = config.headers || {};
 
   // Remove obsolete Authorization values emitted by pages from pre-cookie releases.
