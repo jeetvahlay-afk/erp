@@ -12,6 +12,7 @@ const Task = require('../models/Task');
 const WorkReport = require('../models/WorkReport');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
+const cacheService = require('../redis/cacheService');
 const { startOfLogicalShiftDay, createFromIST, getISTComponents, isIsoDate, isIsoMonth } = require('../utils/date');
 const { resolveShiftDetails } = require('./attendanceController');
 const {
@@ -814,13 +815,29 @@ const buildView = async (view, user, query = {}) => {
   }
 };
 
+const getDashboardCacheKey = (view, user, query = {}) => {
+  const scopeArg = toDashboardScopeArg(user);
+  const scopeKey = scopeArg && typeof scopeArg === 'object'
+    ? `self:${scopeArg.selfUserId}`
+    : (scopeArg ? `dept:${String(scopeArg).trim().toLowerCase()}` : 'all');
+  const dateKey = String(query.date || query.month || '').trim();
+  const deptKey = String(query.department || '').trim().toLowerCase();
+  const roleKey = String(user?.role || '').trim().toLowerCase();
+  return `dashboard:v1:${view}:${roleKey}:${scopeKey}:${dateKey}:${deptKey}`;
+};
+
 const getDashboard = asyncHandler(async (req, res) => {
   const view = ADMIN_ROLES.has(req.user.role) ? 'admin' : 'employee';
-  res.json(await buildView(view, req.user, req.query));
+  const cacheKey = getDashboardCacheKey(view, req.user, req.query);
+  const payload = await cacheService.withCache(cacheKey, 20, () => buildView(view, req.user, req.query));
+  res.json(payload);
 });
 
 const getDashboardView = asyncHandler(async (req, res) => {
-  res.json(await buildView(String(req.params.view || '').toLowerCase(), req.user, req.query));
+  const view = String(req.params.view || '').toLowerCase();
+  const cacheKey = getDashboardCacheKey(view, req.user, req.query);
+  const payload = await cacheService.withCache(cacheKey, 20, () => buildView(view, req.user, req.query));
+  res.json(payload);
 });
 
 module.exports = { getDashboard, getDashboardView };

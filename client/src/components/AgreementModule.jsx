@@ -44,7 +44,6 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import JSZip from 'jszip';
 import api, { asArray, getApiError, openProtectedFile } from '../lib/api';
 import { feedback } from '../lib/feedback';
 import { TEMPLATE_FILE_ACCEPT, parseCustomTemplateFile } from '../utils/customTemplateParser';
@@ -2238,6 +2237,7 @@ export default function AgreementModule({
   const handleDownloadAgreementZip = async (agreementRecord) => {
     try {
       feedback.info('Generating complete package ZIP...');
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const targetAg = agreementRecord || activeAgreementRecord || {
         templateId: activeType,

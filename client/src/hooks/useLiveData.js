@@ -64,10 +64,20 @@ const useLiveData = (url, options = {}) => {
     fetchLatest({ isBackground: false, force: true });
     let timer = null;
     if (effectiveInterval && effectiveInterval > 0) {
-      timer = window.setInterval(() => fetchLatest({ isBackground: true, force: true }), effectiveInterval);
+      timer = window.setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
+        fetchLatest({ isBackground: true, force: true });
+      }, effectiveInterval);
     }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchLatest({ isBackground: true, force: true });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       if (timer) window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
         abortControllerRef.current = null;

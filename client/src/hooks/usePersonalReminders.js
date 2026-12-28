@@ -135,7 +135,9 @@ export const usePersonalReminders = ({ userId = null, pollIntervalMs = 30000 } =
   useEffect(() => {
     if (!userId || !pollIntervalMs) return undefined;
     refreshDue();
-    const interval = window.setInterval(refreshDue, pollIntervalMs);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') refreshDue();
+    }, pollIntervalMs);
     const onFocusOrVisible = () => {
       if (document.visibilityState !== 'hidden') {
         refreshDue();

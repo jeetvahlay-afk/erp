@@ -6,6 +6,8 @@ import http from 'node:http';
 import path from 'node:path';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { visualizer } from 'rollup-plugin-visualizer';
+import viteCompression from 'vite-plugin-compression';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -160,8 +162,32 @@ export default defineConfig(({ mode }) => {
   const allowedHosts = resolveAllowedHosts(env.VITE_ALLOWED_HOSTS || process.env.VITE_ALLOWED_HOSTS);
   const apiProxyTarget = (env.VITE_DEV_API_PROXY || env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
 
+  const analyzeBundle = process.env.ANALYZE === 'true';
+  const plugins = [
+    tailwindcss(),
+    react(),
+    autoStartAssessmentPlugin(assessmentPort),
+    devRequestLoggerPlugin(),
+  ];
+  if (mode === 'production') {
+    plugins.push(
+      viteCompression({ algorithm: 'gzip', ext: '.gz', threshold: 1024 }),
+      viteCompression({ algorithm: 'brotliCompress', ext: '.br', threshold: 1024 }),
+    );
+  }
+  if (analyzeBundle) {
+    plugins.push(
+      visualizer({
+        filename: path.resolve(__dirname, 'dist/stats.html'),
+        gzipSize: true,
+        brotliSize: true,
+        open: false,
+      }),
+    );
+  }
+
   return {
-    plugins: [tailwindcss(), react(), autoStartAssessmentPlugin(assessmentPort), devRequestLoggerPlugin()],
+    plugins,
     server: {
       host: true,
       port: devPort,
@@ -200,10 +226,24 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (!id.includes('node_modules')) return undefined;
-            if (id.includes('react-router') || id.includes('/react/') || id.includes('/react-dom/')) return 'react';
-            if (id.includes('/axios/')) return 'http';
-            if (id.includes('/lucide-react/')) return 'icons';
+            const normalizedId = id.replace(/\\/g, '/');
+            if (!normalizedId.includes('node_modules')) return undefined;
+            if (
+              normalizedId.includes('/pdfmake/')
+              || normalizedId.includes('/jszip/')
+              || normalizedId.includes('/three/')
+            ) {
+              return undefined;
+            }
+            if (
+              normalizedId.includes('react-router')
+              || normalizedId.includes('/react/')
+              || normalizedId.includes('/react-dom/')
+            ) {
+              return 'react';
+            }
+            if (normalizedId.includes('/axios/')) return 'http';
+            if (normalizedId.includes('/lucide-react/')) return 'icons';
             return 'vendor';
           },
         },

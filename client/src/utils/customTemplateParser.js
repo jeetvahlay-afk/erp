@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import { cleanWordHtml, cleanWordText, isHtmlContent, textToHtml } from '../constants/agreementTemplates';
 
 export const ACCEPTED_TEMPLATE_EXTENSIONS = ['.docx', '.xlsx', '.xls', '.csv', '.html', '.htm', '.txt', '.md'];
@@ -363,6 +362,7 @@ const colRefToIndex = (ref = '') => {
 };
 
 export const parseXlsxBufferToHtml = async (buffer) => {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(buffer);
   const sharedStringsXml = await zip.file('xl/sharedStrings.xml')?.async('text');
   const sharedStrings = [];
@@ -517,6 +517,7 @@ export async function parseCustomTemplateFile(file, overrideName = '') {
 
   if (ext === '.docx') {
     const buffer = await toArrayBuffer(file);
+    const { default: JSZip } = await import('jszip');
     const zip = await JSZip.loadAsync(buffer);
     const docXml = await zip.file('word/document.xml')?.async('text');
     if (!docXml) {

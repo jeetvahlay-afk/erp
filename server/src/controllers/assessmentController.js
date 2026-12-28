@@ -198,20 +198,11 @@ const findMatchingDailyCandidate = async (email, mobileNumber) => {
   const phone10 = normalizePhone(mobileNumber);
   if (!normalizedEmail || !phone10) return null;
 
-  // 1. Search by email first
+  // Search by indexed email and verify normalized 10-digit phone match
   const candidatesByEmail = await Interview.find({ email: normalizedEmail }).sort({ updatedAt: -1 });
   for (const c of candidatesByEmail) {
     const cPhone10 = normalizePhone(c.phoneNumber || c.mobileNumber);
     if (cPhone10 === phone10) {
-      return c;
-    }
-  }
-
-  // 2. Fallback search by phone number ending in the 10 digits
-  const phoneRegex = new RegExp(phone10 + '$');
-  const candidatesByPhone = await Interview.find({ phoneNumber: phoneRegex }).sort({ updatedAt: -1 });
-  for (const c of candidatesByPhone) {
-    if (String(c.email || '').trim().toLowerCase() === normalizedEmail) {
       return c;
     }
   }
@@ -357,6 +348,7 @@ const syncCandidateToRecruitment = async (candidate) => {
 // 1. Get Assessment Form Metadata (options, positions, drive locations)
 const getMetadata = async (_req, res, next) => {
   try {
+    res.setHeader('Cache-Control', 'public, max-age=300');
     const { assessmentForm, assessments = {} } = assessmentData;
     const posField = assessmentForm?.step2_positionDetails?.fields?.find(
       (f) => f.fieldName === 'positionAppliedFor'

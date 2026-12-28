@@ -44,7 +44,11 @@ const expenseRoutes = require('./routes/expenseRoutes');
 const reminderRoutes = require('./routes/reminderRoutes');
 
 const app = express();
-if (env.trustProxy) app.set('trust proxy', 1);
+if (env.trustProxy) {
+  app.set('trust proxy', 1);
+} else if (!env.isProduction && process.env.TRUST_PROXY === undefined) {
+  app.set('trust proxy', 'loopback');
+}
 app.disable('x-powered-by');
 
 app.use(requestContext);
@@ -108,7 +112,7 @@ app.use(cors((req, callback) => {
   }
   return callback(new AppError('Origin is not allowed by CORS policy', 403, 'CORS_BLOCKED'));
 }));
-app.use(compression());
+app.use(compression({ threshold: 1024 }));
 app.use(cookieParser());
 app.use(express.json({ limit: env.requestBodyLimit }));
 app.use(express.urlencoded({ extended: false, limit: env.requestBodyLimit }));
@@ -210,8 +214,10 @@ app.use('/api/reminders', reminderRoutes);
 
 if (serveBuiltSpa) {
   if (hasBuiltAssessment) {
+    app.use('/assessment/assets', express.static(path.join(assessmentDistDir, 'assets'), { maxAge: '1y', immutable: true }));
     app.use('/assessment', express.static(assessmentDistDir, { index: false, maxAge: '1h' }));
   }
+  app.use('/assets', express.static(path.join(clientDistDir, 'assets'), { maxAge: '1y', immutable: true }));
   app.use(express.static(clientDistDir, { index: false, maxAge: '1h' }));
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();

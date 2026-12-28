@@ -14,6 +14,7 @@ const { writeAuditLog } = require('../services/auditService');
 const { resolvePublicAppBaseUrl } = require('../utils/publicUrl');
 const { permissionsForRoutes, sanitizeRoutes } = require('../utils/routePermissions');
 const { sendSystemEmail } = require('../services/mailService');
+const { invalidateUserAuthCache } = require('../middleware/authMiddleware');
 const {
   ensureTraineeUserForCandidate,
   hasCandidateSignedPreJoiningAgreement,
@@ -325,6 +326,7 @@ const updateBreakPasskey = asyncHandler(async (req, res) => {
 
 const logoutUser = asyncHandler(async (req, res) => {
   await User.findByIdAndUpdate(req.user._id, { $inc: { tokenVersion: 1 } });
+  invalidateUserAuthCache(req.user._id);
   await writeAuditLog(req, 'auth.logout_all', 'User', req.user._id);
   const clearOptions = { path: '/', domain: env.cookieDomain, secure: env.cookieSecure, sameSite: env.cookieSameSite };
   res.clearCookie(env.sessionCookieName, clearOptions);
@@ -359,6 +361,7 @@ const resetPassword = asyncHandler(async (req, res) => {
   user.failedLoginAttempts = 0;
   user.lockUntil = undefined;
   await user.save();
+  invalidateUserAuthCache(user._id);
   await writeAuditLog(req, 'auth.password_reset', 'User', user._id);
   res.json({ message: 'Password reset successfully. You can now sign in.' });
 });

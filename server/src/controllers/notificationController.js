@@ -4,6 +4,7 @@ const AppError = require('../utils/AppError');
 const validators = require('../validation/validators');
 const { subscribe } = require('../services/realtimeService');
 const { dispatchNotifications } = require('../services/notificationService');
+const cacheService = require('../redis/cacheService');
 const {
   isHrDepartmentOrRoleUser,
   getTomorrowJoiningReminder,
@@ -12,6 +13,8 @@ const {
 const User = require('../models/User');
 
 const streamNotifications = asyncHandler(async (req, res) => {
+  req.setTimeout?.(0);
+  res.setTimeout?.(0);
   res.set({
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache, no-transform',
@@ -47,9 +50,18 @@ const streamNotifications = asyncHandler(async (req, res) => {
   const dayKey = now.toISOString().slice(0, 10);
   const alreadySent = await Notification.exists({ recipient: req.user._id, 'metadata.category': 'birthday', 'metadata.day': dayKey });
   if (!alreadySent) {
-    const users = await User.find({ deletedAt: null, isActive: true, dob: { $ne: null } }).select('name dob').lean();
-    const names = users.filter((user) => { const dob = new Date(user.dob); return dob.getMonth() === now.getMonth() && dob.getDate() === now.getDate(); }).map((user) => user.name);
-    if (names.length) await dispatchNotifications({ recipients: req.user._id, title: 'Employee birthdays today', message: names.join(', '), type: 'info', link: '/birthdays', metadata: { category: 'birthday', day: dayKey } });
+    const names = await cacheService.withCache(`birthdays:${dayKey}`, 3600, async () => {
+      const users = await User.find({ deletedAt: null, isActive: true, dob: { $ne: null } }).select('name dob').lean();
+      return users
+        .filter((user) => {
+          const dob = new Date(user.dob);
+          return dob.getMonth() === now.getMonth() && dob.getDate() === now.getDate();
+        })
+        .map((user) => user.name);
+    });
+    if (Array.isArray(names) && names.length) {
+      await dispatchNotifications({ recipients: req.user._id, title: 'Employee birthdays today', message: names.join(', '), type: 'info', link: '/birthdays', metadata: { category: 'birthday', day: dayKey } });
+    }
   }
 });
 

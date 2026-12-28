@@ -10,12 +10,16 @@ let db = null;
 const getPool = () => {
   if (!pool) {
     const useSsl = env.databaseSsl && env.databaseUrl && !/localhost|127\.0\.0\.1/.test(env.databaseUrl);
+    const poolMax = Math.max(5, Number(process.env.DB_POOL_MAX) || 20);
+    const poolMin = Math.max(0, Number(process.env.DB_POOL_MIN) || (env.isProduction ? 2 : 0));
+    const statementTimeout = Math.max(1000, Number(process.env.DB_STATEMENT_TIMEOUT_MS) || 15000);
     pool = new Pool({
       connectionString: env.databaseUrl,
-      max: 20,
-      min: env.isProduction ? 2 : 0,
+      max: poolMax,
+      min: Math.min(poolMin, poolMax),
       connectionTimeoutMillis: 10000,
       idleTimeoutMillis: 30000,
+      statement_timeout: statementTimeout,
       ssl: useSsl ? { rejectUnauthorized: false } : false,
     });
 

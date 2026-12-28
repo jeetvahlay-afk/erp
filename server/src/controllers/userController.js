@@ -13,6 +13,8 @@ const validators = require('../validation/validators');
 const { sendStoredFile } = require('../models/shared/storedFileSchema');
 const { permissionsForRoutes, sanitizeRoutes } = require('../utils/routePermissions');
 const { writeAuditLog } = require('../services/auditService');
+const cacheService = require('../redis/cacheService');
+const { invalidateUserAuthCache } = require('../middleware/authMiddleware');
 const {
   isDepartmentScopedUser,
   isSelfScopedUser,
@@ -271,14 +273,34 @@ const getUsers = asyncHandler(async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 500);
 
+  const allowedUserSelectFields = new Set([
+    '_id', 'id', 'name', 'firstName', 'lastName', 'email', 'username', 'employeeId',
+    'role', 'department', 'designation', 'phone', 'profileImage', 'isActive',
+    'joiningDate', 'employmentType', 'probationStatus', 'officeLocation', 'shift',
+    'reportingManager', 'dataScope', 'allowedRoutes', 'permissions', 'createdAt',
+  ]);
+  const requestedFields = req.query.fields
+    ? String(req.query.fields)
+      .split(',')
+      .map((f) => f.trim())
+      .filter((f) => allowedUserSelectFields.has(f))
+    : [];
+
   const cursor = User.find(query).sort(sort);
   if (typeof cursor.select === 'function') {
-    cursor.select('-preferences -documents -statusHistory -education -experience -familyInformation -bankInformation');
+    if (requestedFields.length > 0) {
+      const projection = [...new Set(['_id', 'role', 'allowedRoutes', ...requestedFields])].join(' ');
+      cursor.select(projection);
+    } else {
+      cursor.select('-preferences -documents -statusHistory -education -experience -familyInformation -bankInformation');
+    }
   }
   if (pageRequested) cursor.skip((page - 1) * limit).limit(limit);
   const users = await cursor.lean();
 
-  const activeRoles = await Role.find({ isActive: true }).select('name allowedRoutes').lean();
+  const activeRoles = await cacheService.withCache('roles:active-routes', 120, () => (
+    Role.find({ isActive: true }).select('name allowedRoutes').lean()
+  ));
   const roleRouteMap = new Map(activeRoles.map((r) => [String(r.name).toLowerCase(), r.allowedRoutes || []]));
   const withEffectiveRoutes = (list) => list.map((u) => {
     const roleRoutes = roleRouteMap.get(String(u.role || '').toLowerCase()) || [];
@@ -311,6 +333,7 @@ const updateUserProfile = asyncHandler(async (req, res) => {
   }
   user.password = newPassword;
   await user.save();
+  invalidateUserAuthCache(user._id);
   await writeAuditLog(req, 'user.password_changed', 'User', user._id);
   const clearOptions = {
     path: '/',
@@ -343,6 +366,7 @@ const deleteUser = asyncHandler(async (req, res) => {
   targetUser.deletedAt = new Date();
   targetUser.tokenVersion += 1;
   await targetUser.save({ validateBeforeSave: false });
+  invalidateUserAuthCache(targetUser._id);
   await writeAuditLog(req, 'user.deleted', 'User', targetUser._id, { email: targetUser.email });
   res.json({ message: 'User archived successfully' });
 });
@@ -398,6 +422,7 @@ const updateUserStatus = asyncHandler(async (req, res) => {
     });
   }
   await targetUser.save({ validateBeforeSave: false });
+  invalidateUserAuthCache(targetUser._id);
   await writeAuditLog(req, 'user.status_changed', 'User', targetUser._id, {
     isActive: targetUser.isActive,
     separationType: targetUser.separationType,
@@ -475,6 +500,7 @@ const updateUser = asyncHandler(async (req, res) => {
   const changedFields = Object.keys(updates);
   Object.assign(targetUser, updates);
   await targetUser.save();
+  invalidateUserAuthCache(targetUser._id);
   await writeAuditLog(req, 'user.updated', 'User', targetUser._id, { fields: changedFields });
   res.json({ message: 'User updated successfully', user: targetUser.toJSON() });
 });

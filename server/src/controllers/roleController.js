@@ -47,7 +47,7 @@ const createRole = asyncHandler(async (req, res) => {
   const dataScope = normalizeDataScope(req.body.dataScope);
   const role = await Role.create({ name, description, permissions, allowedRoutes, dataScope, isSystem: false });
   invalidateRoleCache();
-  await cacheService.del('roles:all');
+  await Promise.all([cacheService.del('roles:all'), cacheService.del('roles:active-routes')]);
   await writeAuditLog(req, 'role.created', 'Role', role._id, { name, dataScope, allowedRoutesCount: allowedRoutes.length });
   res.status(201).json(role);
 });
@@ -87,7 +87,7 @@ const updateRole = asyncHandler(async (req, res) => {
   }
   await role.save();
   invalidateRoleCache();
-  await cacheService.del('roles:all');
+  await Promise.all([cacheService.del('roles:all'), cacheService.del('roles:active-routes')]);
 
   if (role.name !== previousName) {
     await User.updateMany({ role: previousName, deletedAt: null }, { $set: { role: role.name } });
@@ -123,7 +123,7 @@ const deleteRole = asyncHandler(async (req, res) => {
   if (assignedUsers > 0) throw new AppError(`Role is assigned to ${assignedUsers} user(s)`, 409, 'ROLE_IN_USE');
   await role.deleteOne();
   invalidateRoleCache();
-  await cacheService.del('roles:all');
+  await Promise.all([cacheService.del('roles:all'), cacheService.del('roles:active-routes')]);
   await writeAuditLog(req, 'role.deleted', 'Role', role._id, { name: role.name });
   res.json({ message: 'Role removed successfully' });
 });

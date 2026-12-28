@@ -5,6 +5,7 @@ const validators = require('../validation/validators');
 const { transformSensitive, MASK } = require('../utils/crypto');
 const { writeAuditLog } = require('../services/auditService');
 const { sendSystemEmail } = require('../services/mailService');
+const cacheService = require('../redis/cacheService');
 const {
   loadRuntimeConfig,
   getClientPerformanceConfig,
@@ -50,21 +51,28 @@ const getAllSettings = asyncHandler(async (_req, res) => {
 
 const getSettings = asyncHandler(async (req, res) => {
   const type = validators.requiredString(req.params.type, 'type', { max: 80 }).toLowerCase();
-  const settings = await Settings.findOne({ type }).lean();
-  if (type === 'mail') {
-    const dbAccounts = Array.isArray(settings?.config) ? publicConfig(settings) : [];
-    const envAccount = getEnvMailAccount();
-    if (envAccount && !dbAccounts.some((item) => String(item.id) === 'env-primary')) {
-      const hasDefault = dbAccounts.some((item) => item.isDefault);
-      return res.json([...dbAccounts, { ...envAccount, isDefault: !hasDefault }]);
-    }
-    return res.json(dbAccounts);
+  if (['breaks', 'shifts', 'mail'].includes(type)) {
+    const cached = await cacheService.withCache(`settings:${type}`, 60, async () => {
+      const settings = await Settings.findOne({ type }).lean();
+      if (type === 'mail') {
+        const dbAccounts = Array.isArray(settings?.config) ? publicConfig(settings) : [];
+        const envAccount = getEnvMailAccount();
+        if (envAccount && !dbAccounts.some((item) => String(item.id) === 'env-primary')) {
+          const hasDefault = dbAccounts.some((item) => item.isDefault);
+          return [...dbAccounts, { ...envAccount, isDefault: !hasDefault }];
+        }
+        return dbAccounts;
+      }
+      return settings ? publicConfig(settings) : [];
+    });
+    return res.json(cached);
   }
+  const settings = await Settings.findOne({ type }).lean();
   if (type === 'runtime' && !settings) {
     const initialized = await loadRuntimeConfig();
     return res.json(transformSensitive(initialized, 'mask'));
   }
-  res.json(settings ? publicConfig(settings) : (type === 'breaks' || type === 'shifts' ? [] : {}));
+  res.json(settings ? publicConfig(settings) : {});
 });
 
 const getClientRuntimeSettings = asyncHandler(async (_req, res) => {
@@ -106,6 +114,7 @@ const updateSettings = asyncHandler(async (req, res) => {
     setCachedRuntimeConfig(payload);
     reloadWorkers().catch(() => {});
   }
+  await cacheService.del(`settings:${type}`);
   await writeAuditLog(req, 'settings.updated', 'Settings', settings._id, { type });
   res.json({ message: 'Settings updated successfully', config: publicConfig(settings) });
 });

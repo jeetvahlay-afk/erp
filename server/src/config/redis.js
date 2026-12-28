@@ -27,8 +27,8 @@ const getRedisOptions = (customOverrides = {}) => {
     enableReadyCheck: false,
     retryStrategy(times) {
       if (!active.enabled || env.nodeEnv === 'test') return null;
-      if (times > 1) return null; // Stop background retry loop if Redis server is offline
-      return 1000;
+      if (!env.isProduction && times > 1) return null; // Stop background retry loop if local Redis is offline
+      return Math.min(times * 500, 10000);
     },
     reconnectOnError(err) {
       const targetErrors = ['READONLY', 'ECONNRESET', 'ETIMEDOUT'];

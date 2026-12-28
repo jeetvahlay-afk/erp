@@ -31,9 +31,21 @@ const LiveWorkforceStatus = ({ onEditAttendance }) => {
 
   useEffect(() => {
     load();
-    const refresh = window.setInterval(load, 15000);
-    const ticker = window.setInterval(() => setClock(Date.now()), 1000);
-    return () => { window.clearInterval(refresh); window.clearInterval(ticker); };
+    const refresh = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') load();
+    }, 15000);
+    const ticker = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') setClock(Date.now());
+    }, 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(refresh);
+      window.clearInterval(ticker);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   const counts = useMemo(() => ({

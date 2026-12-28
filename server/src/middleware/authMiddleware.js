@@ -5,6 +5,9 @@ const env = require('../config/env');
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const { normalizeDataScope } = require('../utils/departmentScope');
+const { publishEvent, subscribeEvent } = require('../redis/pubsubService');
+
+const AUTH_INVALIDATE_CHANNEL = 'teamhub:auth:invalidate';
 
 const extractToken = (req) => {
   const authorization = req.get('authorization') || '';
@@ -15,6 +18,9 @@ const extractToken = (req) => {
 
 const roleCache = new Map();
 const ROLE_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const userAuthCache = new Map();
+const USER_AUTH_CACHE_TTL = 15 * 1000; // 15 seconds
+const USER_AUTH_CACHE_MAX = 2000;
 
 const getCachedRoleDataScope = async (roleName) => {
   const cached = roleCache.get(roleName);
@@ -27,14 +33,58 @@ const getCachedRoleDataScope = async (roleName) => {
   return dataScope;
 };
 
-const invalidateRoleCache = () => roleCache.clear();
+const clearLocalRoleCache = () => {
+  roleCache.clear();
+  userAuthCache.clear();
+};
+
+const clearLocalUserAuthCache = (userId) => {
+  if (!userId) {
+    userAuthCache.clear();
+    return;
+  }
+  userAuthCache.delete(String(userId));
+};
+
+subscribeEvent(AUTH_INVALIDATE_CHANNEL, ({ type, userId } = {}) => {
+  if (type === 'role') clearLocalRoleCache();
+  else clearLocalUserAuthCache(userId);
+}).catch(() => {});
+
+const invalidateRoleCache = () => {
+  clearLocalRoleCache();
+  publishEvent(AUTH_INVALIDATE_CHANNEL, { type: 'role' }).catch(() => {});
+};
+
+const invalidateUserAuthCache = (userId) => {
+  clearLocalUserAuthCache(userId);
+  publishEvent(AUTH_INVALIDATE_CHANNEL, { type: 'user', userId: userId ? String(userId) : null }).catch(() => {});
+};
+
+const getCachedAuthUser = async (userId) => {
+  const key = String(userId || '');
+  if (!key) return null;
+  const cached = userAuthCache.get(key);
+  if (cached && Date.now() - cached.timestamp < USER_AUTH_CACHE_TTL) {
+    return { ...cached.user };
+  }
+  const user = await User.findById(userId).select('+tokenVersion');
+  if (user) {
+    if (userAuthCache.size >= USER_AUTH_CACHE_MAX) {
+      const oldestKey = userAuthCache.keys().next().value;
+      if (oldestKey) userAuthCache.delete(oldestKey);
+    }
+    userAuthCache.set(key, { user, timestamp: Date.now() });
+  }
+  return user ? { ...user } : null;
+};
 
 const protect = asyncHandler(async (req, _res, next) => {
   const token = extractToken(req);
   if (!token) throw new AppError('Authentication is required', 401, 'AUTH_REQUIRED');
 
   const decoded = jwt.verify(token, env.jwtSecret, { issuer: 'teamhub-erp', audience: 'teamhub-web' });
-  const user = await User.findById(decoded.id).select('+tokenVersion');
+  const user = await getCachedAuthUser(decoded.id);
 
   if (!user || user.deletedAt) {
     throw new AppError('The account associated with this session no longer exists', 401, 'ACCOUNT_NOT_FOUND');
@@ -86,4 +136,4 @@ const authorizeAccess = ({ roles = [], permissions = [] } = {}) => (req, _res, n
   return next();
 };
 
-module.exports = { protect, authorize, authorizeAccess, extractToken, invalidateRoleCache };
+module.exports = { protect, authorize, authorizeAccess, extractToken, invalidateRoleCache, invalidateUserAuthCache };

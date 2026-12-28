@@ -1,4 +1,6 @@
 const http = require('http');
+const cluster = require('cluster');
+const os = require('os');
 const env = require('./config/env');
 const { connectDB, closeDB } = require('./config/db');
 const { loadRuntimeConfig } = require('./services/runtimeConfigService');
@@ -46,10 +48,37 @@ const shutdown = async (signal, exitCode = 0) => {
   process.exit(exitCode);
 };
 
+const isClusterEnabled = process.env.ENABLE_CLUSTER === 'true' && env.nodeEnv !== 'test';
+
 const start = async () => {
+  if (isClusterEnabled && cluster.isPrimary) {
+    const requestedWorkers = Number(process.env.CLUSTER_WORKERS);
+    const workerCount = Number.isInteger(requestedWorkers) && requestedWorkers > 0
+      ? requestedWorkers
+      : Math.max(2, Math.min(os.cpus().length, 4));
+
+    await connectDB();
+    await loadRuntimeConfig();
+    await initWorkers();
+
+    logger.info('ERP API primary starting cluster workers', { workers: workerCount, port: env.port });
+    for (let i = 0; i < workerCount; i += 1) {
+      cluster.fork();
+    }
+
+    cluster.on('exit', (worker, code, signal) => {
+      if (isShuttingDown) return;
+      logger.warn('Cluster worker exited; respawning', { pid: worker.process.pid, code, signal });
+      cluster.fork();
+    });
+    return;
+  }
+
   await connectDB();
   await loadRuntimeConfig();
-  await initWorkers();
+  if (!isClusterEnabled) {
+    await initWorkers();
+  }
   server = http.createServer(app);
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 66000;
