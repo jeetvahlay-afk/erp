@@ -1,12 +1,12 @@
 #!/usr/bin/env sh
 set -eu
 
-: "${MONGO_URI:?MONGO_URI is required}"
-: "${1:?Usage: ./scripts/restore.sh <backup-directory>}"
+: "${DATABASE_URL:?DATABASE_URL is required}"
+: "${1:?Usage: ./scripts/restore.sh <backup-dump-file>}"
 
-BACKUP_DIRECTORY="$1"
-if [ ! -d "$BACKUP_DIRECTORY" ]; then
-  echo "Backup directory not found: $BACKUP_DIRECTORY" >&2
+BACKUP_FILE="$1"
+if [ ! -f "$BACKUP_FILE" ]; then
+  echo "Backup file not found: $BACKUP_FILE" >&2
   exit 1
 fi
 
@@ -15,5 +15,5 @@ if [ "${CONFIRM_RESTORE:-}" != "RESTORE_TEAMHUB" ]; then
   exit 1
 fi
 
-mongorestore --uri="$MONGO_URI" --gzip --drop "$BACKUP_DIRECTORY"
-echo "Restore completed from: $BACKUP_DIRECTORY"
+pg_restore --clean --if-exists --no-owner --dbname="$DATABASE_URL" "$BACKUP_FILE"
+echo "Restore completed from: $BACKUP_FILE"

@@ -23,38 +23,32 @@ const getDepartments = asyncHandler(async (req, res) => {
   if (isDeptScoped && !hasAssignedDepartment(req.user)) {
     return res.json([]);
   }
-  const matchStage = isDeptScoped ? [{ $match: { name: departmentMatch(req.user.department) } }] : [];
-  const userLookupMatch = isDeptScoped
-    ? {
-        $expr: { $eq: [{ $toLower: { $trim: { input: { $ifNull: ['$department', ''] } } } }, { $toLower: '$$departmentName' }] },
-        deletedAt: null,
-        role: { $nin: EXCLUDED_DEPARTMENT_TARGET_ROLES },
-      }
-    : { $expr: { $eq: ['$department', '$$departmentName'] }, deletedAt: null };
+  const deptFilter = isDeptScoped ? { name: departmentMatch(req.user.department) } : {};
+  const userFilter = isDeptScoped
+    ? { deletedAt: null, role: { $nin: EXCLUDED_DEPARTMENT_TARGET_ROLES } }
+    : { deletedAt: null };
 
   const cacheKey = isDeptScoped
     ? `departments:dept:${String(req.user.department).trim().toLowerCase()}`
     : 'departments:all';
 
-  const departments = await cacheService.withCache(cacheKey, 60, async () =>
-    Department.aggregate([
-      ...matchStage,
-      { $sort: { createdAt: -1 } },
-      {
-        $lookup: {
-          from: 'users',
-          let: { departmentName: '$name' },
-          pipeline: [
-            { $match: userLookupMatch },
-            { $count: 'count' },
-          ],
-          as: 'headcount',
-        },
-      },
-      { $addFields: { employeeCount: { $ifNull: [{ $first: '$headcount.count' }, 0] } } },
-      { $project: { headcount: 0 } },
-    ])
-  );
+  const departments = await cacheService.withCache(cacheKey, 60, async () => {
+    const [deptList, userList] = await Promise.all([
+      Department.find(deptFilter).sort({ createdAt: -1 }).lean(),
+      User.find(userFilter).select('department').lean(),
+    ]);
+    const countsByDept = new Map();
+    for (const u of userList) {
+      const key = isDeptScoped
+        ? String(u.department || '').trim().toLowerCase()
+        : String(u.department || '');
+      countsByDept.set(key, (countsByDept.get(key) || 0) + 1);
+    }
+    return deptList.map((d) => {
+      const key = isDeptScoped ? String(d.name || '').trim().toLowerCase() : String(d.name || '');
+      return { ...d, employeeCount: countsByDept.get(key) || 0 };
+    });
+  });
   res.json(departments);
 });
 

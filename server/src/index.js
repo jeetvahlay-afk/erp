@@ -1,7 +1,6 @@
 const http = require('http');
-const mongoose = require('mongoose');
 const env = require('./config/env');
-const connectDB = require('./config/db');
+const { connectDB, closeDB } = require('./config/db');
 const { loadRuntimeConfig } = require('./services/runtimeConfigService');
 const { closeRedis } = require('./config/redis');
 const { initWorkers, closeWorkers } = require('./workers');
@@ -38,11 +37,9 @@ const shutdown = async (signal, exitCode = 0) => {
   }
 
   try {
-    if (mongoose.connection.readyState !== 0) {
-      await mongoose.connection.close(false);
-    }
+    await closeDB();
   } catch (err) {
-    logger.error('Error closing MongoDB connection during shutdown', { error: err.message });
+    logger.warn('Error closing PostgreSQL connection during shutdown', { error: err.message });
   }
 
   clearTimeout(forceExit);

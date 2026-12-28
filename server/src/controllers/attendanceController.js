@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const { isValidId } = require('../db/helpers');
 const Attendance = require('../models/Attendance');
 const BreakLog = require('../models/BreakLog');
 const User = require('../models/User');
@@ -853,7 +853,7 @@ const manualUpdateAttendance = asyncHandler(async (req, res) => {
   validators.ensure(date, 'Date is required', 'date');
 
   let targetUser = null;
-  if (mongoose.isValidObjectId(userIdentifier)) {
+  if (isValidId(userIdentifier)) {
     targetUser = await User.findById(userIdentifier);
   }
   if (!targetUser) {
@@ -870,7 +870,7 @@ const manualUpdateAttendance = asyncHandler(async (req, res) => {
   }
 
   // Trainee candidates from RecruitmentManagement
-  if (!targetUser && mongoose.isValidObjectId(userIdentifier)) {
+  if (!targetUser && isValidId(userIdentifier)) {
     const candidate = await RecruitmentManagement.findById(userIdentifier);
     if (candidate) {
       if (isSelfScopedUser(req.user) || (isDepartmentScopedUser(req.user) && !isSameDepartment(candidate.department, req.user.department))) {
@@ -1018,7 +1018,7 @@ const manualUpdateAttendance = asyncHandler(async (req, res) => {
 const getUserAttendance = asyncHandler(async (req, res) => {
   let targetUserId = req.params.userId;
   let targetUserDoc = null;
-  if (!mongoose.isValidObjectId(targetUserId)) {
+  if (!isValidId(targetUserId)) {
     targetUserDoc = await User.findOne({ employeeId: targetUserId, deletedAt: null }).select('_id department role');
     if (targetUserDoc) {
       targetUserId = targetUserDoc._id;

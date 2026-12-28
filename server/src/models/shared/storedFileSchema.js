@@ -1,5 +1,8 @@
-const mongoose = require('mongoose');
 const path = require('path');
+const { eq } = require('drizzle-orm');
+const { getDb } = require('../../config/db');
+const { storedFiles } = require('../../db/schema');
+const { generateId } = require('../../db/helpers');
 
 const MIME_BY_EXT = new Map([
   ['.pdf', 'application/pdf'],
@@ -12,17 +15,6 @@ const MIME_BY_EXT = new Map([
   ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
   ['.rtf', 'application/rtf'],
 ]);
-
-const storedFileSchema = new mongoose.Schema(
-  {
-    data: { type: Buffer, select: false },
-    mimeType: { type: String, trim: true, maxlength: 150, default: 'application/octet-stream' },
-    originalName: { type: String, trim: true, maxlength: 255, default: '' },
-    size: { type: Number, min: 0, default: 0 },
-    uploadedAt: { type: Date, default: Date.now },
-  },
-  { _id: false }
-);
 
 const inferMimeType = (filename, fallback = 'application/octet-stream') => {
   const ext = path.extname(String(filename || '')).toLowerCase();
@@ -40,6 +32,41 @@ const toStoredFile = (file) => {
   };
 };
 
+const saveStoredFile = async (file) => {
+  const parsed = toStoredFile(file);
+  if (!parsed) return null;
+  const db = getDb();
+  const id = generateId();
+  await db.insert(storedFiles).values({
+    id,
+    data: parsed.data,
+    mimeType: parsed.mimeType,
+    originalName: parsed.originalName,
+    size: parsed.size,
+    uploadedAt: parsed.uploadedAt,
+  });
+  return {
+    storageFileId: id,
+    mimeType: parsed.mimeType,
+    originalName: parsed.originalName,
+    size: parsed.size,
+    uploadedAt: parsed.uploadedAt,
+  };
+};
+
+const getStoredFileBuffer = async (storageFileId) => {
+  if (!storageFileId) return null;
+  const db = getDb();
+  const [row] = await db.select().from(storedFiles).where(eq(storedFiles.id, String(storageFileId))).limit(1);
+  return row ? row.data : null;
+};
+
+const deleteStoredFile = async (storageFileId) => {
+  if (!storageFileId) return;
+  const db = getDb();
+  await db.delete(storedFiles).where(eq(storedFiles.id, String(storageFileId)));
+};
+
 const toBuffer = (value) => {
   if (!value) return null;
   if (Buffer.isBuffer(value)) return value;
@@ -47,18 +74,21 @@ const toBuffer = (value) => {
   if (value.buffer && ArrayBuffer.isView(value.buffer)) {
     return Buffer.from(value.buffer.buffer, value.buffer.byteOffset, value.buffer.byteLength);
   }
-  if (value._bsontype === 'Binary' && value.buffer) {
-    return Buffer.from(value.buffer);
-  }
   if (value.type === 'Buffer' && Array.isArray(value.data)) return Buffer.from(value.data);
-  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer || Array.isArray(value) || typeof value === 'string') {
+  if (typeof value === 'string') {
+    return Buffer.from(value, 'base64');
+  }
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer || Array.isArray(value)) {
     return Buffer.from(value);
   }
   return null;
 };
 
-const sendStoredFile = (res, storedFile, { disposition = 'inline', fallbackName = 'document' } = {}) => {
-  const buf = toBuffer(storedFile?.data);
+const sendStoredFile = async (res, storedFile, { disposition = 'inline', fallbackName = 'document' } = {}) => {
+  let buf = toBuffer(storedFile?.data);
+  if ((!buf || !buf.length) && storedFile?.storageFileId) {
+    buf = toBuffer(await getStoredFileBuffer(storedFile.storageFileId));
+  }
   if (!buf || !buf.length) return false;
   const filename = String(storedFile.originalName || storedFile.fileName || storedFile.name || fallbackName)
     .replace(/[\r\n"]/g, '_')
@@ -71,9 +101,11 @@ const sendStoredFile = (res, storedFile, { disposition = 'inline', fallbackName 
 };
 
 module.exports = {
-  storedFileSchema,
   inferMimeType,
   toStoredFile,
+  saveStoredFile,
+  getStoredFileBuffer,
+  deleteStoredFile,
   toBuffer,
   sendStoredFile,
 };

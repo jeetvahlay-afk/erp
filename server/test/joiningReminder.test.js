@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 const Settings = require('../src/models/Settings');
 const Task = require('../src/models/Task');
 const Notification = require('../src/models/Notification');
@@ -65,20 +65,20 @@ test('getTomorrowJoiningReminder returns formatted times for both today and tomo
 });
 
 test('getHrPendingMilestones returns open 8-day/90-day tasks and skips completed ones', async (t) => {
-  const hrUserId = new mongoose.Types.ObjectId();
+  const hrUserId = generateId();
 
-  const candId = new mongoose.Types.ObjectId();
-  const empId = new mongoose.Types.ObjectId();
+  const candId = generateId();
+  const empId = generateId();
 
   t.mock.method(Task, 'find', () => mockChain([
     {
-      _id: new mongoose.Types.ObjectId(),
+      _id: generateId(),
       title: 'Review 8-Day Training: Aarav Patel (8-Day Test)',
       description: `Review at: /interview/${candId}?action=probation-decision`,
       status: 'in progress',
     },
     {
-      _id: new mongoose.Types.ObjectId(),
+      _id: generateId(),
       title: 'Review 90-Day Probation: Trainee TenMin',
       status: 'completed',
     },
@@ -86,11 +86,11 @@ test('getHrPendingMilestones returns open 8-day/90-day tasks and skips completed
 
   t.mock.method(Notification, 'find', () => mockChain([
     {
-      _id: new mongoose.Types.ObjectId(),
+      _id: generateId(),
       metadata: { category: 'probation_official_check', employeeName: 'Trainee TenMin' },
     },
     {
-      _id: new mongoose.Types.ObjectId(),
+      _id: generateId(),
       link: `/employee/${empId}?action=official-conversion`,
       metadata: { category: 'probation_official_check', employeeName: 'Sisodiya Jeet', userId: empId },
     },
@@ -115,7 +115,7 @@ test('getTomorrowJoiningReminders endpoint returns joining slots and milestones 
   }));
   t.mock.method(Task, 'find', () => mockChain([
     {
-      _id: new mongoose.Types.ObjectId(),
+      _id: generateId(),
       title: 'Review 8-Day Training: Aarav Patel (8-Day Test)',
       status: 'pending',
     },
@@ -124,7 +124,7 @@ test('getTomorrowJoiningReminders endpoint returns joining slots and milestones 
 
   const nonHrPayload = await new Promise((resolve, reject) => {
     notificationController.getTomorrowJoiningReminders(
-      { user: { _id: new mongoose.Types.ObjectId(), role: 'user', department: 'Engineering' } },
+      { user: { _id: generateId(), role: 'user', department: 'Engineering' } },
       { json: (data) => resolve(data) },
       reject,
     );
@@ -134,7 +134,7 @@ test('getTomorrowJoiningReminders endpoint returns joining slots and milestones 
 
   const hrPayload = await new Promise((resolve, reject) => {
     notificationController.getTomorrowJoiningReminders(
-      { user: { _id: new mongoose.Types.ObjectId(), role: 'user', department: 'Human Resource' } },
+      { user: { _id: generateId(), role: 'user', department: 'Human Resource' } },
       { json: (data) => resolve(data) },
       reject,
     );

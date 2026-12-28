@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const mongoose = require('mongoose');
+const { isValidId } = require('../db/helpers');
 const env = require('../config/env');
 const AssessmentCandidate = require('../models/AssessmentCandidate');
 const Interview = require('../models/Interview');
@@ -1406,7 +1406,7 @@ const adminResetCandidatePassword = async (req, res, next) => {
     }
 
     const orQueries = [];
-    if (candidateId && mongoose.isValidObjectId(candidateId)) {
+    if (candidateId && isValidId(candidateId)) {
       orQueries.push({ interviewId: candidateId }, { _id: candidateId });
     }
     if (email) {
@@ -1426,7 +1426,7 @@ const adminResetCandidatePassword = async (req, res, next) => {
 
     if (!candidate) {
       let rec = null;
-      if (candidateId && mongoose.isValidObjectId(candidateId)) {
+      if (candidateId && isValidId(candidateId)) {
         rec = await Interview.findById(candidateId).lean();
       }
       if (!rec && email) {

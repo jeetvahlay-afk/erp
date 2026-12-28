@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 const Attendance = require('../src/models/Attendance');
 
 test('Attendance model: respects manual status override without recalculation overwriting it', async () => {
-  const dummyUser = new mongoose.Types.ObjectId();
+  const dummyUser = generateId();
   const today = new Date('2026-11-22T00:00:00.000Z');
 
   // Admin marks employee as Present manually, even if total hours would otherwise be below 7

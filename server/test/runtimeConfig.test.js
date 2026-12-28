@@ -1,10 +1,11 @@
 process.env.NODE_ENV = process.env.NODE_ENV || 'test';
-process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/teamhub_test';
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/teamhub_test';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-with-at-least-32-chars';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
+const dbConfig = require('../src/config/db');
 
 const Settings = require('../src/models/Settings');
 const AuditLog = require('../src/models/AuditLog');
@@ -45,19 +46,12 @@ const invokeHandler = (handler, req) =>
   });
 
 const withConnectedMongoose = async (t, fn) => {
-  const originalDesc = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
-  Object.defineProperty(mongoose.connection, 'readyState', {
-    configurable: true,
-    get: () => 1,
-  });
+  const pool = dbConfig.getPool();
+  const mockQuery = t.mock.method(pool, 'query', async () => ({ rows: [{ '?column?': 1 }] }));
   try {
     return await fn(t);
   } finally {
-    if (originalDesc) {
-      Object.defineProperty(mongoose.connection, 'readyState', originalDesc);
-    } else {
-      delete mongoose.connection.readyState;
-    }
+    mockQuery.mock.restore();
   }
 };
 
@@ -193,7 +187,7 @@ test('settingsController.updateSettings preserves masked Redis secrets and updat
   );
 
   t.mock.method(Settings, 'findOne', async () => ({
-    _id: new mongoose.Types.ObjectId(),
+    _id: generateId(),
     type: 'runtime',
     config: existingEncrypted,
   }));
@@ -202,7 +196,7 @@ test('settingsController.updateSettings preserves masked Redis secrets and updat
   t.mock.method(Settings, 'findOneAndUpdate', async (_filter, update) => {
     savedEncrypted = update.$set.config;
     return {
-      _id: new mongoose.Types.ObjectId(),
+      _id: generateId(),
       type: 'runtime',
       config: savedEncrypted,
     };
@@ -211,7 +205,7 @@ test('settingsController.updateSettings preserves masked Redis secrets and updat
 
   const { statusCode, body } = await invokeHandler(settingsController.updateSettings, {
     params: { type: 'runtime' },
-    user: { _id: new mongoose.Types.ObjectId() },
+    user: { _id: generateId() },
     ip: '127.0.0.1',
     get: () => 'test-agent',
     body: {
@@ -249,7 +243,7 @@ test('settingsController.updateSettings preserves masked Redis secrets and updat
 });
 
 test('authController.loginUser returns token and csrfToken alongside cookies for cross-origin sessions', async (t) => {
-  const userId = new mongoose.Types.ObjectId();
+  const userId = generateId();
   const fakeUser = {
     _id: userId,
     name: 'Test Employee',

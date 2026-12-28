@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 
 process.env.NODE_ENV = 'test';
-process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/teamhub_test';
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/teamhub_test';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-with-at-least-thirty-two-characters';
 
 const Attendance = require('../src/models/Attendance');
@@ -20,7 +20,7 @@ test('Attendance model: 3rd late penalty cuts 4.5 hours and sets status to Half 
   const logoutTime = new Date('2026-11-21T18:30:00Z'); // 9 hours gross
 
   const attendance = new Attendance({
-    user: new mongoose.Types.ObjectId(),
+    user: generateId(),
     date: new Date('2026-11-21T00:00:00Z'),
     loginTime,
     logoutTime,
@@ -42,7 +42,7 @@ test('Attendance model: standard late check-in without 3rd-late penalty keeps st
   const logoutTime = new Date('2026-11-21T18:30:00Z'); // 9 hours gross
 
   const attendance = new Attendance({
-    user: new mongoose.Types.ObjectId(),
+    user: generateId(),
     date: new Date('2026-11-21T00:00:00Z'),
     loginTime,
     logoutTime,
@@ -64,7 +64,7 @@ test('Attendance model: preserves lateReason and lateReasonSubmittedAt', async (
   const submittedAt = new Date('2026-11-21T09:45:10Z');
 
   const attendance = new Attendance({
-    user: new mongoose.Types.ObjectId(),
+    user: generateId(),
     date: new Date('2026-11-21T00:00:00Z'),
     loginTime,
     isLateCheckIn: true,
@@ -107,7 +107,7 @@ test('Attendance model: checking out under 7.5 hours sets isEarlyCheckout withou
   const logoutTime = new Date('2026-11-21T15:30:00Z'); // 6 hours
 
   const earlyRecord = new Attendance({
-    user: new mongoose.Types.ObjectId(),
+    user: generateId(),
     date: new Date('2026-11-21T00:00:00Z'),
     loginTime,
     logoutTime,
@@ -119,7 +119,7 @@ test('Attendance model: checking out under 7.5 hours sets isEarlyCheckout withou
   assert.equal(earlyRecord.status, 'Present');
 
   const fullRecord = new Attendance({
-    user: new mongoose.Types.ObjectId(),
+    user: generateId(),
     date: new Date('2026-11-22T00:00:00Z'),
     loginTime: new Date('2026-11-22T09:30:00Z'),
     logoutTime: new Date('2026-11-22T17:00:00Z'), // exactly 7.5 hours
@@ -132,7 +132,7 @@ test('Attendance model: checking out under 7.5 hours sets isEarlyCheckout withou
 });
 
 test('getShiftStatus reports isEarlyCheckout true when shift completed under 7.5 hours', async (t) => {
-  const userId = new mongoose.Types.ObjectId();
+  const userId = generateId();
   const loginTime = new Date(Date.now() - 4 * 3600000);
   const logoutTime = new Date(Date.now() - 1 * 3600000); // 3 hours worked
 
@@ -140,7 +140,7 @@ test('getShiftStatus reports isEarlyCheckout true when shift completed under 7.5
     lean: async () => ({ config: [] }),
   }));
   t.mock.method(Attendance, 'findOne', async () => ({
-    _id: new mongoose.Types.ObjectId(),
+    _id: generateId(),
     user: userId,
     loginTime,
     logoutTime,
@@ -164,11 +164,11 @@ test('getShiftStatus reports isEarlyCheckout true when shift completed under 7.5
 });
 
 test('punchInOut requires earlyCheckoutReason when checking out under 7.5 hours and saves it when provided', async (t) => {
-  const userId = new mongoose.Types.ObjectId();
+  const userId = generateId();
   const loginTime = new Date(Date.now() - 3 * 3600000);
   let savedRecord = false;
   const mockRecord = {
-    _id: new mongoose.Types.ObjectId(),
+    _id: generateId(),
     user: userId,
     loginTime,
     logoutTime: null,

@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const mongoose = require('mongoose');
+const { isValidId } = require('../db/helpers');
 const User = require('../models/User');
 const Role = require('../models/Role');
 const RecruitmentManagement = require('../models/RecruitmentManagement');
@@ -100,7 +100,7 @@ const buildInitialsAvatarSvg = (name = 'User') => {
 const getUserAvatar = asyncHandler(async (req, res) => {
   const targetId = req.params.id;
   let user = null;
-  if (mongoose.isValidObjectId(targetId)) {
+  if (isValidId(targetId)) {
     user = await User.findOne({ _id: targetId, deletedAt: null }).select('name profileImage').lean();
   }
   if (!user) {
@@ -479,7 +479,7 @@ const updateUser = asyncHandler(async (req, res) => {
 const getUserById = asyncHandler(async (req, res) => {
   const targetId = req.params.id;
   let user = null;
-  if (mongoose.isValidObjectId(targetId)) {
+  if (isValidId(targetId)) {
     user = await User.findOne({ _id: targetId, deletedAt: null }).lean();
   }
   if (!user) {

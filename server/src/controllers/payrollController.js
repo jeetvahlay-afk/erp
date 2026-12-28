@@ -230,11 +230,7 @@ const generatePayrollBatch = asyncHandler(async (req, res) => {
   const [structures, existingPayrolls, latestSlips, candidates, leaves, letterheadDoc] = await Promise.all([
     SalaryStructure.find({ user: { $in: activeUserIds } }).lean(),
     Payroll.find({ month, user: { $in: activeUserIds } }).select('user').lean(),
-    Payroll.aggregate([
-      { $match: { user: { $in: activeUserIds } } },
-      { $sort: { month: -1, createdAt: -1 } },
-      { $group: { _id: '$user', doc: { $first: '$$ROOT' } } },
-    ]),
+    Payroll.find({ user: { $in: activeUserIds } }).sort({ month: -1, createdAt: -1 }).lean(),
     candidateIds.length
       ? RecruitmentManagement.find({ _id: { $in: candidateIds } }).select('_id branch salaryStructure').lean()
       : [],
@@ -251,7 +247,11 @@ const generatePayrollBatch = asyncHandler(async (req, res) => {
 
   const structureByUser = new Map(structures.map((item) => [String(item.user), item]));
   const existingUserIds = new Set(existingPayrolls.map((item) => String(item.user)));
-  const slipByUser = new Map(latestSlips.map((entry) => [String(entry._id), entry.doc]));
+  const slipByUser = new Map();
+  for (const slip of latestSlips) {
+    const uid = String(slip.user);
+    if (!slipByUser.has(uid)) slipByUser.set(uid, slip);
+  }
   const candidateById = new Map(candidates.map((c) => [String(c._id), c]));
   const userById = new Map(activeUsers.map((u) => [String(u._id), u]));
 

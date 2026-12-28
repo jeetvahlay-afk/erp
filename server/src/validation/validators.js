@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const { isValidId } = require('../db/helpers');
 const AppError = require('../utils/AppError');
 
 const ensure = (condition, message, field) => {
@@ -33,11 +33,11 @@ const password = (value) => {
 };
 
 const objectId = (value, field = 'id') => {
-  ensure(mongoose.isValidObjectId(value), `Invalid ${field}`, field);
+  ensure(isValidId(value), `Invalid ${field}`, field);
   return value;
 };
 
-const isObjectId = (value) => mongoose.isValidObjectId(value);
+const isObjectId = (value) => isValidId(value);
 
 const enumValue = (value, allowed, field) => {
   ensure(allowed.includes(value), `${field} must be one of: ${allowed.join(', ')}`, field);

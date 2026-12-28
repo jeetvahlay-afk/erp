@@ -1,7 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const mongoose = require('mongoose');
+const { isValidId } = require('../db/helpers');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
@@ -128,10 +128,10 @@ const getAllAgreements = asyncHandler(async (req, res) => {
   const andClauses = [];
 
   if (candidateId) {
-    if (mongoose.isValidObjectId(candidateId)) {
+    if (isValidId(candidateId)) {
       const candidateRecord = await RecruitmentManagement.findById(candidateId).lean();
       const matchConditions = [
-        { candidate: new mongoose.Types.ObjectId(candidateId) },
+        { candidate: String(candidateId) },
         { candidateId: candidateId },
         { 'fields.candidateId': candidateId },
       ];
@@ -143,7 +143,7 @@ const getAllAgreements = asyncHandler(async (req, res) => {
         }
         if (candidateRecord.convertedUserId) {
           matchConditions.push({
-            employee: new mongoose.Types.ObjectId(candidateRecord.convertedUserId),
+            employee: String(candidateRecord.convertedUserId),
           });
         }
         if (candidateRecord.candidateName) {
@@ -159,10 +159,10 @@ const getAllAgreements = asyncHandler(async (req, res) => {
   }
 
   if (employeeId) {
-    if (mongoose.isValidObjectId(employeeId)) {
+    if (isValidId(employeeId)) {
       const empRecord = await User.findById(employeeId).lean();
       const matchConditions = [
-        { employee: new mongoose.Types.ObjectId(employeeId) },
+        { employee: String(employeeId) },
         { employeeId: employeeId },
         { 'fields.employeeId': employeeId },
       ];
@@ -185,7 +185,7 @@ const getAllAgreements = asyncHandler(async (req, res) => {
         }).lean();
         if (linkedCand) {
           matchConditions.push({
-            candidate: new mongoose.Types.ObjectId(linkedCand._id),
+            candidate: String(linkedCand._id),
           });
         }
       }

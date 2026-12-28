@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const { checkDBHealth } = require('../config/db');
 const Settings = require('../models/Settings');
 const env = require('../config/env');
 const { transformSensitive } = require('../utils/crypto');
@@ -54,7 +54,7 @@ const normalizeRuntimeConfig = (raw = {}) => {
 };
 
 const loadRuntimeConfig = async () => {
-  if (mongoose.connection.readyState !== 1) {
+  if ((await checkDBHealth()) !== 'connected') {
     return cachedConfig;
   }
   try {
@@ -82,7 +82,7 @@ const loadRuntimeConfig = async () => {
 const getRuntimeConfig = () => cachedConfig;
 
 const getClientPerformanceConfig = async () => {
-  if (!hasLoadedFromDb && mongoose.connection.readyState === 1) {
+  if (!hasLoadedFromDb && (await checkDBHealth()) === 'connected') {
     await loadRuntimeConfig();
   }
   return cachedConfig.performance;

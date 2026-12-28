@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 const {
   checkTrainingDay8Milestones,
   checkProbation3MonthMilestones,
@@ -34,11 +34,11 @@ test('candidate conversion credits 8 training days on probation employee record'
   t.mock.method(Role, 'findOne', async () => ({ allowedRoutes: [], permissions: [] }));
   t.mock.method(User, 'create', async (doc) => {
     createdPayload = doc;
-    return { _id: new mongoose.Types.ObjectId(), ...doc };
+    return { _id: generateId(), ...doc };
   });
 
   const dummyCandidate = {
-    _id: new mongoose.Types.ObjectId(),
+    _id: generateId(),
     candidateName: 'Aarav Sharma',
     candidatePost: 'Fullstack Developer',
     department: 'Engineering',
@@ -56,7 +56,7 @@ test('candidate conversion credits 8 training days on probation employee record'
 });
 
 test('checkProbation3MonthMilestones counts the 8 training days toward the 90-day probation target', async (t) => {
-  const empId = new mongoose.Types.ObjectId();
+  const empId = generateId();
   const eightyTwoDaysAgo = new Date(Date.now() - 82 * 24 * 60 * 60 * 1000);
   let saved = false;
 
@@ -101,9 +101,9 @@ test('checkProbation3MonthMilestones counts the 8 training days toward the 90-da
 });
 
 test('checkSixMonthReportMilestones creates HR task at 6 months (180 days) and skips before 180 days', async (t) => {
-  const emp6mId = new mongoose.Types.ObjectId();
-  const emp3mId = new mongoose.Types.ObjectId();
-  const hrId = new mongoose.Types.ObjectId();
+  const emp6mId = generateId();
+  const emp3mId = generateId();
+  const hrId = generateId();
   const sixMonthsAgo = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
   const threeMonthsAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
   const createdTasks = [];
@@ -156,9 +156,9 @@ test('checkSixMonthReportMilestones creates HR task at 6 months (180 days) and s
 });
 
 test('checkTrainingDay8Milestones notifies HR & department head and creates task with exact message', async (t) => {
-  const candidateId = new mongoose.Types.ObjectId();
-  const hrId = new mongoose.Types.ObjectId();
-  const deptHeadId = new mongoose.Types.ObjectId();
+  const candidateId = generateId();
+  const hrId = generateId();
+  const deptHeadId = generateId();
   const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
   const createdTasks = [];
   const createdNotificationBatches = [];
@@ -230,8 +230,8 @@ test('checkTrainingDay8Milestones notifies HR & department head and creates task
 });
 
 test('decideProbation extend grants 2nd chance with extra days and reason (even from Rejected status)', async (t) => {
-  const candidateId = new mongoose.Types.ObjectId();
-  const actorId = new mongoose.Types.ObjectId();
+  const candidateId = generateId();
+  const actorId = generateId();
   let savedCandidate = false;
   let updatedTraineeQuery = null;
   let updatedTraineeSet = null;
@@ -249,7 +249,7 @@ test('decideProbation extend grants 2nd chance with extra days and reason (even 
     trainingDay8NotifiedAt: new Date(),
     trainingExtensions: [],
     stageNotes: { rejected: 'Needs stronger pitch' },
-    convertedUserId: new mongoose.Types.ObjectId(),
+    convertedUserId: generateId(),
     async save() { savedCandidate = true; },
   };
 
@@ -329,8 +329,8 @@ test('decideProbation extend grants 2nd chance with extra days and reason (even 
 });
 
 test('checkTrainingDay8Milestones waits until extended trainingDurationDays elapse', async (t) => {
-  const candidateId = new mongoose.Types.ObjectId();
-  const hrId = new mongoose.Types.ObjectId();
+  const candidateId = generateId();
+  const hrId = generateId();
   const nineDaysAgo = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000);
   const createdTasks = [];
   let saved = false;
@@ -374,14 +374,14 @@ test('checkTrainingDay8Milestones waits until extended trainingDurationDays elap
 });
 
 test('getHrPendingMilestones formats extended training day counts cleanly', async (t) => {
-  const userId = new mongoose.Types.ObjectId();
-  const candidateId = new mongoose.Types.ObjectId();
+  const userId = generateId();
+  const candidateId = generateId();
   t.mock.method(Task, 'find', () => ({
     select: () => ({
       sort: () => ({
         lean: async () => [
           {
-            _id: new mongoose.Types.ObjectId(),
+            _id: generateId(),
             title: 'Review 12-Day Training: Priya Nair',
             description: `Review at /interview/${candidateId}?action=probation-decision`,
             status: 'pending',

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 
 const PersonalReminder = require('../src/models/PersonalReminder');
 const reminderController = require('../src/controllers/reminderController');
@@ -33,11 +33,11 @@ const invokeController = (handler, req) =>
   });
 
 test('createReminder saves reminder with required reason, date/time, and optional blank description', async (t) => {
-  const userId = new mongoose.Types.ObjectId();
+  const userId = generateId();
   let createdPayload = null;
   t.mock.method(PersonalReminder, 'create', async (doc) => {
     createdPayload = doc;
-    return { _id: new mongoose.Types.ObjectId(), ...doc };
+    return { _id: generateId(), ...doc };
   });
 
   const res = await invokeController(reminderController.createReminder, {
@@ -62,7 +62,7 @@ test('createReminder saves reminder with required reason, date/time, and optiona
 test('createReminder rejects missing or blank reason', async () => {
   await assert.rejects(
     invokeController(reminderController.createReminder, {
-      user: { _id: new mongoose.Types.ObjectId() },
+      user: { _id: generateId() },
       body: { remindAt: '2026-12-04T09:00:00.000Z', reason: '   ' },
     }),
     { statusCode: 400 }
@@ -72,7 +72,7 @@ test('createReminder rejects missing or blank reason', async () => {
 test('createReminder rejects invalid remindAt values', async () => {
   await assert.rejects(
     invokeController(reminderController.createReminder, {
-      user: { _id: new mongoose.Types.ObjectId() },
+      user: { _id: generateId() },
       body: { remindAt: 'not-a-real-date', reason: 'Follow up' },
     }),
     { statusCode: 400 }
@@ -80,7 +80,7 @@ test('createReminder rejects invalid remindAt values', async () => {
 });
 
 test('getDueReminders filters strictly by req.user._id and pending status', async (t) => {
-  const userId = new mongoose.Types.ObjectId();
+  const userId = generateId();
   let capturedQuery = null;
 
   t.mock.method(PersonalReminder, 'find', (query) => {
@@ -88,7 +88,7 @@ test('getDueReminders filters strictly by req.user._id and pending status', asyn
     return {
       sort: () => ({
         limit: () => ({
-          lean: async () => [{ _id: new mongoose.Types.ObjectId(), user: userId, description: 'Call client', status: 'pending' }],
+          lean: async () => [{ _id: generateId(), user: userId, description: 'Call client', status: 'pending' }],
         }),
       }),
     };
@@ -107,8 +107,8 @@ test('getDueReminders filters strictly by req.user._id and pending status', asyn
 });
 
 test('dismissReminder returns 404 if reminder does not belong to current user', async (t) => {
-  const userId = new mongoose.Types.ObjectId();
-  const reminderId = new mongoose.Types.ObjectId();
+  const userId = generateId();
+  const reminderId = generateId();
   let capturedFilter = null;
 
   t.mock.method(PersonalReminder, 'findOneAndUpdate', (filter) => {
@@ -129,8 +129,8 @@ test('dismissReminder returns 404 if reminder does not belong to current user', 
 });
 
 test('snoozeReminder and deleteReminder enforce ownership', async (t) => {
-  const userId = new mongoose.Types.ObjectId();
-  const reminderId = new mongoose.Types.ObjectId();
+  const userId = generateId();
+  const reminderId = generateId();
 
   t.mock.method(PersonalReminder, 'findOneAndUpdate', (_filter, update) => ({
     lean: async () => ({ _id: reminderId, user: userId, ...update.$set }),

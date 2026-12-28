@@ -1,10 +1,10 @@
 process.env.NODE_ENV = process.env.NODE_ENV || 'test';
-process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/teamhub_test';
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/teamhub_test';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-with-at-least-32-chars';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 const bcrypt = require('bcryptjs');
 
 const {
@@ -45,7 +45,7 @@ const invokeHandler = (handler, req) =>
   });
 
 test('hasCandidateSignedPreJoiningAgreement checks signed agreements and pre-joining completion', async (t) => {
-  const candId = new mongoose.Types.ObjectId();
+  const candId = generateId();
 
   t.mock.method(Agreement, 'find', () => ({
     select: () => ({
@@ -78,11 +78,11 @@ test('ensureTraineeUserForCandidate creates Intern trainee user with assessment 
   t.mock.method(Role, 'findOne', async () => ({ allowedRoutes: ['/dashboard/employee', '/attendance'], permissions: [] }));
   t.mock.method(User, 'create', async (doc) => {
     createdDoc = doc;
-    return { _id: new mongoose.Types.ObjectId(), ...doc };
+    return { _id: generateId(), ...doc };
   });
 
   const candidate = {
-    _id: new mongoose.Types.ObjectId(),
+    _id: generateId(),
     candidateName: 'Priya Patel',
     email: 'priya@example.com',
     phoneNumber: '9876543210',
@@ -101,8 +101,8 @@ test('ensureTraineeUserForCandidate creates Intern trainee user with assessment 
 });
 
 test('loginUser allows trainee in 8-day training with Assessment ID and Password after signing agreement', async (t) => {
-  const candId = new mongoose.Types.ObjectId();
-  const userId = new mongoose.Types.ObjectId();
+  const candId = generateId();
+  const userId = generateId();
   const hashedPassword = await bcrypt.hash('AssessPass@123', 4);
   let savedCandidate = false;
 
@@ -159,7 +159,7 @@ test('loginUser allows trainee in 8-day training with Assessment ID and Password
     }),
   }));
   t.mock.method(AssessmentCandidate, 'find', () => ({
-    sort: async () => [{ _id: new mongoose.Types.ObjectId(), candidateCode: 'VAH202601', email: 'rohan@example.com', password: hashedPassword, interviewId: candId }],
+    sort: async () => [{ _id: generateId(), candidateCode: 'VAH202601', email: 'rohan@example.com', password: hashedPassword, interviewId: candId }],
   }));
   t.mock.method(RecruitmentManagement, 'findOne', () => ({
     sort: async () => mockRecruitment,
@@ -181,12 +181,12 @@ test('loginUser allows trainee in 8-day training with Assessment ID and Password
 });
 
 test('loginUser blocks candidate from ERP login if pre-joining agreement is not signed', async (t) => {
-  const candId = new mongoose.Types.ObjectId();
+  const candId = generateId();
   const hashedPassword = await bcrypt.hash('AssessPass@123', 4);
 
   t.mock.method(User, 'findOne', () => ({ select: async () => null }));
   t.mock.method(AssessmentCandidate, 'find', () => ({
-    sort: async () => [{ _id: new mongoose.Types.ObjectId(), candidateCode: 'VAH202602', password: hashedPassword, interviewId: candId }],
+    sort: async () => [{ _id: generateId(), candidateCode: 'VAH202602', password: hashedPassword, interviewId: candId }],
   }));
   t.mock.method(RecruitmentManagement, 'findOne', () => ({
     sort: async () => ({
@@ -207,7 +207,7 @@ test('loginUser blocks candidate from ERP login if pre-joining agreement is not 
 });
 
 test('updateInterview blocks moving candidate into Training without signed pre-joining agreement', async (t) => {
-  const candId = new mongoose.Types.ObjectId();
+  const candId = generateId();
   t.mock.method(Interview, 'findById', async () => ({
     _id: candId,
     stage: 'Interview Candidate Updates',
@@ -224,16 +224,16 @@ test('updateInterview blocks moving candidate into Training without signed pre-j
       invokeHandler(interviewController.updateInterview, {
         params: { id: String(candId) },
         body: { stage: 'Training Candidates', status: 'In Training' },
-        user: { _id: new mongoose.Types.ObjectId(), role: 'admin', name: 'Admin' },
+        user: { _id: generateId(), role: 'admin', name: 'Admin' },
       }),
     (err) => err.code === 'PRE_JOINING_AGREEMENT_REQUIRED' && err.statusCode === 400,
   );
 });
 
 test('signAgreement automatically enters candidate into 8-day Training and provisions trainee user', async (t) => {
-  const agId = new mongoose.Types.ObjectId();
-  const candId = new mongoose.Types.ObjectId();
-  const userId = new mongoose.Types.ObjectId();
+  const agId = generateId();
+  const candId = generateId();
+  const userId = generateId();
 
   const mockAgreement = {
     _id: agId,

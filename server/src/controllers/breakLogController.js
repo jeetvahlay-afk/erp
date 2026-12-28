@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const { isValidId } = require('../db/helpers');
 const BreakLog = require('../models/BreakLog');
 const BreakRequest = require('../models/BreakRequest');
 const Attendance = require('../models/Attendance');
@@ -123,7 +123,7 @@ const getMyBreaks = asyncHandler(async (req, res) => {
 const getUserBreaks = asyncHandler(async (req, res) => {
   let targetUserId = req.params.userId;
   let targetUserDoc = null;
-  if (!mongoose.isValidObjectId(targetUserId)) {
+  if (!isValidId(targetUserId)) {
     targetUserDoc = await User.findOne({ employeeId: targetUserId, deletedAt: null }).select('_id department role');
     if (targetUserDoc) {
       targetUserId = targetUserDoc._id;

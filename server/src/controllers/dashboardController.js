@@ -108,15 +108,18 @@ const getLeavePolicy = async () => {
   };
 };
 
-const getDepartmentDistribution = (scopeArg = null) => {
+const getDepartmentDistribution = async (scopeArg = null) => {
   const match = { deletedAt: null, isActive: true };
   applyScopeArgToUserFilter(match, scopeArg);
-  return User.aggregate([
-    { $match: match },
-    { $group: { _id: { $ifNull: ['$department', 'Unassigned'] }, count: { $sum: 1 } } },
-    { $sort: { count: -1, _id: 1 } },
-    { $project: { _id: 0, label: '$_id', value: '$count' } },
-  ]);
+  const users = await User.find(match).select('department').lean();
+  const counts = new Map();
+  for (const u of users) {
+    const label = u.department || 'Unassigned';
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => (b.value - a.value) || a.label.localeCompare(b.label));
 };
 
 const getWeeklyAttendance = async (scopeArg = null) => {
@@ -133,18 +136,16 @@ const getWeeklyAttendance = async (scopeArg = null) => {
   const matchStage = { date: { $gte: from, $lte: endOfDay(today) } };
   if (scopedUserIds) matchStage.user = { $in: scopedUserIds };
 
-  const rows = await Attendance.aggregate([
-    { $match: matchStage },
-    {
-      $group: {
-        _id: { $dateToString: { format: '%Y-%m-%d', date: '$date' } },
-        present: { $sum: { $cond: [{ $in: ['$status', ['Present', 'Late', 'Half Day']] }, 1, 0] } },
-        late: { $sum: { $cond: [{ $or: [{ $eq: ['$status', 'Late'] }, { $eq: ['$isLateCheckIn', true] }] }, 1, 0] } },
-        absent: { $sum: { $cond: [{ $eq: ['$status', 'Absent'] }, 1, 0] } },
-      },
-    },
-  ]);
-  const byDate = new Map(rows.map((row) => [row._id, row]));
+  const attRecords = await Attendance.find(matchStage).select('date status isLateCheckIn').lean();
+  const byDate = new Map();
+  for (const rec of attRecords) {
+    const key = new Date(rec.date).toISOString().slice(0, 10);
+    const entry = byDate.get(key) || { _id: key, present: 0, late: 0, absent: 0 };
+    if (['Present', 'Late', 'Half Day'].includes(rec.status)) entry.present += 1;
+    if (rec.status === 'Late' || rec.isLateCheckIn) entry.late += 1;
+    if (rec.status === 'Absent') entry.absent += 1;
+    byDate.set(key, entry);
+  }
   return Array.from({ length: 7 }, (_, index) => {
     const date = addDays(from, index);
     const key = date.toISOString().slice(0, 10);
@@ -178,18 +179,16 @@ const getMonthlyAttendance = async (scopeArg = null) => {
   const matchStage = { date: { $gte: mStart, $lte: endOfDay(today) } };
   if (scopedUserIds) matchStage.user = { $in: scopedUserIds };
 
-  const rows = await Attendance.aggregate([
-    { $match: matchStage },
-    {
-      $group: {
-        _id: { $dateToString: { format: '%Y-%m-%d', date: '$date' } },
-        present: { $sum: { $cond: [{ $in: ['$status', ['Present', 'Late', 'Half Day']] }, 1, 0] } },
-        late: { $sum: { $cond: [{ $or: [{ $eq: ['$status', 'Late'] }, { $eq: ['$isLateCheckIn', true] }] }, 1, 0] } },
-        absent: { $sum: { $cond: [{ $eq: ['$status', 'Absent'] }, 1, 0] } },
-      },
-    },
-  ]);
-  const byDate = new Map(rows.map((row) => [row._id, row]));
+  const attRecords = await Attendance.find(matchStage).select('date status isLateCheckIn').lean();
+  const byDate = new Map();
+  for (const rec of attRecords) {
+    const key = new Date(rec.date).toISOString().slice(0, 10);
+    const entry = byDate.get(key) || { _id: key, present: 0, late: 0, absent: 0 };
+    if (['Present', 'Late', 'Half Day'].includes(rec.status)) entry.present += 1;
+    if (rec.status === 'Late' || rec.isLateCheckIn) entry.late += 1;
+    if (rec.status === 'Absent') entry.absent += 1;
+    byDate.set(key, entry);
+  }
 
   const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
   const segments = [
@@ -255,11 +254,15 @@ const getPayrollTrend = async (scopeArg = null, { referenceDate = new Date(), mo
     const scopedUserIds = await User.find(userFilter).distinct('_id');
     match.user = { $in: scopedUserIds };
   }
-  const rows = await Payroll.aggregate([
-    { $match: match },
-    { $group: { _id: '$month', gross: { $sum: { $ifNull: ['$grossSalary', '$baseSalary'] } }, net: { $sum: '$netSalary' }, count: { $sum: 1 } } },
-  ]);
-  const byMonth = new Map(rows.map((row) => [row._id, row]));
+  const payrollDocs = await Payroll.find(match).select('month grossSalary baseSalary netSalary').lean();
+  const byMonth = new Map();
+  for (const doc of payrollDocs) {
+    const entry = byMonth.get(doc.month) || { gross: 0, net: 0, count: 0 };
+    entry.gross += Number(doc.grossSalary ?? doc.baseSalary ?? 0);
+    entry.net += Number(doc.netSalary || 0);
+    entry.count += 1;
+    byMonth.set(doc.month, entry);
+  }
   return months.map((month) => ({ ...month, ...(byMonth.get(month.key) || { gross: 0, net: 0, count: 0 }) }));
 };
 
@@ -619,7 +622,9 @@ const hrDashboard = async (query = {}, reqUser = null) => {
     User.countDocuments({ ...userFilter, createdAt: { $gte: monthStart } }),
     Attendance.countDocuments(attLateQuery),
     Attendance.countDocuments(attPresentQuery),
-    Payroll.aggregate([{ $match: payrollMatch }, { $group: { _id: null, net: { $sum: '$netSalary' }, count: { $sum: 1 } } }]),
+    Payroll.find(payrollMatch).select('netSalary').lean().then((docs) => [
+      { _id: null, net: docs.reduce((acc, d) => acc + Number(d.netSalary || 0), 0), count: docs.length },
+    ]),
     getDepartmentDistribution(scopedDeptArg),
     getWeeklyAttendance(scopedDeptArg),
     getMonthlyAttendance(scopedDeptArg),
@@ -711,12 +716,17 @@ const recruitmentDashboard = async (_query = {}, reqUser = null) => {
       .sort({ interviewDate: 1 })
       .limit(6)
       .lean(),
-    Interview.aggregate([
-      ...(isRestricted ? [{ $match: interviewScope }] : []),
-      { $group: { _id: { $ifNull: ['$candidatePost', 'Unspecified'] }, applicants: { $sum: 1 }, hired: { $sum: { $cond: [{ $eq: ['$status', 'Joined'] }, 1, 0] } } } },
-      { $sort: { applicants: -1 } }, { $limit: 8 },
-      { $project: { _id: 0, label: '$_id', applicants: 1, hired: 1 } },
-    ]),
+    Interview.find(isRestricted ? interviewScope : {}).select('candidatePost status').lean().then((docs) => {
+      const map = new Map();
+      for (const d of docs) {
+        const label = d.candidatePost || 'Unspecified';
+        const cur = map.get(label) || { label, applicants: 0, hired: 0 };
+        cur.applicants += 1;
+        if (d.status === 'Joined') cur.hired += 1;
+        map.set(label, cur);
+      }
+      return Array.from(map.values()).sort((a, b) => b.applicants - a.applicants).slice(0, 8);
+    }),
   ]);
   return { view: 'recruitment', generatedAt: new Date(), funnel, candidates, upcoming, byPost };
 };

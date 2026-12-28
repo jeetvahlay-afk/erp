@@ -108,18 +108,18 @@ const getSalaryRoster = asyncHandler(async (req, res) => {
 
   const [structures, latestSlips, candidates] = await Promise.all([
     SalaryStructure.find({ user: { $in: userIds } }).lean(),
-    Payroll.aggregate([
-      { $match: { user: { $in: userIds } } },
-      { $sort: { month: -1, createdAt: -1 } },
-      { $group: { _id: '$user', doc: { $first: '$$ROOT' } } },
-    ]),
+    Payroll.find({ user: { $in: userIds } }).sort({ month: -1, createdAt: -1 }).lean(),
     candidateIds.length
       ? RecruitmentManagement.find({ _id: { $in: candidateIds } }).select('_id branch salaryStructure').lean()
       : [],
   ]);
 
   const structureByUser = new Map(structures.map((s) => [String(s.user), s]));
-  const slipByUser = new Map(latestSlips.map((entry) => [String(entry._id), entry.doc]));
+  const slipByUser = new Map();
+  for (const slip of latestSlips) {
+    const uid = String(slip.user);
+    if (!slipByUser.has(uid)) slipByUser.set(uid, slip);
+  }
   const candidateById = new Map(candidates.map((c) => [String(c._id), c]));
 
   const roster = users.map((user) => {

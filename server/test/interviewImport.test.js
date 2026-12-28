@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 
 process.env.NODE_ENV = 'test';
-process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/teamhub_test';
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/teamhub_test';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-with-at-least-thirty-two-characters';
 
 const Interview = require('../src/models/Interview');
@@ -11,7 +11,7 @@ const AuditLog = require('../src/models/AuditLog');
 const { bulkImportInterviews } = require('../src/controllers/interviewController');
 
 test('bulkImportInterviews imports valid candidates, skips duplicates, and defaults agreements to Selected', async (t) => {
-  const actorId = new mongoose.Types.ObjectId();
+  const actorId = generateId();
   let insertedDocs = [];
 
   t.mock.method(Interview, 'find', () => ({
@@ -21,7 +21,7 @@ test('bulkImportInterviews imports valid candidates, skips duplicates, and defau
   }));
   t.mock.method(Interview, 'insertMany', async (docs) => {
     insertedDocs = docs;
-    return docs.map((d) => ({ ...d, _id: new mongoose.Types.ObjectId() }));
+    return docs.map((d) => ({ ...d, _id: generateId() }));
   });
   t.mock.method(AuditLog, 'create', async () => ({}));
 

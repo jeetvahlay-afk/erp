@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const { isValidId } = require('../db/helpers');
 const WorkReport = require('../models/WorkReport');
 const User = require('../models/User');
 const asyncHandler = require('../utils/asyncHandler');
@@ -53,7 +53,7 @@ const listAll = asyncHandler(async (req, res) => {
     const deptUserIds = await getDepartmentScopedUserIds(req.user);
     if (req.query.userId) {
       let targetUserId = req.query.userId;
-      if (!mongoose.isValidObjectId(targetUserId)) {
+      if (!isValidId(targetUserId)) {
         const user = await User.findOne({ employeeId: targetUserId, deletedAt: null }).select('_id');
         if (user) targetUserId = user._id;
         else return res.json([]);
@@ -67,7 +67,7 @@ const listAll = asyncHandler(async (req, res) => {
     }
   } else if (req.query.userId) {
     let targetUserId = req.query.userId;
-    if (!mongoose.isValidObjectId(targetUserId)) {
+    if (!isValidId(targetUserId)) {
       const user = await User.findOne({ employeeId: targetUserId, deletedAt: null }).select('_id');
       if (user) targetUserId = user._id;
       else return res.json([]);

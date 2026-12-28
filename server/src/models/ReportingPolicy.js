@@ -1,45 +1,15 @@
-const mongoose = require('mongoose');
+const { createPgModel } = require('../db/pgModel');
+const { reportingPolicies } = require('../db/schema');
 
-const reportingPolicySchema = new mongoose.Schema(
-  {
-    manager: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
-      unique: true,
-      index: true,
-    },
-    agreementLimit: {
-      type: Number,
-      required: true,
-      min: 0,
-      max: 10,
-      default: 3,
-    },
-    allowedTemplateIds: {
-      type: [String],
-      default: undefined,
-    },
-    isActive: {
-      type: Boolean,
-      default: true,
-    },
-    notes: {
-      type: String,
-      trim: true,
-      maxlength: 500,
-      default: '',
-    },
-    updatedBy: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      default: null,
-    },
+module.exports = createPgModel('ReportingPolicy', reportingPolicies, {
+  populateMap: {
+    manager: 'User',
+    updatedBy: 'User',
   },
-  {
-    collection: 'reporting_policies',
-    timestamps: true,
-  }
-);
-
-module.exports = mongoose.model('ReportingPolicy', reportingPolicySchema);
+  defaults: {
+    agreementLimit: 3,
+    isActive: true,
+    notes: '',
+    updatedBy: null,
+  },
+});

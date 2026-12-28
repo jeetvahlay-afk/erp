@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 
 const User = require('../src/models/User');
 const Role = require('../src/models/Role');
@@ -48,7 +48,7 @@ test('isHrDepartmentHeadOrAdmin allows Super Admin, Admin, and HR Department Hea
 });
 
 test('syncReportingManagerRouteAccess auto-grants and auto-revokes Agreements & Joining route cleanly', async () => {
-  const mgrId = new mongoose.Types.ObjectId();
+  const mgrId = generateId();
   let assignedUsers = 1;
   let hasActivePolicy = true;
   let savedDoc = null;
@@ -103,9 +103,9 @@ test('syncReportingManagerRouteAccess auto-grants and auto-revokes Agreements & 
 });
 
 test('getReportingManagerScope restricts assigned reporting managers to assigned trainees and agreement limit', async () => {
-  const mgrId = new mongoose.Types.ObjectId();
-  const traineeUserId = new mongoose.Types.ObjectId();
-  const traineeCandId = new mongoose.Types.ObjectId();
+  const mgrId = generateId();
+  const traineeUserId = generateId();
+  const traineeCandId = generateId();
 
   const restores = [
     stubMethod(Department, 'findOne', () => ({

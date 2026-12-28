@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 
 const User = require('../src/models/User');
 const BreakRequest = require('../src/models/BreakRequest');
@@ -95,7 +95,7 @@ test('userController.getUsers excludes admin and super admin roles for departmen
   }));
 
   const req = {
-    user: { _id: new mongoose.Types.ObjectId(), role: 'manager', dataScope: 'department', department: 'Engineering' },
+    user: { _id: generateId(), role: 'manager', dataScope: 'department', department: 'Engineering' },
     query: {},
   };
   const res = makeRes();
@@ -112,7 +112,7 @@ test('userController.getUsers excludes admin and super admin roles for departmen
 test('attendanceController.getAllAttendance scopes department heads to non-admin department staff', async (t) => {
   let capturedUserQuery = null;
   let capturedAttendanceQuery = null;
-  const engStaffId = new mongoose.Types.ObjectId();
+  const engStaffId = generateId();
 
   t.mock.method(User, 'find', (query) => {
     capturedUserQuery = query;
@@ -132,7 +132,7 @@ test('attendanceController.getAllAttendance scopes department heads to non-admin
   });
 
   const req = {
-    user: { _id: new mongoose.Types.ObjectId(), role: 'manager', dataScope: 'department', department: 'Engineering' },
+    user: { _id: generateId(), role: 'manager', dataScope: 'department', department: 'Engineering' },
     query: {},
   };
   const res = makeRes();
@@ -145,8 +145,8 @@ test('attendanceController.getAllAttendance scopes department heads to non-admin
 });
 
 test('breakRequestController filters requests to non-admin department staff and blocks admin review', async (t) => {
-  const deptStaffId = new mongoose.Types.ObjectId();
-  const superAdminId = new mongoose.Types.ObjectId();
+  const deptStaffId = generateId();
+  const superAdminId = generateId();
   let capturedUserQuery = null;
   let capturedBreakQuery = null;
 
@@ -169,14 +169,14 @@ test('breakRequestController filters requests to non-admin department staff and 
     };
   });
 
-  const deptHead = { _id: new mongoose.Types.ObjectId(), role: 'manager', dataScope: 'department', department: 'Engineering' };
+  const deptHead = { _id: generateId(), role: 'manager', dataScope: 'department', department: 'Engineering' };
   const listRes = makeRes();
   await runMiddlewareHandler(breakRequestController.getAllRequests, { user: deptHead, query: {} }, listRes);
 
   assert.deepEqual(capturedUserQuery.role, { $nin: ['admin', 'super admin'] });
   assert.deepEqual(capturedBreakQuery.user, { $in: [deptStaffId] });
 
-  const reqId = new mongoose.Types.ObjectId();
+  const reqId = generateId();
   t.mock.method(BreakRequest, 'findById', async () => ({
     _id: reqId,
     user: superAdminId,
@@ -200,11 +200,11 @@ test('breakRequestController filters requests to non-admin department staff and 
 });
 
 test('leaveController.downloadAttachment enforces leaves.read permission and department scope', async (t) => {
-  const leaveId = new mongoose.Types.ObjectId();
-  const engUserId = new mongoose.Types.ObjectId();
-  const salesUserId = new mongoose.Types.ObjectId();
+  const leaveId = generateId();
+  const engUserId = generateId();
+  const salesUserId = generateId();
   const deptHead = {
-    _id: new mongoose.Types.ObjectId(),
+    _id: generateId(),
     role: 'manager',
     dataScope: 'department',
     department: 'Engineering',
@@ -255,26 +255,28 @@ test('leaveController.downloadAttachment enforces leaves.read permission and dep
 });
 
 test('department heads fail closed when department is unassigned and filter dept/audit/expense endpoints', async (t) => {
-  const unassignedHead = { _id: new mongoose.Types.ObjectId(), role: 'hr', dataScope: 'department', department: '' };
+  const unassignedHead = { _id: generateId(), role: 'hr', dataScope: 'department', department: '' };
   assert.equal(isDepartmentScopedUser(unassignedHead), true);
   assert.equal(isTargetUserInDepartmentScope(unassignedHead, { role: 'user', department: 'Engineering' }), false);
   assert.equal(buildDepartmentUserQuery(unassignedHead, { deletedAt: null })._id, null);
   assert.deepEqual(await getDepartmentScopedUserIds(unassignedHead), []);
 
-  const deptHead = { _id: new mongoose.Types.ObjectId(), role: 'hr', dataScope: 'department', department: 'Engineering' };
-  const engUserId = new mongoose.Types.ObjectId();
+  const deptHead = { _id: generateId(), role: 'hr', dataScope: 'department', department: 'Engineering' };
+  const engUserId = generateId();
 
   // departmentController.getDepartments restricts to own department
-  let capturedPipeline = null;
-  t.mock.method(Department, 'aggregate', async (pipeline) => {
-    capturedPipeline = pipeline;
-    return [{ name: 'Engineering', employeeCount: 3 }];
+  let capturedDeptFilter = null;
+  t.mock.method(Department, 'find', (filter) => {
+    capturedDeptFilter = filter;
+    return { sort: () => ({ lean: async () => [{ name: 'Engineering' }] }) };
   });
+  t.mock.method(User, 'find', () => ({ select: () => ({ lean: async () => [{ department: 'Engineering' }, { department: 'Engineering' }, { department: 'Engineering' }] }) }));
   const deptRes = makeRes();
   await runMiddlewareHandler(departmentController.getDepartments, { user: deptHead, query: {} }, deptRes);
-  assert.ok(capturedPipeline[0].$match.name instanceof RegExp);
-  assert.equal(capturedPipeline[0].$match.name.test('Engineering'), true);
-  assert.equal(capturedPipeline[0].$match.name.test('Sales'), false);
+  assert.ok(capturedDeptFilter.name instanceof RegExp);
+  assert.equal(capturedDeptFilter.name.test('Engineering'), true);
+  assert.equal(capturedDeptFilter.name.test('Sales'), false);
+  assert.equal(deptRes.body[0].employeeCount, 3);
 
   // auditController.getAuditLogs scopes actor to department staff
   let capturedAuditQuery = null;
@@ -320,10 +322,10 @@ test('department heads fail closed when department is unassigned and filter dept
 });
 
 test('self dataScope (employee role category) restricts queries and access strictly to own records', async (t) => {
-  const empId = new mongoose.Types.ObjectId();
-  const colleagueId = new mongoose.Types.ObjectId();
+  const empId = generateId();
+  const colleagueId = generateId();
   const selfUser = { _id: empId, role: 'test emp', dataScope: 'self', department: 'Engineering' };
-  const adminSelfAttempt = { _id: new mongoose.Types.ObjectId(), role: 'admin', dataScope: 'self', department: 'Engineering' };
+  const adminSelfAttempt = { _id: generateId(), role: 'admin', dataScope: 'self', department: 'Engineering' };
   const colleague = { _id: colleagueId, role: 'user', department: 'Engineering' };
 
   assert.equal(normalizeDataScope('self'), 'self');
@@ -399,27 +401,23 @@ test('dashboardController.getDashboardView executes admin, hr, payroll, recruitm
   };
 
   t.mock.method(User, 'find', () => chain([]));
-  t.mock.method(User, 'findById', () => chain({ _id: new mongoose.Types.ObjectId(), name: 'Test User' }));
+  t.mock.method(User, 'findById', () => chain({ _id: generateId(), name: 'Test User' }));
   t.mock.method(User, 'countDocuments', async () => 0);
-  t.mock.method(User, 'aggregate', async () => []);
   t.mock.method(Department, 'countDocuments', async () => 0);
   t.mock.method(Attendance, 'countDocuments', async () => 0);
   t.mock.method(Attendance, 'find', () => chain([]));
   t.mock.method(Attendance, 'findOne', () => chain(null));
-  t.mock.method(Attendance, 'aggregate', async () => []);
   t.mock.method(Leave, 'countDocuments', async () => 0);
   t.mock.method(Leave, 'find', () => chain([]));
   t.mock.method(Payroll, 'find', () => chain([]));
   t.mock.method(Payroll, 'findOne', () => chain(null));
-  t.mock.method(Payroll, 'aggregate', async () => []);
   t.mock.method(Interview, 'countDocuments', async () => 0);
   t.mock.method(Interview, 'find', () => chain([]));
-  t.mock.method(Interview, 'aggregate', async () => []);
   t.mock.method(AssessmentCandidate, 'find', () => chain([]));
   t.mock.method(BreakLog, 'find', () => chain([]));
   t.mock.method(Notification, 'find', () => chain([]));
   t.mock.method(Task, 'find', () => chain([
-    { _id: new mongoose.Types.ObjectId(), title: 'Daily Review', status: 'pending', priority: 'high' },
+    { _id: generateId(), title: 'Daily Review', status: 'pending', priority: 'high' },
   ]));
   t.mock.method(WorkReport, 'findOne', () => chain({
     date: new Date('2026-12-04T00:00:00.000Z'),
@@ -430,8 +428,8 @@ test('dashboardController.getDashboardView executes admin, hr, payroll, recruitm
   t.mock.method(WorkReport, 'find', () => chain([]));
   t.mock.method(Settings, 'findOne', () => chain(null));
 
-  const superAdmin = { _id: new mongoose.Types.ObjectId(), role: 'super admin', dataScope: 'all', permissions: ['*'] };
-  const selfEmp = { _id: new mongoose.Types.ObjectId(), role: 'test emp', dataScope: 'self', permissions: ['employees.read', 'attendance.read', 'leaves.read', 'payroll.read', 'recruitment.read'] };
+  const superAdmin = { _id: generateId(), role: 'super admin', dataScope: 'all', permissions: ['*'] };
+  const selfEmp = { _id: generateId(), role: 'test emp', dataScope: 'self', permissions: ['employees.read', 'attendance.read', 'leaves.read', 'payroll.read', 'recruitment.read'] };
 
   const invoke = (req) => new Promise((resolve, reject) => {
     const res = makeRes();

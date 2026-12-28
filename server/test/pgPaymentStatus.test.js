@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 
 process.env.NODE_ENV = 'test';
-process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/teamhub_test';
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/teamhub_test';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-with-at-least-thirty-two-characters';
 
 const PgResident = require('../src/models/PgResident');
@@ -12,8 +12,8 @@ const AuditLog = require('../src/models/AuditLog');
 const { getPgResidents, createPgResident, createPgPayment } = require('../src/controllers/expenseController');
 
 test('getPgResidents calculates paymentDone and paymentPending separately from Done and Pending payments', async (t) => {
-  const r1Id = new mongoose.Types.ObjectId();
-  const r2Id = new mongoose.Types.ObjectId();
+  const r1Id = generateId();
+  const r2Id = generateId();
   const now = new Date();
 
   t.mock.method(PgResident, 'find', () => ({
@@ -28,9 +28,9 @@ test('getPgResidents calculates paymentDone and paymentPending separately from D
   t.mock.method(PgPayment, 'find', () => ({
     sort: () => ({
       lean: async () => [
-        { _id: new mongoose.Types.ObjectId(), resident: r1Id, paymentType: 'Monthly Rent', amount: 10000, paymentStatus: 'Done', paymentDate: now },
-        { _id: new mongoose.Types.ObjectId(), resident: r1Id, paymentType: 'Security Deposit', amount: 50000, paymentStatus: 'Done', paymentDate: now },
-        { _id: new mongoose.Types.ObjectId(), resident: r1Id, paymentType: 'Monthly Rent', amount: 13000, paymentStatus: 'Pending', paymentDate: now },
+        { _id: generateId(), resident: r1Id, paymentType: 'Monthly Rent', amount: 10000, paymentStatus: 'Done', paymentDate: now },
+        { _id: generateId(), resident: r1Id, paymentType: 'Security Deposit', amount: 50000, paymentStatus: 'Done', paymentDate: now },
+        { _id: generateId(), resident: r1Id, paymentType: 'Monthly Rent', amount: 13000, paymentStatus: 'Pending', paymentDate: now },
       ],
     }),
   }));
@@ -73,7 +73,7 @@ test('createPgResident and createPgPayment accept optional Done and Pending amou
   const resident = await new Promise((resolve, reject) => {
     createPgResident(
       {
-        user: { _id: new mongoose.Types.ObjectId(), role: 'admin', permissions: [] },
+        user: { _id: generateId(), role: 'admin', permissions: [] },
         body: { fullName: 'New Guest', monthlyRent: '15000', initialPaymentDone: '10000', initialPaymentPending: '5000' },
       },
       { status: () => ({ json: resolve }) },
@@ -89,9 +89,9 @@ test('createPgResident and createPgPayment accept optional Done and Pending amou
   const splitRes = await new Promise((resolve, reject) => {
     createPgPayment(
       {
-        user: { _id: new mongoose.Types.ObjectId(), role: 'admin', permissions: [] },
+        user: { _id: generateId(), role: 'admin', permissions: [] },
         body: {
-          residentId: String(new mongoose.Types.ObjectId()),
+          residentId: String(generateId()),
           paymentType: 'Monthly Rent',
           paymentDate: '2026-12-04',
           paymentMethod: 'UPI',

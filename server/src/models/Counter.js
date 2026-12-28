@@ -1,8 +1,6 @@
-const mongoose = require('mongoose');
+const { createPgModel } = require('../db/pgModel');
+const { counters } = require('../db/schema');
 
-const counterSchema = new mongoose.Schema({
-  _id: { type: String, required: true },
-  sequence: { type: Number, default: 0 },
-}, { versionKey: false });
-
-module.exports = mongoose.model('Counter', counterSchema);
+module.exports = createPgModel('Counter', counters, {
+  defaults: { sequence: 0 },
+});

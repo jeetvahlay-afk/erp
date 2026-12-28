@@ -8,8 +8,8 @@ const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 const { createRateLimitStore } = require('./redis/rateLimitStore');
 const morgan = require('morgan');
-const mongoose = require('mongoose');
 const env = require('./config/env');
+const { checkDBHealth } = require('./config/db');
 const requestContext = require('./middleware/requestContext');
 const csrfProtection = require('./middleware/csrfMiddleware');
 const apiResponseMiddleware = require('./middleware/apiResponseMiddleware');
@@ -171,9 +171,8 @@ const hasBuiltAssessment = serveBuiltSpa && fs.existsSync(assessmentIndexFile);
 if (!serveBuiltSpa) {
   app.get('/', (_req, res) => res.json({ name: 'TeamHub ERP API', version: '3.0.0' }));
 }
-app.get('/api/health', (_req, res) => {
-  const databaseStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
-  const database = databaseStates[mongoose.connection.readyState] || 'unknown';
+app.get('/api/health', async (_req, res) => {
+  const database = await checkDBHealth();
   const healthy = database === 'connected';
   res.status(healthy ? 200 : 503).json({
     status: healthy ? 'ok' : 'degraded',

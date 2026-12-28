@@ -15,9 +15,23 @@ const asList = (value, fallback = []) => {
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isTestMode = nodeEnv === 'test' || process.argv.some((arg) => arg.includes('test')) || process.execArgv.some((arg) => arg.includes('test'));
-const required = ['MONGO_URI', 'JWT_SECRET'];
+
+const buildDatabaseUrlFromPgEnv = () => {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  const { PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE } = process.env;
+  if (PGHOST && PGUSER && PGDATABASE) {
+    const auth = PGPASSWORD ? `${encodeURIComponent(PGUSER)}:${encodeURIComponent(PGPASSWORD)}` : encodeURIComponent(PGUSER);
+    return `postgresql://${auth}@${PGHOST}:${PGPORT || 5432}/${PGDATABASE}`;
+  }
+  return '';
+};
+
+const databaseUrl = buildDatabaseUrlFromPgEnv();
+const required = [];
+if (!isTestMode) required.push('JWT_SECRET');
+if (!databaseUrl && !isTestMode) required.push('DATABASE_URL');
 if (nodeEnv === 'production') required.push('SETTINGS_ENCRYPTION_KEY', 'ASSESSMENT_API_KEY');
-const missing = required.filter((key) => !process.env[key]);
+const missing = required.filter((key) => (key === 'DATABASE_URL' ? !databaseUrl : !process.env[key]));
 
 if (missing.length > 0) {
   throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
@@ -49,12 +63,15 @@ const trustProxy =
     ? process.env.TRUST_PROXY === 'true'
     : nodeEnv === 'production';
 
+const jwtSecret = process.env.JWT_SECRET || (isTestMode ? 'test-jwt-secret-with-at-least-32-chars' : '');
+
 const env = Object.freeze({
   nodeEnv,
   isProduction: nodeEnv === 'production',
   port: asNumber(process.env.PORT, 5000),
-  mongoUri: process.env.MONGO_URI,
-  jwtSecret: process.env.JWT_SECRET,
+  databaseUrl,
+  databaseSsl: process.env.DATABASE_SSL ? process.env.DATABASE_SSL === 'true' : nodeEnv === 'production',
+  jwtSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   jwtRememberExpiresIn: process.env.JWT_REMEMBER_EXPIRES_IN || '30d',
   rememberCookieDays: Math.min(Math.max(asNumber(process.env.REMEMBER_COOKIE_DAYS, 30), 1), 90),
@@ -66,7 +83,7 @@ const env = Object.freeze({
   requestBodyLimit: process.env.REQUEST_BODY_LIMIT || '1mb',
   uploadMaxBytes: asNumber(process.env.UPLOAD_MAX_BYTES, 5 * 1024 * 1024),
   shiftDayCutoffHour: Math.min(Math.max(asNumber(process.env.SHIFT_DAY_CUTOFF_HOUR, 10), 0), 23),
-  settingsEncryptionKey: process.env.SETTINGS_ENCRYPTION_KEY || process.env.JWT_SECRET,
+  settingsEncryptionKey: process.env.SETTINGS_ENCRYPTION_KEY || jwtSecret,
   sessionCookieName: process.env.SESSION_COOKIE_NAME || 'teamhub.sid',
   csrfCookieName: process.env.CSRF_COOKIE_NAME || 'teamhub.csrf',
   cookieDomain: process.env.COOKIE_DOMAIN || undefined,

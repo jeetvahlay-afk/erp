@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const { checkDBHealth } = require('../config/db');
 const { createEmailWorker, getEmailWorker } = require('./emailWorker');
 const { createSchedulerWorker, getSchedulerWorker } = require('./schedulerWorker');
 const { setupRepeatableJobs } = require('../queues/schedulerQueue');
@@ -14,7 +14,7 @@ let initialized = false;
 let fallbackInterval = null;
 
 const runMilestonesSafely = async () => {
-  if (mongoose.connection.readyState !== 1) return;
+  if ((await checkDBHealth()) !== 'connected') return;
   await checkTrainingDay8Milestones();
   await checkProbation3MonthMilestones();
   await checkSixMonthReportMilestones();

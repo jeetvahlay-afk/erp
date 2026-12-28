@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const { generateId } = require('../src/db/helpers');
 
 process.env.NODE_ENV = 'test';
-process.env.MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/teamhub_test';
+process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/teamhub_test';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-with-at-least-thirty-two-characters';
 
 const {
@@ -134,7 +134,7 @@ test('calculateSalarySlip matches worked examples and fixes February LOP > 100% 
 
 test('SalaryStructure schema validates canonical 6 earnings + 3 statutory deductions + advance', async () => {
   const doc = new SalaryStructure({
-    user: new mongoose.Types.ObjectId(),
+    user: generateId(),
     monthlyCtc: 30000,
     ctcType: 'monthly',
     baseSalary: 15000,
@@ -156,7 +156,7 @@ test('SalaryStructure schema validates canonical 6 earnings + 3 statutory deduct
 });
 
 test('buildPayroll applies 25000 default + 50/10/20/10/5/5 split and prorates earnings cleanly on LOP', () => {
-  const userId = new mongoose.Types.ObjectId();
+  const userId = generateId();
   const fullMonth = buildPayroll({
     user: { _id: userId, name: 'Test User', officeLocation: 'Ahmedabad', pan: 'AAAPL1234K' },
     monthStr: '2026-04',
