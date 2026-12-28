@@ -1,5 +1,3 @@
-import JSZip from 'jszip';
-
 const REQUIRED_FIELDS_HINT = ['Candidate Name', 'Phone Number', 'Email', 'Applied Position', 'Department', 'Branch', 'Status', 'Score', 'Notes'];
 
 const normalizeHeaderKey = (raw) =>
@@ -288,6 +286,7 @@ export const parseSpreadsheetXml = (rawText) => {
 };
 
 export const parseXlsxBuffer = async (arrayBuffer) => {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(arrayBuffer);
 
   let sharedStrings = [];

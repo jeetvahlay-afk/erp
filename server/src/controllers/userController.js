@@ -272,6 +272,9 @@ const getUsers = asyncHandler(async (req, res) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 500);
 
   const cursor = User.find(query).sort(sort);
+  if (typeof cursor.select === 'function') {
+    cursor.select('-preferences -documents -statusHistory -education -experience -familyInformation -bankInformation');
+  }
   if (pageRequested) cursor.skip((page - 1) * limit).limit(limit);
   const users = await cursor.lean();
 

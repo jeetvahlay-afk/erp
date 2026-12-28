@@ -1,11 +1,24 @@
-import pdfMake from 'pdfmake/build/pdfmake';
-import pdfFonts from 'pdfmake/build/vfs_fonts';
+let pdfMakePromise = null;
+
+const getPdfMake = async () => {
+  if (!pdfMakePromise) {
+    pdfMakePromise = Promise.all([
+      import('pdfmake/build/pdfmake'),
+      import('pdfmake/build/vfs_fonts'),
+    ]).then(([pdfMakeMod, pdfFontsMod]) => {
+      const pdfMake = pdfMakeMod.default || pdfMakeMod;
+      const pdfFonts = pdfFontsMod.default || pdfFontsMod;
+      if (pdfFonts && pdfFonts.vfs) {
+        pdfMake.vfs = pdfFonts.vfs;
+      }
+      return pdfMake;
+    });
+  }
+  return pdfMakePromise;
+};
+
 import { VAHLAY_LOGO_DATA_URL } from '../constants/vahlayLogo';
 import { stripHtmlToDocumentText } from '../constants/agreementTemplates';
-
-if (pdfFonts && pdfFonts.vfs) {
-  pdfMake.vfs = pdfFonts.vfs;
-}
 
 export function parseDocumentBodyForPdf(
   rawText = '',
@@ -446,12 +459,13 @@ export function generateAgreementPdfDefinition({
   };
 }
 
-export function openAgreementPdf(params) {
+export async function openAgreementPdf(params) {
+  const pdfMake = await getPdfMake();
   const docDef = generateAgreementPdfDefinition(params);
   pdfMake.createPdf(docDef).open();
 }
 
-export function downloadAgreementPdf(paramsOrAgreement, signatureOrFilename, maybeAnswersOrFilename) {
+export async function downloadAgreementPdf(paramsOrAgreement, signatureOrFilename, maybeAnswersOrFilename) {
   let normalizedParams = {};
   let finalFilename = 'Vahlay_Consulting_Signed_Agreement.pdf';
 
@@ -535,6 +549,7 @@ export function downloadAgreementPdf(paramsOrAgreement, signatureOrFilename, may
     };
   }
 
+  const pdfMake = await getPdfMake();
   const docDef = generateAgreementPdfDefinition(normalizedParams);
   pdfMake.createPdf(docDef).download(finalFilename);
 }
