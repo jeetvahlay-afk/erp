@@ -157,8 +157,8 @@ const ManageWorkReports = () => {
     });
   }, [tasks, search]);
 
-  if (loading) return <LoadingState label="Loading employee work reports & daily tasks…" />;
-  if (error) return <ErrorState message={error} retry={load} />;
+  if (loading && reports.length === 0 && tasks.length === 0) return <LoadingState label="Loading employee work reports & daily tasks…" />;
+  if (error && reports.length === 0 && tasks.length === 0) return <ErrorState message={error} retry={load} />;
 
   const totalReportsCount = reports.length;
   const completedTasksCount = tasks.filter((t) => t.status === 'completed').length;

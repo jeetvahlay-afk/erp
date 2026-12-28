@@ -62,16 +62,16 @@ const TasksPage = ({ view = 'my' }) => {
   const [draggingId, setDraggingId] = useState(null);
 
   const load = async () => {
-    setState((s) => ({ ...s, loading: true, error: '' }));
+    setState((s) => ({ ...s, loading: s.items.length === 0, error: '' }));
     try {
       const { data } = await api.get(`/api/tasks${query ? `?${query}` : ''}`);
       setState({ loading: false, error: '', items: asArray(data) });
     } catch (error) {
-      setState({
+      setState((s) => ({
+        ...s,
         loading: false,
-        error: getApiError(error, 'Unable to load tasks'),
-        items: [],
-      });
+        error: s.items.length === 0 ? getApiError(error, 'Unable to load tasks') : '',
+      }));
     }
   };
 
@@ -111,8 +111,8 @@ const TasksPage = ({ view = 'my' }) => {
     }
   };
 
-  if (state.loading) return <LoadingState label="Loading tasks…" />;
-  if (state.error) return <ErrorState message={state.error} retry={load} />;
+  if (state.loading && state.items.length === 0) return <LoadingState label="Loading tasks…" />;
+  if (state.error && state.items.length === 0) return <ErrorState message={state.error} retry={load} />;
 
   const pendingCount = state.items.filter((i) => i.status === 'pending').length;
   const progressCount = state.items.filter((i) => i.status === 'in progress').length;

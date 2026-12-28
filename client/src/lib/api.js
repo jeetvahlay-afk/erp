@@ -21,11 +21,13 @@ const LONG_TTL_PATHS = [
   '/api/users',
   '/api/settings/runtime/client',
   '/api/expenses/configs',
+  '/api/roles',
+  '/api/departments',
 ];
 
 const getCacheTtlMs = (url = '') => {
   if (LONG_TTL_PATHS.some((prefix) => url.startsWith(prefix))) return 30000;
-  return 4000;
+  return 15000;
 };
 
 export const clearApiCache = () => {

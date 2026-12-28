@@ -170,11 +170,12 @@ const ExpenseManagement = () => {
     receipt: null,
   });
   const [historyResident, setHistoryResident] = useState(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [residentModalYear, setResidentModalYear] = useState(String(now.getFullYear()));
   const [residentModalMonth, setResidentModalMonth] = useState(String(now.getMonth() + 1));
 
   const loadData = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoaded) setLoading(true);
     setError('');
     try {
       if (isPgRentView) {
@@ -222,6 +223,7 @@ const ExpenseManagement = () => {
     } catch (err) {
       setError(getApiError(err, 'Unable to load expense data'));
     } finally {
+      setHasLoaded(true);
       setLoading(false);
     }
   }, [
@@ -632,8 +634,8 @@ const ExpenseManagement = () => {
     );
   }, [isCategoryView, categories, transactionTypes, configStream, configSearch]);
 
-  if (loading) return <LoadingState label="Loading expense management…" />;
-  if (error) return <ErrorState message={error} retry={loadData} />;
+  if (loading && !hasLoaded) return <LoadingState label="Loading expense management…" />;
+  if (error && !hasLoaded) return <ErrorState message={error} retry={loadData} />;
 
   // ============================================================================
   // VIEW 0: FULL-PAGE USER / RESIDENT MONTHLY DATA (2nd-image format)

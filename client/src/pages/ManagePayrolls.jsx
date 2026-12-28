@@ -67,7 +67,7 @@ const ManagePayrolls = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const load = async () => {
-    setLoading(true);
+    if (records.length === 0 && !dashboard) setLoading(true);
     setError('');
     try {
       const params = new URLSearchParams();
@@ -264,8 +264,8 @@ const ManagePayrolls = () => {
     downloadExcel(`payroll-slips-${yearFilter || 'all'}.xml`, rows);
   };
 
-  if (loading) return <LoadingState label="Loading payroll records…" />;
-  if (error) return <ErrorState message={error} retry={load} />;
+  if (loading && records.length === 0 && !dashboard) return <LoadingState label="Loading payroll records…" />;
+  if (error && records.length === 0 && !dashboard) return <ErrorState message={error} retry={load} />;
 
   const overview = dashboard?.overview || {};
 

@@ -47,8 +47,8 @@ const HRDashboard = () => {
     return [];
   }, [data?.weeklyAttendance]);
 
-  if (loading) return <LoadingState label="Loading HR dashboard…" />;
-  if (error) return <ErrorState message={error} retry={refresh} />;
+  if (loading && !data) return <LoadingState label="Loading HR dashboard…" />;
+  if (error && !data) return <ErrorState message={error} retry={refresh} />;
   if (!data) return <LoadingState label="Loading HR dashboard…" />;
 
   const kpis = data?.kpis || {};

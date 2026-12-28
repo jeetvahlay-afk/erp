@@ -235,8 +235,8 @@ const TakeBreak = () => {
     </div>
   );
 
-  if (state.loading) return <LoadingState label="Loading break schedule…" />;
-  if (state.error) return <ErrorState message={state.error} retry={load} />;
+  if (state.loading && data.breaks.length === 0 && data.history.length === 0) return <LoadingState label="Loading break schedule…" />;
+  if (state.error && data.breaks.length === 0 && data.history.length === 0) return <ErrorState message={state.error} retry={load} />;
 
   return (
     <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-4.5 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-10">

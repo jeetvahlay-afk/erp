@@ -107,7 +107,7 @@ const ManageLeaves = () => {
   };
 
   const load = async () => {
-    setLoading(true);
+    if (leaves.length === 0) setLoading(true);
     setError('');
     try {
       const { data } = await api.get('/api/leaves');
@@ -211,8 +211,8 @@ const ManageLeaves = () => {
     setHistoryFilter('all');
   };
 
-  if (loading) return <LoadingState label="Loading leave approvals…" />;
-  if (error) return <ErrorState message={error} retry={load} />;
+  if (loading && leaves.length === 0) return <LoadingState label="Loading leave approvals…" />;
+  if (error && leaves.length === 0) return <ErrorState message={error} retry={load} />;
 
   return (
     <div className="p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-4.5 w-full max-w-[1920px] mx-auto text-slate-800 dark:text-slate-100 pb-10">

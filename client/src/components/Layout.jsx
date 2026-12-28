@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { prefetchRoute } from '../lib/routePrefetch';
 import {
   AlarmClock,
   ArrowUp,
@@ -1558,6 +1559,10 @@ const Layout = () => {
 
       {/* Sidebar: Themed Colored Sidebar */}
       <aside
+        onMouseOver={(e) => {
+          const anchor = e.target?.closest?.('a[href]');
+          if (anchor) prefetchRoute(anchor.getAttribute('href'));
+        }}
         className={`erp-sb-aside fixed inset-y-0 left-0 z-40 shrink-0 flex flex-col justify-between transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
